@@ -19,11 +19,13 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
-- Full-grid ``Optimize`` callbacks without amplitude projection accept named
+- Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
+  projection, accept named
   ``parameter_coordinates`` declarations with explicit positive log references
   and unit conversion. The option requires strictly interior free starts;
   physical results, uncertainty conventions and historical ND numeric scales
-  are preserved (:pr:`2037`, :issue:`1989`).
+  are preserved. Projected fits retain profiled-residual physical Jacobians
+  and unavailable covariance/standard errors (:pr:`2037`, :issue:`1989`).
 
 - Plugins can supply known scientific constraints through
   ``importer.measurement_identity`` for automatic import assembly, including
