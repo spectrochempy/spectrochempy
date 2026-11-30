@@ -119,8 +119,16 @@ def profile_values(values, axis):
         if model == "voigt":
             sigma = ratio * width / np.sqrt(8 * np.log(2))
             gamma = (1 - ratio) * width / 2
-            result = voigt_profile(offsets, sigma, gamma) / voigt_profile(
-                0, sigma, gamma
+            sigma64, gamma64 = float(sigma), float(gamma)
+            if (
+                not np.isfinite(sigma64)
+                or not np.isfinite(gamma64)
+                or (sigma > 0 and sigma64 == 0)
+                or (gamma > 0 and gamma64 == 0)
+            ):
+                raise ValueError("Voigt component widths are outside float64 range")
+            result = voigt_profile(offsets, sigma64, gamma64) / voigt_profile(
+                0, sigma64, gamma64
             )
         else:
             result = ratio * np.exp(-4 * np.log(2) * (offsets / width) ** 2)
