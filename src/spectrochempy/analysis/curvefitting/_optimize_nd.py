@@ -323,15 +323,24 @@ def _bounded_jacobian(vector, residuals, bounds):
 
 
 def fit_separable_peaks(
-    dataset, specs, max_calls, shared_parameters=None, *, parameter_coordinates=None
+    dataset,
+    specs,
+    max_calls,
+    shared_parameters=None,
+    *,
+    parameter_coordinates=None,
+    parameter_declarations=None,
 ):
     """
     Fit on fixed support; explicit private coordinates use qualified 2D/3D peaks.
 
-    Public entries retain the historical route. The private coordinate hook
+    Absent declarations retain the historical route. The private coordinate hook
     accepts standard local peaks only; sharing/extended profiles have their
-    separately qualified backend, and numerical/fallback routes are not enabled.
+    separately qualified backend and named declarations. Historical numerical
+    or fallback coordinate routes are not enabled.
     """
+    if parameter_coordinates is not None and parameter_declarations is not None:
+        raise ValueError("Prepared coordinates and declarations cannot be combined")
     if parameter_coordinates is not None:
         if shared_parameters is not None or extended_profiles(specs):
             raise ValueError(
@@ -344,10 +353,29 @@ def fit_separable_peaks(
         return fit_peak_coordinates(dataset, specs, max_calls, parameter_coordinates)
     if shared_parameters is not None or extended_profiles(specs):
         from spectrochempy.analysis.curvefitting._optimize_profiles import (  # noqa: PLC0415
+            _prepare_native_coordinates,
+        )
+        from spectrochempy.analysis.curvefitting._optimize_profiles import (  # noqa: PLC0415
             fit_profiles,
         )
 
-        return fit_profiles(dataset, specs, max_calls, shared_parameters)
+        return fit_profiles(
+            dataset,
+            specs,
+            max_calls,
+            shared_parameters,
+            **(
+                {
+                    "parameter_coordinates": _prepare_native_coordinates(
+                        dataset, specs, shared_parameters, parameter_declarations
+                    )
+                }
+                if parameter_declarations is not None
+                else {}
+            ),
+        )
+    if parameter_declarations is not None:
+        raise ValueError("Native coordinate declarations require general profiles")
     coordinates, units = _grid(dataset)
     peaks, free, layout = _prepare_peak_layout(specs, dataset.units, units)
     with np.errstate(over="ignore"):
