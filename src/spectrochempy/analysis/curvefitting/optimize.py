@@ -1101,8 +1101,9 @@ class Optimize(DecompositionAnalysis):
             x_scale. The solver is bounded TRF with linear least squares loss.
             Use max_fun_calls to limit the number of solver evaluations.
         parameter_coordinates : mapping, optional
-            Explicit coordinates for a full-grid callback without projected
-            amplitudes. Keys name independent free parameters. Each declaration
+            Explicit coordinates for a full-grid callback, including nonnegative
+            amplitude projection with linear_amplitudes=True. Keys name
+            independent free nonlinear parameters. Each declaration
             accepts coordinate_transform ('lin' or 'log'), log_reference and
             normalization_scale. Every log reference must be explicit, finite,
             positive and compatible with the parameter unit. Log normalization
@@ -1111,8 +1112,11 @@ class Optimize(DecompositionAnalysis):
             normalization cannot compete with an explicit parameters scale.
             All free initial values must be strictly inside their bounds.
             Configurations are copied; results and Jacobians remain physical.
-            Not supported with peaks, composable Models, scripts, named curves,
-            projected amplitudes or solver_options['x_scale'].
+            Not supported with peaks, composable Models, scripts, named curves
+            or solver_options['x_scale']. With amplitude projection the
+            coordinates apply only to nonlinear parameters. The physical
+            Jacobian differentiates the profiled residual; covariance, stderr
+            and intervals remain unavailable with reason 'profiled_amplitudes'.
         bounds_mode : {'transform', 'native'}, optional
             The default preserves historical 1D transformed coordinates.
             Native mode uses bounded TRF in physical coordinates for 1D
@@ -1134,12 +1138,11 @@ class Optimize(DecompositionAnalysis):
             or not callable(model)
             or peaks is not None
             or shared_parameters is not None
-            or linear_amplitudes
             or "script" in kwargs
             or "x_scale" in (solver_options or {})
         ):
             raise ValueError(
-                "parameter_coordinates requires a grid callback without projection, "
+                "parameter_coordinates requires a grid callback without "
                 "script, peaks or x_scale"
             )
         public_model = None

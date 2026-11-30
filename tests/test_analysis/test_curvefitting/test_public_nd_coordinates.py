@@ -215,7 +215,6 @@ def test_all_free_starts_must_be_interior(problem, name, bound):
 @pytest.mark.parametrize(
     "extra",
     [
-        {"linear_amplitudes": True},
         {"solver_options": {"x_scale": 1}},
         {"peaks": []},
         {"script": ""},
