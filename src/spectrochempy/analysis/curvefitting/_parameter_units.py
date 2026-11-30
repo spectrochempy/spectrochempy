@@ -112,7 +112,7 @@ def _bind_parameter_units(parameters, backend_units):
     backend_units = dict(backend_units)
     if set(backend_units) != {p.identifier for p in parameters}:
         raise ValueError("Backend units must name every canonical identifier exactly")
-    declared, backend, free_factors = [], [], []
+    declared, targets, factors = [], [], []
     for parameter in parameters:
         if not isinstance(parameter.fixed, (bool, np.bool_)):
             raise ValueError("Fixed flags must be boolean")
@@ -131,35 +131,35 @@ def _bind_parameter_units(parameters, backend_units):
             or (high is not None and value > high)
         ):
             raise ValueError("Declared values must lie inside ordered bounds")
-        normalized = replace(parameter, value=value, bounds=(low, high), unit=source)
-        declared.append(normalized)
-        backend.append(
-            replace(
-                normalized,
-                value=_scalar(value, factor),
-                bounds=tuple(
-                    None if b is None else _scalar(b, factor) for b in (low, high)
-                ),
-                unit=target,
-            )
+        declared.append(
+            replace(parameter, value=value, bounds=(low, high), unit=source)
         )
-        if not parameter.fixed:
-            free_factors.append(factor)
+        targets.append(target)
+        factors.append(factor)
     layout = _ParameterLayout(tuple(declared))
     if not layout.free_parameters:
         raise ValueError("Unit vector binding requires at least one free parameter")
-    conversion = _ParameterCoordinates(
-        _ParameterLayout(tuple(declared), tuple(1 / f for f in free_factors))
+    all_coordinates = _ParameterCoordinates(
+        _ParameterLayout(
+            tuple(replace(p, fixed=False) for p in declared),
+            tuple(1 / factor for factor in factors),
+        )
     )
-    index = 0
-    for position, parameter in enumerate(backend):
-        if not parameter.fixed:
-            backend[position] = replace(
-                parameter,
-                value=conversion.initial[index],
-                bounds=tuple(
-                    None if np.isinf(b) else float(b) for b in conversion.bounds[index]
-                ),
-            )
-            index += 1
-    return _ParameterUnitBinding(layout, _ParameterLayout(tuple(backend)), conversion)
+    conversion = _ParameterCoordinates(
+        _ParameterLayout(
+            tuple(declared),
+            tuple(1 / f for p, f in zip(declared, factors, strict=True) if not p.fixed),
+        )
+    )
+    backend = tuple(
+        replace(
+            parameter,
+            value=all_coordinates.initial[index],
+            bounds=tuple(
+                None if np.isinf(b) else float(b) for b in all_coordinates.bounds[index]
+            ),
+            unit=targets[index],
+        )
+        for index, parameter in enumerate(declared)
+    )
+    return _ParameterUnitBinding(layout, _ParameterLayout(backend), conversion)

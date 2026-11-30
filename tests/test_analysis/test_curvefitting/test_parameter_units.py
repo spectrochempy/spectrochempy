@@ -441,3 +441,25 @@ def test_backend_trials_return_to_m4b_link_units_before_callable_evaluation():
     )
     assert spec.common_params["duration"].value == 600
     assert spec.components[0].params["tau"].reference == "duration"
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_converted_bounds_must_remain_distinct_even_for_fixed_records(fixed):
+    low, high = 1.9999999999999996, 1.9999999999999998
+    parameters = [
+        _PreparedParameter(TAU, "duration", low, (low, high), fixed, "ms"),
+        _PreparedParameter(AMPL, "strength", 0.5, unit="dimensionless"),
+    ]
+    with pytest.raises(ValueError, match="collapse"):
+        _bind_parameter_units(parameters, {TAU: "s", AMPL: "dimensionless"})
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_distinct_value_and_endpoint_cannot_collapse_after_unit_conversion(fixed):
+    low, value = 1.9999999999999996, 1.9999999999999998
+    parameters = [
+        _PreparedParameter(TAU, "duration", value, (low, 3.0), fixed, "ms"),
+        _PreparedParameter(AMPL, "strength", 0.5, unit="dimensionless"),
+    ]
+    with pytest.raises(ValueError, match="anchors collapse"):
+        _bind_parameter_units(parameters, {TAU: "s", AMPL: "dimensionless"})
