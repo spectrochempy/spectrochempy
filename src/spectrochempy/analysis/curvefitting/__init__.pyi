@@ -11,6 +11,7 @@ __all__ = [
     "_centered_coordinates",
     "_coordinate_context",
     "_coordinate_declarations",
+    "_expression_functions",
     "_fit_backend",
     "_model_evaluation",
     "_models",
@@ -28,6 +29,7 @@ __all__ = [
     "_prepared_parameter",
     "_profile_models",
     "_stationarity",
+    "_unit_parameter_plan",
     "linearregression",
     "model",
     "optimize",
@@ -38,6 +40,7 @@ from . import _callable_spec
 from . import _centered_coordinates
 from . import _coordinate_context
 from . import _coordinate_declarations
+from . import _expression_functions
 from . import _fit_backend
 from . import _model_evaluation
 from . import _models
@@ -55,6 +58,7 @@ from . import _parameters
 from . import _prepared_parameter
 from . import _profile_models
 from . import _stationarity
+from . import _unit_parameter_plan
 from . import linearregression
 from . import model
 from . import optimize

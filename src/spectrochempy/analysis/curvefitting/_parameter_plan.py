@@ -25,6 +25,10 @@ from graphlib import TopologicalSorter
 from numbers import Real
 from types import CodeType
 
+from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _normalize_functions,
+)
 from spectrochempy.analysis.curvefitting._modelspec import _RE_KEYWORD
 from spectrochempy.analysis.curvefitting._modelspec import _ComponentSpec
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
@@ -70,6 +74,7 @@ class _ParameterPlan:
     vector_compatible: bool = False
     fallback_reason: str | None = None
     definition_signature: tuple = ()
+    math_functions: bool = False
 
     @property
     def free_names(self):
@@ -81,6 +86,8 @@ class _ParameterPlan:
             return prepare_model(spec)
         owners = {component.label: component.params for component in spec.components}
         values, namespace = {}, {}
+        if self.math_functions:
+            namespace.update({f.symbol: f for f in _FUNCTIONS})
         for key, symbol, identifier, *_ in self.sources:
             parameter = (
                 spec.common_params[identifier[1]]
@@ -109,7 +116,7 @@ class _ParameterPlan:
         )
 
 
-def _arithmetic_tree(expression):
+def _arithmetic_tree(expression, functions=()):
     try:
         tree = ast.parse(expression, mode="eval")
     except SyntaxError:
@@ -128,21 +135,29 @@ def _arithmetic_tree(expression):
         ast.Name,
         ast.Load,
         ast.Constant,
+        *((ast.Call,) if functions else ()),
     )
     for node in ast.walk(tree):
         if not isinstance(node, allowed):
+            return None
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name)
+            or node.func.id not in functions
+            or len(node.args) != 1
+            or node.keywords
+        ):
             return None
         if isinstance(node, ast.Constant) and type(node.value) not in (int, float):
             return None
     return tree
 
 
-def _preserves_signed_literals(source, tree):
+def _preserves_signed_literals(source, tree, functions=()):
     """Keep textual negative-base semantics when replacing values by symbols."""
     if "**" not in source:
         return True
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-    for name in names:
+    for name in names - set(functions):
 
         class Negate(ast.NodeTransformer):
             def visit_Name(self, node, name=name):
@@ -155,7 +170,7 @@ def _preserves_signed_literals(source, tree):
     return True
 
 
-def _compile_parameter_plan(spec):
+def _compile_parameter_plan(spec, *, math_functions=False):
     """Compile once per fit; never broaden the public expression language."""
     parameters = tuple(
         copy.deepcopy(parameter) for parameter in _prepared_parameters(spec)
@@ -200,12 +215,22 @@ def _compile_parameter_plan(spec):
     references = {
         key: str(p.reference) for key, _, p in declarations if p.reference is not None
     }
+    functions = ()
+    if math_functions:
+        functions = tuple(f.symbol for f in _FUNCTIONS)
+        try:
+            references = {
+                key: _normalize_functions(source) for key, source in references.items()
+            }
+        except ValueError:
+            return rejected("unsupported_expression_syntax")
     dependencies = {}
     for key, expression in references.items():
-        tree = _arithmetic_tree(expression)
+        tree = _arithmetic_tree(expression, functions)
         if tree is None:
             return rejected("unsupported_expression_syntax")
         names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        names -= set(functions)
         if any(_RE_KEYWORD.fullmatch(name) is None for name in names):
             return rejected("legacy_name_tokens")
         if names - set(keys):
@@ -235,17 +260,17 @@ def _compile_parameter_plan(spec):
                 return rejected("expression_expansion_limit")
         else:
             return rejected("expression_expansion_limit")
-        tree = _arithmetic_tree(current)
+        tree = _arithmetic_tree(current, functions)
         if tree is None:
             return rejected("expanded_expression_syntax")
         if any(
-            node.id not in symbols.values()
+            node.id not in symbols.values() and node.id not in functions
             for node in ast.walk(tree)
             if isinstance(node, ast.Name)
         ):
             return rejected("expanded_expression_names")
         try:
-            preserves_signs = _preserves_signed_literals(current, tree)
+            preserves_signs = _preserves_signed_literals(current, tree, functions)
         except RecursionError:
             # Qualification is optional: deep legacy expressions remain valid
             # when copying/visiting their AST exceeds the interpreter limit.
@@ -274,4 +299,5 @@ def _compile_parameter_plan(spec):
         tuple(dependencies.items()),
         vector_compatible=True,
         definition_signature=fallback.definition_signature,
+        math_functions=math_functions,
     )
