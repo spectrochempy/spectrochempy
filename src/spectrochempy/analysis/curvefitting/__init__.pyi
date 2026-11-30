@@ -9,6 +9,7 @@
 __all__ = [
     "_affine_parameter_plan",
     "_callable_spec",
+    "_callable_units",
     "_centered_coordinates",
     "_coordinate_context",
     "_coordinate_declarations",
@@ -39,6 +40,7 @@ __all__ = [
 
 from . import _affine_parameter_plan
 from . import _callable_spec
+from . import _callable_units
 from . import _centered_coordinates
 from . import _coordinate_context
 from . import _coordinate_declarations
