@@ -7,6 +7,7 @@
 # ruff: noqa
 
 __all__ = [
+    "_affine_parameter_plan",
     "_callable_spec",
     "_centered_coordinates",
     "_coordinate_context",
@@ -36,6 +37,7 @@ __all__ = [
     "simulation",
 ]
 
+from . import _affine_parameter_plan
 from . import _callable_spec
 from . import _centered_coordinates
 from . import _coordinate_context
