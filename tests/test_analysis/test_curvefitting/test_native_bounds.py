@@ -19,7 +19,7 @@ def line(x, slope=1.0, intercept=0.0):
 def fit_line(x, y, initial, bounds, frontend, **options):
     source = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
     if frontend == "python":
-        model = scp.Linear()
+        model = scp.LinearModel()
         params = model.make_params(
             slope=scp.Parameter(initial, min=bounds[0], max=bounds[1]),
             intercept=scp.Parameter(0, vary=False),
@@ -136,7 +136,7 @@ def test_legacy_false_stop_is_preserved_by_default_and_native_budget_is_honest()
 @pytest.mark.parametrize("method", ["simplex", "basinhopping"])
 def test_native_mode_rejects_unqualified_methods(method):
     with pytest.raises(ValueError, match="least_squares"):
-        scp.Optimize(model=scp.Linear(), bounds_mode="native", method=method)
+        scp.Optimize(model=scp.LinearModel(), bounds_mode="native", method=method)
 
 
 @pytest.mark.parametrize(
@@ -153,7 +153,7 @@ def test_native_mode_does_not_change_nd_or_named_curve_routes(options):
 
 
 def test_policy_is_revalidated_after_estimator_mutation():
-    fit = scp.Optimize(model=scp.Linear(), bounds_mode="native")
+    fit = scp.Optimize(model=scp.LinearModel(), bounds_mode="native")
     fit.method = "simplex"
     with pytest.raises(ValueError, match="least_squares"):
         fit.fit(scp.NDDataset(np.arange(5.0), coordset=[scp.Coord(np.arange(5.0))]))
@@ -171,7 +171,7 @@ def test_physical_preparation_rejects_infeasible_or_degenerate_bounds(value, bou
 def test_all_fixed_and_dry_preserve_initial_configuration():
     x = np.linspace(0, 1, 21)
     source = scp.NDDataset(2 * x, coordset=[scp.Coord(x, rounding=False)])
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(
         slope=scp.Parameter(0, min=0), intercept=scp.Parameter(0, vary=False)
     )
@@ -197,9 +197,9 @@ def test_two_linked_gaussian_peaks_and_background_from_zero_amplitudes():
         coordset=[scp.Coord(x, rounding=False)],
     )
     model = (
-        scp.Gaussian(prefix="p1_")
-        + scp.Gaussian(prefix="p2_")
-        + scp.Linear(prefix="bg_")
+        scp.GaussianModel(prefix="p1_")
+        + scp.GaussianModel(prefix="p2_")
+        + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(p1_center=-1, p2_center=1.2, p1_width=0.7)
     params["p1_amplitude"].set(value=0, min=0)
@@ -233,7 +233,7 @@ def test_native_rank_deficiency_does_not_invent_uncertainty():
 
 
 def test_gaussian_domain_stays_strictly_positive_and_constraints_are_rejected():
-    model = scp.Gaussian()
+    model = scp.GaussianModel()
     params = model.make_params(width=scp.Parameter(0, min=0))
     with pytest.raises(ValueError, match="strictly positive"):
         scp.Optimize(model=model, params=params, bounds_mode="native")

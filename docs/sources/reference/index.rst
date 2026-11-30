@@ -727,8 +727,8 @@ Non-linear optimization and curve fit
 
     Optimize
     Model
-    Gaussian
-    Linear
+    GaussianModel
+    LinearModel
     Parameter
     Parameters
 

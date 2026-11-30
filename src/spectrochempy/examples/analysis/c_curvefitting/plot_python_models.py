@@ -19,7 +19,9 @@ observed += scp.NDDataset(0.00003 * x.data - 0.04, coordset=[x])
 observed.title = "intensity"
 
 model = (
-    scp.Gaussian(prefix="p1_") + scp.Gaussian(prefix="p2_") + scp.Linear(prefix="bg_")
+    scp.GaussianModel(prefix="p1_")
+    + scp.GaussianModel(prefix="p2_")
+    + scp.LinearModel(prefix="bg_")
 )
 params = model.make_params(p1_center=1600, p2_center=1630)
 params["p1_width"].set(value=12, min=1, max=30)

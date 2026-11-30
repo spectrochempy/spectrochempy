@@ -4,10 +4,24 @@ import numpy as np
 import pytest
 
 import spectrochempy as scp
+from spectrochempy.analysis.curvefitting import model as model_module
 
 
 def dataset(x, values, mask=None):
     return scp.NDDataset(values, coordset=[scp.Coord(x)], mask=mask)
+
+
+def test_model_names_are_explicit_without_unpublished_aliases():
+    assert scp.GaussianModel is model_module.GaussianModel
+    assert scp.LinearModel is model_module.LinearModel
+    for name in ("Gaussian", "Linear"):
+        assert name not in dir(scp)
+        assert name not in model_module.__all__
+        with pytest.raises(AttributeError):
+            getattr(scp, name)
+        assert not hasattr(model_module, name)
+    assert callable(scp.gaussian)
+    assert callable(scp.gaussianmodel)
 
 
 def test_personal_function_initial_configuration_and_independent_estimators():
@@ -88,9 +102,9 @@ def test_two_linked_peaks_and_linear_background_match_common(descending, masked)
         mask[[2, 48, 100]] = True
     data = dataset(x, y, mask)
     model = (
-        scp.Gaussian(prefix="p1_")
-        + scp.Gaussian(prefix="p2_")
-        + scp.Linear(prefix="bg_")
+        scp.GaussianModel(prefix="p1_")
+        + scp.GaussianModel(prefix="p2_")
+        + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(
         p1_center=-1,
@@ -139,21 +153,21 @@ def test_two_linked_peaks_and_linear_background_match_common(descending, masked)
 
 
 def test_parameter_identity_never_implies_sharing_and_prefix_collisions_fail():
-    model = scp.Gaussian(prefix="one_") + scp.Gaussian(prefix="two_")
+    model = scp.GaussianModel(prefix="one_") + scp.GaussianModel(prefix="two_")
     shared = scp.Parameter(value=2)
     params = model.make_params(one_amplitude=shared, two_amplitude=shared)
     params["one_amplitude"].set(value=3)
     assert params["two_amplitude"].value == 2
     assert shared.value == 2
     with pytest.raises(ValueError, match="prefix"):
-        _ = scp.Gaussian() + scp.Gaussian()
+        _ = scp.GaussianModel() + scp.GaussianModel()
     with pytest.raises(ValueError, match="prefix"):
-        _ = model + scp.Linear(prefix="one_")
+        _ = model + scp.LinearModel(prefix="one_")
 
 
 @pytest.mark.parametrize("dry", [False, True])
 def test_forward_expression_chain_auxiliary_parameters_and_negative_power(dry):
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params()
     params.add("source", value=-2, vary=False)
     params.add("square", expr="source**2")
@@ -178,7 +192,7 @@ def test_all_fixed_model_is_evaluated_without_a_solver(method, monkeypatch):
         pytest.fail("An all-fixed public model must not invoke an optimizer")
 
     monkeypatch.setattr(optimize, "_run_optimizer", unexpected_solver)
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(
         slope=scp.Parameter(2, vary=False),
         intercept=scp.Parameter(1, vary=False),
@@ -221,7 +235,7 @@ def test_all_fixed_model_is_evaluated_without_a_solver(method, monkeypatch):
     ],
 )
 def test_invalid_expressions_are_rejected_before_fitting(expression):
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params()
     params["slope"].set(expr=expression)
     if expression == "intercept+1":
@@ -249,11 +263,11 @@ def test_invalid_expressions_are_rejected_before_fitting(expression):
 )
 def test_incompatible_options_are_rejected(options):
     with pytest.raises(ValueError):
-        scp.Optimize(model=scp.Linear(), **options)
+        scp.Optimize(model=scp.LinearModel(), **options)
 
 
 def test_invalid_parameter_configuration_and_capabilities():
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params()
     with pytest.raises(ValueError):
         params["slope"].set(value=np.nan)
@@ -280,11 +294,13 @@ def test_invalid_parameter_configuration_and_capabilities():
     with pytest.raises(ValueError, match="initial"):
         scp.Model(lambda x, a: a * x).make_params()
     with pytest.raises(ValueError):
-        scp.Optimize(model=scp.Gaussian(), params=scp.Gaussian().make_params(width=-1))
+        scp.Optimize(
+            model=scp.GaussianModel(), params=scp.GaussianModel().make_params(width=-1)
+        )
 
 
 def test_script_replacement_is_explicit_and_callback_output_is_checked():
-    opt = scp.Optimize(model=scp.Linear())
+    opt = scp.Optimize(model=scp.LinearModel())
     with pytest.raises(ValueError, match="another Optimize"):
         opt.script = SCRIPT
     broken = scp.Model(lambda x, a=1: 1.0)
@@ -310,7 +326,7 @@ def test_legacy_grid_callback_still_uses_parameters():
 @pytest.mark.parametrize("options", [{"min": 0}, {"max": 0}, {"min": 0, "max": 3}])
 def test_free_start_on_a_bound_requires_a_qualified_estimator_policy(options):
     parameter = scp.Parameter(0, **options)
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=parameter, intercept=scp.Parameter(0, vary=False))
     with pytest.raises(ValueError, match="strictly inside"):
         scp.Optimize(model=model, params=params)
@@ -321,7 +337,7 @@ def test_free_start_on_a_bound_requires_a_qualified_estimator_policy(options):
 
 
 def test_bound_configuration_is_revalidated_and_interior_start_recovers_solution():
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=0.1)
     params["slope"].set(min=0)
     params["intercept"].set(vary=False)

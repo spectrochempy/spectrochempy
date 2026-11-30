@@ -133,7 +133,7 @@ def test_options_are_revalidated_before_model_evaluation(change):
 
 
 def test_fixed_log_and_auxiliary_log_are_copied_and_have_no_extra_coordinates():
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=1, intercept=scp.Parameter(0, vary=False))
     params.add("source", value=1, min=0.1, max=10, scale="log", log_reference=1)
     params["slope"].set(expr="source * 2")
@@ -159,7 +159,7 @@ def test_legacy_parameter_state_defaults_to_linear():
     owned = scp.Parameters()
     owned["a"] = parameter
     assert owned["a"].scale == "lin" and owned["a"].log_reference is None
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=parameter)
     opt = scp.Optimize(model=model, params=params)
     for p in opt._python_model_configuration[1].values():
@@ -183,9 +183,9 @@ def test_two_linked_peaks_and_background_match_linear_native_fit():
     data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
     data[[2, 48, 100]] = scp.MASKED
     model = (
-        scp.Gaussian(prefix="p1_")
-        + scp.Gaussian(prefix="p2_")
-        + scp.Linear(prefix="bg_")
+        scp.GaussianModel(prefix="p1_")
+        + scp.GaussianModel(prefix="p2_")
+        + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(
         p1_center=-1,
