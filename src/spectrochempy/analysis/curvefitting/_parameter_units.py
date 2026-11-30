@@ -18,10 +18,12 @@ No Optimize route selects this adapter. The caller must keep axis/observation
 units and backend units fixed when comparing configurations. This does not
 establish stationarity or stopping invariance under changes of backend units,
 select their normalization, propagate linked errors, or add public metadata.
-The float64/registry/range gates are shared with the private callable binding.
+Scalar, registry and range gates reuse the private callable helpers. Source
+scalars are checked before NumPy can infer a common dtype for mixed sequences.
 """
 
 from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import replace
 
@@ -45,10 +47,20 @@ class _ParameterUnitBinding:
     conversion: _ParameterCoordinates
 
     def _values(self, values):
-        result = _vector(values, 1.0)
-        if result.shape != (len(self.declared_layout.free_parameters),):
+        n = len(self.declared_layout.free_parameters)
+        if np.ma.isMaskedArray(values) or hasattr(values, "units"):
+            raise ValueError("Unit conversion requires unmasked numerical vectors")
+        if isinstance(values, np.ndarray):
+            if values.shape != (n,) or values.dtype.kind not in "iuf":
+                raise ValueError("Unit conversion must match the free parameter layout")
+            return _vector(values, 1.0)
+        if (
+            not isinstance(values, Sequence)
+            or isinstance(values, (str, bytes))
+            or len(values) != n
+        ):
             raise ValueError("Unit conversion must match the free parameter layout")
-        return result
+        return np.array([_scalar(value, 1.0) for value in values], dtype=float)
 
     def to_backend(self, values):
         """Convert a complete declared free vector without enforcing bounds."""
@@ -79,15 +91,19 @@ class _ParameterUnitBinding:
     def _matrix(self, matrix, *, square):
         if np.ma.isMaskedArray(matrix) or hasattr(matrix, "units"):
             raise ValueError("Unit transport requires numerical unmasked matrices")
-        matrix = np.asarray(matrix)
+        if isinstance(matrix, np.ndarray):
+            if matrix.ndim != 2 or matrix.dtype.kind not in "iuf":
+                raise ValueError("Unit transport requires real numerical matrices")
+        elif not isinstance(matrix, Sequence) or isinstance(matrix, (str, bytes)):
+            raise ValueError("Unit transport requires real numerical matrices")
         n = len(self.declared_layout.free_parameters)
-        if (
-            matrix.ndim != 2
-            or matrix.shape[1] != n
-            or (square and matrix.shape[0] != n)
-        ):
+        if not len(matrix) or (square and len(matrix) != n):
             raise ValueError("Matrix shape must match the free parameter layout")
-        return _vector(matrix.reshape(-1), 1.0).reshape(matrix.shape)
+        if isinstance(matrix, np.ndarray):
+            if matrix.shape[1] != n:
+                raise ValueError("Matrix shape must match the free parameter layout")
+            return _vector(matrix.reshape(-1), 1.0).reshape(matrix.shape)
+        return np.stack([self._values(row) for row in matrix])
 
     def declared_jacobian(self, backend_jacobian):
         """Convert Jr,p_backend to Jr,p_declared without reweighting residuals."""

@@ -463,3 +463,42 @@ def test_distinct_value_and_endpoint_cannot_collapse_after_unit_conversion(fixed
     ]
     with pytest.raises(ValueError, match="anchors collapse"):
         _bind_parameter_units(parameters, {TAU: "s", AMPL: "dimensionless"})
+
+
+@pytest.mark.parametrize("value", [2**53 + 1, True, np.uint64(2**64 - 1), 1 * ur.ms])
+def test_original_scalars_in_mixed_sequences_are_validated_before_coercion(value):
+    bound = binding()
+    for vector in ([value, 0.5], (value, 0.5)):
+        for method in (bound.to_backend, bound.to_declared):
+            with pytest.raises(ValueError):
+                method(vector)
+    for matrix in ([[value, 0.5], [0.5, 1.0]], ((value, 0.5), (0.5, 1.0))):
+        for method in (bound.declared_jacobian, bound.declared_covariance):
+            with pytest.raises(ValueError):
+                method(matrix)
+    np.testing.assert_allclose(bound.to_backend([400, 50.0]), [0.4, 0.5])
+
+
+def test_safe_mixed_integer_float_sequences_retain_the_scalar_boundary():
+    bound = binding()
+    values = [2**53, 0.5]
+    np.testing.assert_allclose(bound.to_backend(values), np.array(values) / [1000, 100])
+    np.testing.assert_allclose(
+        bound.declared_jacobian([[2, 0.5], [0, 1.0]]), [[0.002, 0.005], [0, 0.01]]
+    )
+
+
+def test_numeric_array_transport_keeps_strides_and_readonly_inputs_intact():
+    bound = binding()
+    original = np.arange(16.0).reshape(4, 4)
+    matrix = original[:, ::2]
+    matrix.setflags(write=False)
+    before = original.copy()
+    converted = bound.declared_jacobian(matrix)
+    np.testing.assert_allclose(converted, matrix * [0.001, 0.01])
+    converted[:] = -1
+    np.testing.assert_array_equal(original, before)
+    vector = np.array([400.0, 50.0])
+    vector.setflags(write=False)
+    bound.to_backend(vector)[:] = -1
+    np.testing.assert_array_equal(vector, [400, 50])
