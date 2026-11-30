@@ -15,6 +15,12 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- Full-grid ``Optimize`` callbacks without amplitude projection accept named
+  ``parameter_coordinates`` declarations with explicit positive log references
+  and unit conversion. The option requires strictly interior free starts;
+  physical results, uncertainty conventions and historical ND numeric scales
+  are preserved (:issue:`1989`).
+
 - Plugins can supply known scientific constraints through
   ``importer.measurement_identity`` for automatic import assembly, including
   nested reads and native files. Known contradictions or plugin refusals keep
