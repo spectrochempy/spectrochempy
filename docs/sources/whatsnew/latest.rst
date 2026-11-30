@@ -103,6 +103,12 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- COMMON parameter expressions using NumPy names such as ``sqrt(source)`` or
+  ``np.sqrt(source)`` no longer loop due to repeated ``np.`` prefixes. NumPy names
+  are qualified only once, including mixed and nested calls. Historical
+  parameter substitution and evaluation conventions are retained; the Python
+  model facade still accepts arithmetic expressions only. (:pr:`2044`)
+
 - Native Voigt simulation and fitting accept extended-precision scalar widths
   and mixing fractions at the float64 SciPy kernel boundary, while retaining
   centered coordinate subtraction. Component widths that overflow or underflow

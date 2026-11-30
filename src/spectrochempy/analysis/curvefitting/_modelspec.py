@@ -421,7 +421,7 @@ def _resolve_expression(expr: str, lookup: dict[str, Any]) -> float:
             if kw in lookup:
                 resolved = resolved.replace(kw, str(lookup[kw]))
             elif kw in np.__dict__:
-                resolved = resolved.replace(kw, f"np.{kw}")
+                resolved = re.sub(rf"\b(?<!np\.){kw}\b", f"np.{kw}", resolved)
         if resolved == current:
             break
         current = resolved
