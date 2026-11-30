@@ -26,7 +26,7 @@ def _fit_line(x, y, bounds, *, frontend="python", mask=False, free_intercept=Fal
     if mask:
         data[[2, 8, 14]] = scp.MASKED
     if frontend == "python":
-        model = scp.Linear()
+        model = scp.LinearModel()
         params = model.make_params(slope=1.0, intercept=0.1 if free_intercept else 0)
         params["slope"].set(min=bounds[0], max=bounds[1])
         params["intercept"].set(vary=free_intercept)

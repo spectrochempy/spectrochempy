@@ -108,7 +108,7 @@ def test_common_and_python_power_fits_have_same_results_and_initial_configs():
     data = scp.NDDataset(
         4 * x + 1 + 0.002 * np.cos(7 * x), coordset=[scp.Coord(x)], mask=mask
     )
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(intercept=1)
     params.add("source", value=1.5, min=0.1, max=4)
     params["slope"].set(expr="(source)**2")

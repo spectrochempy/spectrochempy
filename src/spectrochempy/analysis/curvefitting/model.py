@@ -15,7 +15,7 @@ from spectrochempy.analysis.curvefitting._models import gaussianmodel
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
 from spectrochempy.analysis.curvefitting._modelspec import prepare_model
 
-__all__ = ["Model", "Gaussian", "Linear", "Parameter", "Parameters"]
+__all__ = ["Model", "GaussianModel", "LinearModel", "Parameter", "Parameters"]
 
 _UNSET = object()
 _NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
@@ -307,7 +307,7 @@ def _gaussian(x, amplitude=1.0, center=0.0, width=1.0):
     return gaussianmodel().f(x, amplitude, center, width)
 
 
-class Gaussian(Model):
+class GaussianModel(Model):
     """
     Gaussian with the exact existing gaussianmodel normalization.
 
@@ -327,7 +327,7 @@ def _linear(x, slope=0.0, intercept=0.0):
     return slope * x + intercept
 
 
-class Linear(Model):
+class LinearModel(Model):
     """
     Additive slope*x + intercept on the absolute coordinate magnitudes.
 

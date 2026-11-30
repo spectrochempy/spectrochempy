@@ -19,15 +19,18 @@ pytest.importorskip("sphinx")
 rtd_build = importlib.import_module("docs.rtd_build")
 
 
-def test_case_distinct_api_names_have_distinct_gallery_labels(tmp_path, monkeypatch):
+def test_profile_and_model_api_names_have_distinct_gallery_labels(
+    tmp_path, monkeypatch
+):
     pytest.importorskip("sphinx_gallery")
     from sphinx.application import Sphinx
     from sphinx.ext.autosummary.generate import AutosummaryRenderer
 
     import spectrochempy as scp
 
-    monkeypatch.setattr(scp.Gaussian, "__doc__", "A Gaussian model.")
+    monkeypatch.setattr(scp.GaussianModel, "__doc__", "A Gaussian model.")
     monkeypatch.setattr(scp.gaussian, "__doc__", "A Gaussian profile.")
+    monkeypatch.setattr(scp.gaussianmodel, "__doc__", "A legacy Gaussian engine.")
     sources = tmp_path / "sources"
     examples = tmp_path / "examples"
     sources.mkdir()
@@ -36,7 +39,8 @@ def test_case_distinct_api_names_have_distinct_gallery_labels(tmp_path, monkeypa
     (examples / "plot_models.py").write_text(
         '"""Gaussian models\n===============\n"""\n'
         "import spectrochempy as scp\n"
-        "model = scp.Gaussian()\n"
+        "model = scp.GaussianModel()\n"
+        "legacy = scp.gaussianmodel()\n"
         "values = scp.gaussian([0., 1., 2.], pos=1., width=1.)\n"
     )
     templates = Path(__file__).resolve().parents[2] / "docs" / "_templates"
@@ -54,7 +58,7 @@ def test_case_distinct_api_names_have_distinct_gallery_labels(tmp_path, monkeypa
         "}\n"
     )
     (sources / "index.rst").write_text(
-        "API\n===\n\n.. toctree::\n\n   model\n   function\n   gallery/index\n"
+        "API\n===\n\n.. toctree::\n\n   model\n   legacy_model\n   function\n   gallery/index\n"
     )
     warnings = StringIO()
     app = Sphinx(
@@ -70,7 +74,8 @@ def test_case_distinct_api_names_have_distinct_gallery_labels(tmp_path, monkeypa
     )
     renderer = AutosummaryRenderer(app)
     for page, objname, template in (
-        ("model", "Gaussian", "class"),
+        ("model", "GaussianModel", "class"),
+        ("legacy_model", "gaussianmodel", "class"),
         ("function", "gaussian", "function"),
     ):
         content = renderer.render(
@@ -88,7 +93,7 @@ def test_case_distinct_api_names_have_distinct_gallery_labels(tmp_path, monkeypa
 
     assert app.statuscode == 0, warnings.getvalue()
     assert "duplicate label" not in warnings.getvalue()
-    for page in ("model", "function"):
+    for page in ("model", "legacy_model", "function"):
         assert "plot_models.html" in (tmp_path / "html" / f"{page}.html").read_text()
 
 

@@ -61,12 +61,12 @@ New Features
   bounds. Starting values, solver selection, fit results and ND paths are
   unchanged; unsupported or unresolved checks are explicitly unavailable. (:pr:`1984`)
 
-- ``Model``, ``Gaussian`` and ``Linear`` define composable Python models for
+- ``Model``, ``GaussianModel`` and ``LinearModel`` define composable Python models for
   1D ``Optimize(model=..., params=...)`` fits. ``Parameter`` and ``Parameters``
   configure initial values, fixed parameters, bounds and explicit arithmetic
   links. The existing canonical fitting engine and result uncertainty contract
   are reused; the DSL, ND callbacks and named recovery laws remain supported
-  (:pr:`1981`).
+  (:pr:`1981`, :pr:`2041`).
 
 - ``Optimize(model="saturation_recovery" or "exponential_decay", parameters=...)``
   fits a native 1D curve from an amplitude and a positive time constant, without

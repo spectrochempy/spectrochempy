@@ -130,7 +130,7 @@ def test_interior_public_fit_uses_chain_rule_and_preserves_configuration(
     if masked:
         data.data[5] = 1e100
         data[5] = scp.MASKED
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=1.0, intercept=0.1)
     params["slope"].set(min=0, max=4)
     fit = scp.Optimize(model=model, params=params).fit(data)
@@ -169,7 +169,7 @@ shape: background
 
 @pytest.mark.parametrize("mode", ["dry", "fixed", "simplex"])
 def test_no_invented_diagnostic_without_a_least_squares_jacobian(mode):
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(slope=1)
     if mode == "fixed":
         for parameter in params.values():
@@ -260,7 +260,7 @@ def test_flat_boundary_directions_are_unavailable_when_derivatives_are_unresolve
 
 def test_exact_fit_roundoff_is_not_mistaken_for_a_nonstationary_solution():
     x = np.arange(11, dtype=float)
-    model = scp.Linear()
+    model = scp.LinearModel()
     fit = scp.Optimize(model=model, params=model.make_params(slope=1)).fit(
         scp.NDDataset(2 * x + 0.3, coordset=[scp.Coord(x)])
     )

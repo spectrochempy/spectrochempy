@@ -7,15 +7,21 @@ This entry point is for scalar-parameter, real 1D functions; the existing
 ``peaks=...`` and full-grid ``model=callback, parameters=...`` entries retain
 their separate ND contracts.
 
+``GaussianModel`` and ``LinearModel`` construct composable fitting models.
+The lowercase ``scp.gaussian(...)`` evaluates profile values on supplied
+coordinates; it retains its published interface. The model and profile
+calculation reuse the same Gaussian formula, with the conventions below.
+``Model(function, prefix=...)`` still wraps a personal function.
+
 Two linked peaks and a background
 ---------------------------------
 
 .. code-block:: python
 
     model = (
-        scp.Gaussian(prefix="p1_")
-        + scp.Gaussian(prefix="p2_")
-        + scp.Linear(prefix="bg_")
+        scp.GaussianModel(prefix="p1_")
+        + scp.GaussianModel(prefix="p2_")
+        + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(p1_center=1600, p2_center=1630)
     params["p1_width"].set(value=10, min=1, max=30)
@@ -26,7 +32,7 @@ Two linked peaks and a background
     print(opt.report())
     print(opt.result.fitted_parameters)
 
-``Gaussian`` uses public names ``amplitude``, ``center`` and ``width``. They
+``GaussianModel`` uses public names ``amplitude``, ``center`` and ``width``. They
 map to the existing ``gaussianmodel`` parameters ``ampl``, ``pos`` and ``width``.
 Its numerical formula is exactly the existing normalized ``scp.gaussian``:
 sigma is ``width / 2.3548`` and the Gaussian density is multiplied by the
@@ -39,7 +45,7 @@ positive lower bound (default ``1e-12``). A fixed or linked width must also
 remain positive. Center uses coordinate magnitudes. The existing 1D coordinate
 handling, including its precision conventions, is preserved.
 
-``Linear`` is ``slope*x + intercept`` on absolute coordinates: intercept has
+``LinearModel`` is ``slope*x + intercept`` on absolute coordinates: intercept has
 intensity magnitudes, slope intensity per coordinate magnitude. Unlike the
 existing polynomial baseline, it does not center x. It is an explicitly fitted
 additive component, with no automatic subtraction or intensity rescaling.
@@ -302,7 +308,7 @@ For example, with a 1D dataset ``ds``:
 
 .. code-block:: python
 
-    model = scp.Linear()
+    model = scp.LinearModel()
     params = model.make_params(
         slope=scp.Parameter(0, min=0),
         intercept=scp.Parameter(0, vary=False),
@@ -387,14 +393,13 @@ grid callbacks continue to use ``parameters``. Replace an estimator explicitly
 to switch from Python topology to a script. Custom Python functions are not
 serialized by a rendered script.
 
-``scale='log'`` is not exposed as an optimization capability: the 1D backend
-currently implements bounded physical parameters, not logarithmic coordinates.
-Requests through ``Parameter.set`` or ``Parameters.add`` raise
-``NotImplementedError``. A separate engine increment must define transforms,
-physical Jacobians and uncertainties and qualify performance before exposing it.
-Units and derived uncertainty propagation likewise require separate work.
-The reusable parameter facade does not specify a kinetics model, multi-experiment
-input or a change to MCRALS.
+``scale='log'`` is supported under the native 1D policy described above, with
+an explicit positive ``log_reference`` and positive physical bounds. It is
+rejected under the historical transform policy. ND ``parameter_coordinates``
+has its separate contract in :doc:`nd_log_parameters`; it does not change the
+1D declaration syntax. Dimensional expressions and derived uncertainty
+propagation still require separate work. The reusable parameter facade does
+not specify a kinetics model, multi-experiment input or a change to MCRALS.
 
 See the executable :ref:`sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_python_models.py`
 example for a complete generated dataset and fit.
