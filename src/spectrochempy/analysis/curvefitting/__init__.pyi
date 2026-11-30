@@ -27,6 +27,7 @@ __all__ = [
     "_parameter_plan",
     "_parameter_space",
     "_parameter_transform",
+    "_parameter_units",
     "_parameters",
     "_prepared_parameter",
     "_profile_models",
@@ -58,6 +59,7 @@ from . import _parameter_coordinates
 from . import _parameter_plan
 from . import _parameter_space
 from . import _parameter_transform
+from . import _parameter_units
 from . import _parameters
 from . import _prepared_parameter
 from . import _profile_models
