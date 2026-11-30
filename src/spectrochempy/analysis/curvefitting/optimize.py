@@ -23,6 +23,9 @@ from spectrochempy.analysis.curvefitting import _fit_backend
 from spectrochempy.analysis.curvefitting import _models as models_
 from spectrochempy.analysis.curvefitting._callable_spec import _callable_model_spec
 from spectrochempy.analysis.curvefitting._callable_spec import _callable_models_spec
+from spectrochempy.analysis.curvefitting._coordinate_declarations import (
+    _prepare_callback_coordinates,
+)
 from spectrochempy.analysis.curvefitting._fit_backend import _extract_solver_artifacts
 from spectrochempy.analysis.curvefitting._fit_backend import _freeze_jacobian_artifact
 from spectrochempy.analysis.curvefitting._fit_backend import _normalize_solver_meta
@@ -1027,6 +1030,7 @@ class Optimize(DecompositionAnalysis):
         parameters=None,
         linear_amplitudes=False,
         solver_options=None,
+        parameter_coordinates=None,
         **kwargs,
     ):
         """
@@ -1096,6 +1100,19 @@ class Optimize(DecompositionAnalysis):
             Full-grid model solver options: ftol, xtol, gtol, diff_step and
             x_scale. The solver is bounded TRF with linear least squares loss.
             Use max_fun_calls to limit the number of solver evaluations.
+        parameter_coordinates : mapping, optional
+            Explicit coordinates for a full-grid callback without projected
+            amplitudes. Keys name independent free parameters. Each declaration
+            accepts coordinate_transform ('lin' or 'log'), log_reference and
+            normalization_scale. Every log reference must be explicit, finite,
+            positive and compatible with the parameter unit. Log normalization
+            is dimensionless (default 1); linear normalization is a physical
+            difference, defaulting to the historical scale. An explicit linear
+            normalization cannot compete with an explicit parameters scale.
+            All free initial values must be strictly inside their bounds.
+            Configurations are copied; results and Jacobians remain physical.
+            Not supported with peaks, composable Models, scripts, named curves,
+            projected amplitudes or solver_options['x_scale'].
         bounds_mode : {'transform', 'native'}, optional
             The default preserves historical 1D transformed coordinates.
             Native mode uses bounded TRF in physical coordinates for 1D
@@ -1112,6 +1129,19 @@ class Optimize(DecompositionAnalysis):
 
         # call the super class for initialisation of the configuration parameters
         # to do before anything else!
+        if parameter_coordinates is not None and (
+            isinstance(model, Model)
+            or not callable(model)
+            or peaks is not None
+            or shared_parameters is not None
+            or linear_amplitudes
+            or "script" in kwargs
+            or "x_scale" in (solver_options or {})
+        ):
+            raise ValueError(
+                "parameter_coordinates requires a grid callback without projection, "
+                "script, peaks or x_scale"
+            )
         public_model = None
         self._python_model_configuration = None
         if isinstance(model, Model):
@@ -1176,6 +1206,11 @@ class Optimize(DecompositionAnalysis):
         self._nd_parameters = snapshot_peaks(
             parameters if parameters is not None else {}
         )
+        self._nd_coordinate_declarations = deepcopy(parameter_coordinates)
+        if parameter_coordinates is not None:
+            _prepare_callback_coordinates(
+                self._nd_parameters, self._nd_coordinate_declarations
+            )
         self._nd_linear_amplitudes = bool(linear_amplitudes)
         self._nd_solver_options = deepcopy(dict(solver_options or {}))
         if shared_parameters is not None and peaks is None:
@@ -2319,6 +2354,15 @@ class Optimize(DecompositionAnalysis):
                 max_calls,
                 self._nd_linear_amplitudes,
                 self._nd_solver_options,
+                **(
+                    {
+                        "parameter_coordinates": _prepare_callback_coordinates(
+                            self._nd_parameters, self._nd_coordinate_declarations
+                        )
+                    }
+                    if self._nd_coordinate_declarations is not None
+                    else {}
+                ),
             )
         else:
             fit, solution = fit_separable_peaks(

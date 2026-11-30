@@ -29,6 +29,7 @@ in the :doc:`analysis gallery </gettingstarted/examples/gallery/auto_examples_an
    fitting
    python_models
    global_fitting
+   nd_log_parameters
    pipeline
    cross_validation
    pca
