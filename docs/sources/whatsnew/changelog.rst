@@ -19,6 +19,16 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``MCRALS`` reports the reconstruction error of the truncated SVD of the
+  data with the same number of components, the lowest any bilinear model can
+  reach (up to rounding), in
+  ``result.diagnostics["svd_reconstruction_error"]``, and the relative
+  distance between the MCR-ALS and SVD reconstructions in
+  ``result.diagnostics["svd_distance"]``. A reconstruction error far above
+  the SVD bound shows that the optimization stopped early or in a local
+  minimum, or that the constraints or the initial guess do not suit the data.
+  Both values are also printed in the INFO log; they do not change the fit.
+
 - Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
   projection, accept named
   ``parameter_coordinates`` declarations with explicit positive log references
