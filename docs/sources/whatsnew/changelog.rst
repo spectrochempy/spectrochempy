@@ -115,7 +115,7 @@ Bug Fixes
 - Circular COMMON parameter references, including cycles through NumPy calls,
   now fail promptly in ``Optimize.fit()`` with the names involved instead of
   hanging during legacy expression expansion. Valid aliases and nested NumPy
-  expressions retain their historical behavior.
+  expressions retain their historical behavior. (:pr:`2049`)
 
 - COMMON parameter expressions using NumPy names such as ``sqrt(source)`` or
   ``np.sqrt(source)`` no longer loop due to repeated ``np.`` prefixes. NumPy names
