@@ -24,16 +24,17 @@ def _coordinate_magnitude(value, unit, name, *, interval=False):
     )
 
 
-def _prepare_callback_coordinates(specs, declarations):
-    """Copy and validate explicit free coordinates without changing physical scales."""
+def _coordinate_settings(
+    layout, declarations, *, explicit_scales=(), native_centers=None
+):
+    """Validate named declarations independently of the caller's model topology."""
     if not isinstance(declarations, Mapping) or not declarations:
         raise ValueError("parameter_coordinates must be a nonempty mapping")
     declarations = deepcopy(declarations)
-    layout = _parameter_layout(specs)
     names = set(layout.free_names)
     if declarations.keys() - names:
         raise ValueError("parameter_coordinates must name independent free parameters")
-    transforms, references, normalizations = [], [], []
+    transforms, references, normalizations, origins = [], [], [], []
     for record, historical_scale in zip(
         layout.free_parameters, layout.free_scales, strict=True
     ):
@@ -42,15 +43,31 @@ def _prepare_callback_coordinates(specs, declarations):
                 f"{record.name}: explicit coordinates require strictly interior starts"
             )
         declaration = declarations.get(record.name, {})
-        if not isinstance(declaration, Mapping) or declaration.keys() - {
-            "coordinate_transform",
-            "log_reference",
-            "normalization_scale",
-        }:
+        allowed = {"coordinate_transform", "log_reference", "normalization_scale"}
+        if native_centers is not None:
+            allowed.add("origin")
+        if not isinstance(declaration, Mapping) or declaration.keys() - allowed:
             raise ValueError(f"{record.name}: invalid coordinate declaration")
         transform = declaration.get("coordinate_transform", "lin")
         if transform not in ("lin", "log"):
             raise ValueError(f"{record.name}: coordinate_transform must be lin or log")
+        origin = None
+        if native_centers is not None:
+            if record.name in native_centers:
+                if transform != "lin" or "origin" not in declaration:
+                    raise ValueError(
+                        "Free native centers require explicit linear origins"
+                    )
+                origin = _parameter_value(
+                    declaration["origin"],
+                    record.unit if record.unit is not None else ur.dimensionless,
+                    "origin",
+                )
+            elif "origin" in declaration:
+                raise ValueError(
+                    "Only free native centers support explicit origins here"
+                )
+        origins.append(origin)
         reference = None
         normalization = historical_scale
         if transform == "log":
@@ -69,8 +86,7 @@ def _prepare_callback_coordinates(specs, declarations):
         elif "log_reference" in declaration:
             raise ValueError("Linear coordinates do not use log_reference")
         if "normalization_scale" in declaration:
-            spec = specs[record.name]
-            if transform == "lin" and isinstance(spec, Mapping) and "scale" in spec:
+            if transform == "lin" and record.name in explicit_scales:
                 raise ValueError(
                     "Linear normalization_scale conflicts with explicit scale"
                 )
@@ -83,8 +99,22 @@ def _prepare_callback_coordinates(specs, declarations):
         transforms.append(transform)
         references.append(reference)
         normalizations.append(normalization)
+    return tuple(transforms), tuple(references), tuple(normalizations), tuple(origins)
+
+
+def _prepare_callback_coordinates(specs, declarations):
+    """Copy and validate explicit free coordinates without changing physical scales."""
+    if not isinstance(declarations, Mapping) or not declarations:
+        raise ValueError("parameter_coordinates must be a nonempty mapping")
+    layout = _parameter_layout(specs)
+    explicit_scales = {
+        name
+        for name, spec in specs.items()
+        if isinstance(spec, Mapping) and "scale" in spec
+    }
+    transforms, references, normalizations, _ = _coordinate_settings(
+        layout, declarations, explicit_scales=explicit_scales
+    )
     return _ParameterCoordinates(
-        _ParameterLayout(layout.parameters, tuple(normalizations)),
-        tuple(transforms),
-        tuple(references),
+        _ParameterLayout(layout.parameters, normalizations), transforms, references
     )
