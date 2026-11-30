@@ -115,7 +115,7 @@ Bug Fixes
 - Native Voigt simulation and fitting accept extended-precision scalar widths
   and mixing fractions at the float64 SciPy kernel boundary, while retaining
   centered coordinate subtraction. Component widths that overflow or underflow
-  to zero during conversion are rejected explicitly.
+  to zero during conversion are rejected explicitly. (:pr:`2042`)
 
 - ``sortbydate=False`` now preserves observation order in every assembled
   import group. Previously, the option was consumed by the first merged group,
