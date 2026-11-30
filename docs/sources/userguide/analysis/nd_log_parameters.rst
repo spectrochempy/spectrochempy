@@ -153,6 +153,13 @@ convolution. Both Voigt profiles are normalized to one at the center.
 ``height`` multiplies the product of axis responses; custom profiles keep
 their own supplied normalization. No new area/sigma parameter API is introduced.
 
+Native Voigt evaluation uses SciPy's float64 kernel. Extended-precision scalar
+widths and mixing fractions are accepted, but the derived ``sigma`` and
+``gamma`` are rounded to float64 for evaluation. Positive component widths
+that become zero or nonfinite in this conversion are rejected explicitly.
+The center is subtracted in extended precision before the centered offsets
+are converted; this does not imply an extended-precision Voigt kernel.
+
 Keys identify independent free groups once: ``shared_parameters['position']`` for an
 explicit shared definition, ``peaks[0].height`` for a local height, or
 ``peaks[0].axes['x'].parameters['center']`` for a local axis parameter.
