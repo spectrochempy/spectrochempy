@@ -23,7 +23,8 @@ New Features
   ``result.diagnostics["svd_distance"]``. A reconstruction error far above
   the SVD bound shows that the optimization stopped early or in a local
   minimum, or that the constraints or the initial guess do not suit the data.
-  Both values are also printed in the INFO log; they do not change the fit.
+  Both values are also printed in the INFO log; they do not change the fit
+  (:pr:`2046`).
 
 - Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
   projection, accept named
