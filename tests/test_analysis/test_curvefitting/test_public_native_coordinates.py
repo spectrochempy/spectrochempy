@@ -57,9 +57,6 @@ def test_native_centers_use_explicit_converted_origins(unit, shared, model):
     source, specs, definitions, layout, _ = origin_problem(
         unit=unit, shared=shared, model=model
     )
-    for axis in specs[0]["axes"].values():
-        if "width" in axis:
-            axis["width"]["value"] = float(axis["width"]["value"])
     name = layout.free_names[0]
     declarations = {name: {"origin": 0 * scp.ur.Hz}}
     private_space = backend._prepare_native_coordinates(
