@@ -139,10 +139,10 @@ y = 2*x + 0.2 + 0.001*np.cos(7*x)
 source = scp.NDDataset(y, coordset=[scp.Coord(x)])
 source[3:5] = scp.MASKED
 result = []
-for expression, expected in (('sqrt(source)', 4), ('np.exp(source)', np.log(2)), ('log(source)', np.exp(2))):
+for expression, expected in (('sqrt(source)', 4), ('np.exp(source)', np.log(2)), ('log(source)', np.exp(2)), ('sqrt(alias)', 16), ('np.sqrt(np.sqrt(source))', 16)):
     opt = scp.Optimize(usermodels={'personal':baseline}, autobase=False, autoampl=False,
                        amplitude_mode='area', bounds_mode=bounds_mode)
-    opt.script = ('COMMON:\n$ source: 1, 0.1, 9\nMODEL: line\nshape: personal\n'
+    opt.script = ('COMMON:\n$ source: 1, 0.1, 64\n> alias: sqrt(source)\nMODEL: line\nshape: personal\n'
                   '> slope: ' + expression + '\n$ intercept: 0, -1, 1')
     opt.fit(source)
     result.append({'expression':expression, 'actual':float(opt.fp['source']),
@@ -158,3 +158,37 @@ print('RESULT:' + json.dumps(result))
         assert fit["actual"] == pytest.approx(fit["expected"], rel=2e-3)
     for fit in result[1:]:
         np.testing.assert_allclose(fit["fitted"], result[0]["fitted"], atol=2e-6)
+
+
+@pytest.mark.parametrize("bounds_mode", ["transform", "native"])
+def test_common_numpy_cycles_fail_promptly_via_fit(bounds_mode):
+    result = isolated_results(
+        f"bounds_mode = {bounds_mode!r}\n"
+        + r"""
+def baseline(x, slope, intercept):
+    return slope*x + intercept
+source = scp.NDDataset([0.0, 1.0, 2.0], coordset=[scp.Coord([0.0, 1.0, 2.0])])
+cycles = [
+    ('> first: sqrt(second)\n> second: first', ['first', 'second']),
+    ('> first: np.sqrt(second)\n> second: third\n> third: first', ['first', 'second', 'third']),
+    ('> first: sqrt(first)', ['first']),
+]
+result = []
+for common, names in cycles:
+    opt = scp.Optimize(usermodels={'personal': baseline}, autobase=False, autoampl=False,
+                       amplitude_mode='area', bounds_mode=bounds_mode)
+    opt.script = ('COMMON:\n' + common + '\nMODEL: line\nshape: personal\n'
+                  '> slope: first\n$ intercept: 0, -1, 1')
+    try:
+        opt.fit(source)
+    except ValueError as error:
+        message = str(error)
+        assert 'Circular' in message and 'COMMON' in message, message
+        assert all(name in message for name in names), message
+        result.append(message)
+    else:
+        raise AssertionError('Cyclic COMMON fit unexpectedly succeeded')
+print('RESULT:' + json.dumps(result))
+"""
+    )
+    assert len(result) == 3

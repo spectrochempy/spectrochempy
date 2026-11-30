@@ -18,6 +18,8 @@ import re
 import sys
 from dataclasses import dataclass
 from dataclasses import field
+from graphlib import CycleError
+from graphlib import TopologicalSorter
 from typing import Any
 
 import numpy as np
@@ -449,6 +451,19 @@ def prepare_model(spec: _FitModelSpec) -> _FitModelSpec:
     """
     result = copy.deepcopy(spec)
     lookup = _build_flat_lookup(result)
+    dependencies = {
+        name: [
+            token
+            for token in _RE_KEYWORD.findall(ps.reference or "")
+            if token in result.common_params
+        ]
+        for name, ps in result.common_params.items()
+    }
+    try:
+        TopologicalSorter(dependencies).prepare()
+    except CycleError as error:
+        cycle = " -> ".join(error.args[1])
+        raise ValueError(f"Circular COMMON parameter references: {cycle}") from None
 
     # Resolve COMMON references first so component references can
     # depend on them.
