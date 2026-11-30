@@ -345,3 +345,22 @@ def test_offset_converter_over_log_reference_is_not_an_affine_unit():
     declarations[("common", "hot")] = _AffineDeclaration("m4c_nonaffine_point", "point")
     with pytest.raises(ValueError, match="multiplicative"):
         _compile_affine_parameter_plan(spec, declarations)
+
+
+def test_alias_of_explicit_delta_unit_cannot_declare_a_point():
+    ur.define("m4c_interval_alias = delta_degree_Celsius")
+    spec, declarations = bank("hot", "K", "point")
+    declarations[("common", "hot")] = _AffineDeclaration("m4c_interval_alias", "point")
+    with pytest.raises(ValueError, match="delta units"):
+        _compile_affine_parameter_plan(spec, declarations)
+
+
+def test_bare_offset_point_can_use_an_interval_as_its_reference_spacing():
+    ur.define("m4c_shifted_interval = delta_degree_Celsius; offset: 273.15")
+    spec, declarations = bank("hot", "K", "point")
+    declarations[("common", "hot")] = _AffineDeclaration(
+        "m4c_shifted_interval", "point"
+    )
+    assert value(
+        _compile_affine_parameter_plan(spec, declarations), spec
+    ) == pytest.approx(303.15)

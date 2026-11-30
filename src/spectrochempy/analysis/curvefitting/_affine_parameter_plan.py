@@ -73,6 +73,25 @@ class _AffineConversion:
         return _scaled(_shifted(value, -self.offset), 1 / self.factor)
 
 
+def _contains_delta_unit(unit):
+    pending, visited = list(unit._units), set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        if name.startswith("delta_"):
+            return True
+        definition = ur._units[name]
+        if definition.converter.is_multiplicative:
+            pending.extend(
+                key
+                for key in definition.reference
+                if key not in visited and not key.startswith("[")
+            )
+    return False
+
+
 def _conversion(declaration):
     if (
         not isinstance(declaration, _AffineDeclaration)
@@ -84,9 +103,7 @@ def _conversion(declaration):
     if hasattr(raw, "_REGISTRY") and raw._REGISTRY is not ur:
         raise ValueError("Units must belong to the SpectroChemPy registry")
     unit = ur.Unit(raw)
-    if declaration.role == "point" and any(
-        name.startswith("delta_") for name in unit._units
-    ):
+    if declaration.role == "point" and _contains_delta_unit(unit):
         raise ValueError("Explicit delta units cannot declare points")
     try:
         _multiplicative(unit)
