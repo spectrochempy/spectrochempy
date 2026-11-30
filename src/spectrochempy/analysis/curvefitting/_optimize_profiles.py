@@ -3,10 +3,16 @@
 from collections.abc import Mapping
 from collections.abc import Sequence
 from copy import copy
+from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
+from pint import Quantity as PintQuantity
 
+from spectrochempy.analysis.curvefitting._centered_coordinates import (
+    _CenteredParameterCoordinates,
+)
+from spectrochempy.analysis.curvefitting._centered_coordinates import _magnitude
 from spectrochempy.analysis.curvefitting._coordinate_context import (
     _bind_centered_coordinates as _bind_profile_coordinates,
 )
@@ -18,6 +24,9 @@ from spectrochempy.analysis.curvefitting._coordinate_context import (
 )
 from spectrochempy.analysis.curvefitting._coordinate_context import (
     _validate_center_anchor_offsets,
+)
+from spectrochempy.analysis.curvefitting._coordinate_declarations import (
+    _coordinate_settings,
 )
 from spectrochempy.analysis.curvefitting._fit_backend import (
     _least_squares as least_squares,
@@ -230,6 +239,93 @@ def _prepare_profile_layout(specs, shared, intensity_unit, units):
     return peaks, groups, target_units, layout
 
 
+def _profile_parameter_geometry(peaks, groups, target_units):
+    """Prepare physical center origins and scales without selecting coordinates."""
+    layout = _ParameterLayout(tuple(group["parameter"] for group in groups))
+    initial = np.array(layout.free_values, dtype=np.longdouble)
+    binding_groups = {
+        (id(target), key): group
+        for group in groups
+        for target, key, _ in group["bindings"]
+    }
+    for peak in peaks:
+        for axis in peak["axes"].values():
+            parameters = axis["parameters"]
+            group = binding_groups.get((id(parameters), "center"))
+            if callable(axis["model"]) or group is None:
+                continue
+            width = parameters["width"]
+            unit = target_units[(id(parameters), "width")]
+            if unit is not None:
+                width = _parameter_value(
+                    Quantity(width, unit),
+                    group["parameter"].unit,
+                    "center scale",
+                    interval=True,
+                )
+            group["center_scale"] = min(group.get("center_scale", width), width)
+    origins = np.array(
+        [
+            value if "center_scale" in group else 0
+            for group, value in zip(groups, initial, strict=True)
+        ],
+        dtype=np.longdouble,
+    )
+    scales = np.array(
+        [
+            group.get(
+                "center_scale",
+                abs(value)
+                or (
+                    group["parameter"].bounds[1] - group["parameter"].bounds[0]
+                    if np.isfinite(group["parameter"].bounds).all()
+                    else 1.0
+                ),
+            )
+            for group, value in zip(groups, initial, strict=True)
+        ],
+        dtype=np.longdouble,
+    )
+    return binding_groups, initial, origins, scales
+
+
+def _prepare_native_coordinates(dataset, specs, shared, declarations):
+    """Prepare private profile declarations in their canonical shared units."""
+    _, units = _grid(dataset)
+    peaks, complete, targets, layout = _prepare_profile_layout(
+        specs, shared, dataset.units, units
+    )
+    groups = [g for g in complete if not g["parameter"].fixed]
+    _, _, _, scales = _profile_parameter_geometry(peaks, groups, targets)
+    physical = _ParameterLayout(layout.parameters, tuple(scales))
+    centered = {g["parameter"].name for g in groups if "center_scale" in g}
+    if isinstance(declarations, Mapping):
+        declarations = deepcopy(declarations)
+        for declaration in declarations.values():
+            if isinstance(declaration, Mapping) and isinstance(
+                declaration.get("origin"), PintQuantity
+            ):
+                origin = declaration["origin"]
+                declaration["origin"] = type(origin)(
+                    _magnitude(origin.magnitude), origin.units
+                )
+    transforms, references, normalizations, origins = _coordinate_settings(
+        physical, declarations, native_centers=centered
+    )
+    coordinates = _CenteredParameterCoordinates(
+        _ParameterLayout(layout.parameters, normalizations),
+        origins,
+        transforms,
+        references,
+    )
+    for index, group in enumerate(groups):
+        if "center_scale" in group:
+            _validate_center_anchor_offsets(
+                coordinates, index, group["center_scale"], kind="Native"
+            )
+    return coordinates
+
+
 def fit_profiles(
     dataset,
     specs,
@@ -286,50 +382,9 @@ def fit_profiles(
     observed = data[valid]
     intensity_scale = np.max(np.abs(observed)) or 1.0
     layout = _ParameterLayout(tuple(group["parameter"] for group in groups))
-    initial = np.array(layout.free_values, dtype=np.longdouble)
     limits = np.array(layout.free_bounds, dtype=np.longdouble).T
-    binding_groups = {
-        (id(target), key): group
-        for group in groups
-        for target, key, _ in group["bindings"]
-    }
-    for peak in peaks:
-        for axis in peak["axes"].values():
-            parameters = axis["parameters"]
-            group = binding_groups.get((id(parameters), "center"))
-            if callable(axis["model"]) or group is None:
-                continue
-            width = parameters["width"]
-            unit = target_units[(id(parameters), "width")]
-            if unit is not None:
-                width = _parameter_value(
-                    Quantity(width, unit),
-                    group["parameter"].unit,
-                    "center scale",
-                    interval=True,
-                )
-            group["center_scale"] = min(group.get("center_scale", width), width)
-    origins = np.array(
-        [
-            value if "center_scale" in group else 0
-            for group, value in zip(groups, initial, strict=True)
-        ],
-        dtype=np.longdouble,
-    )
-    scales = np.array(
-        [
-            group.get(
-                "center_scale",
-                abs(value)
-                or (
-                    group["parameter"].bounds[1] - group["parameter"].bounds[0]
-                    if np.isfinite(group["parameter"].bounds).all()
-                    else 1.0
-                ),
-            )
-            for group, value in zip(groups, initial, strict=True)
-        ],
-        dtype=np.longdouble,
+    binding_groups, initial, origins, scales = _profile_parameter_geometry(
+        peaks, groups, target_units
     )
     layout = replace(layout, normalization_scales=tuple(scales))
     scales = np.asarray(layout.free_scales, dtype=np.longdouble)
