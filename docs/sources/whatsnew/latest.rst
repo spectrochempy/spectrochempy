@@ -22,6 +22,9 @@ New Features
   physical results, uncertainty conventions and historical ND numeric scales
   are preserved. Projected fits retain profiled-residual physical Jacobians
   and unavailable covariance/standard errors (:pr:`2037`, :pr:`2038`, :issue:`1989`).
+  General native separable profiles also accept these declarations, with explicit
+  linear origins for free spectral centers and unit-converted log references.
+  Historical analytic peak routing and profile conventions are preserved (:pr:`2040`).
 
 - Plugins can supply known scientific constraints through
   ``importer.measurement_identity`` for automatic import assembly, including

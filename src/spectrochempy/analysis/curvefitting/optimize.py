@@ -10,6 +10,7 @@ import inspect
 import logging
 import re
 import sys
+from collections.abc import Mapping
 from copy import deepcopy
 
 import numpy as np
@@ -60,6 +61,7 @@ from spectrochempy.analysis.curvefitting._parameter_transform import _LOB_THRESH
 from spectrochempy.analysis.curvefitting._parameter_transform import _UPB_THRESHOLD
 from spectrochempy.analysis.curvefitting._parameters import FitParameters
 from spectrochempy.analysis.curvefitting._prepared_parameter import _ParameterLayout
+from spectrochempy.analysis.curvefitting._profile_models import extended_profiles
 from spectrochempy.analysis.curvefitting._stationarity import _bound_neighborhood
 from spectrochempy.analysis.curvefitting._stationarity import _physical_stationarity
 from spectrochempy.analysis.curvefitting.model import Model
@@ -1112,7 +1114,21 @@ class Optimize(DecompositionAnalysis):
             normalization cannot compete with an explicit parameters scale.
             All free initial values must be strictly inside their bounds.
             Configurations are copied; results and Jacobians remain physical.
-            Not supported with peaks, composable Models, scripts, named curves
+            General separable profiles also accept this option with peaks:
+            use an axis parameters mapping or shared_parameters to select that
+            existing backend. Keys are canonical free parameter names such as
+            "shared_parameters['position']" or "peaks[0].axes['x'].parameters['center']".
+            Each free native spectral center must remain linear and declare an
+            explicit origin, a magnitude or compatible quantity converted into
+            the canonical shared unit. Its default normalization is the minimum
+            initial width among native-axis bindings, converted into that unit.
+            Origins on other parameters and logarithmic centers are rejected.
+            Native validation occurs at fit time, before model evaluation,
+            because parameter units depend on the dataset. Results expose
+            adjusted profiles through result.peaks and the existing free arrays.
+            Historical Gaussian/Lorentz peaks without general-profile selection
+            retain their separate route and reject explicit coordinates.
+            Not supported with composable Models, scripts, named curves
             or solver_options['x_scale']. With amplitude projection the
             coordinates apply only to nonlinear parameters. The physical
             Jacobian differentiates the profiled residual; covariance, stderr
@@ -1133,18 +1149,36 @@ class Optimize(DecompositionAnalysis):
 
         # call the super class for initialisation of the configuration parameters
         # to do before anything else!
+        native_coordinates = (
+            parameter_coordinates is not None
+            and peaks is not None
+            and model is None
+            and (shared_parameters is not None or extended_profiles(peaks))
+        )
+        callback_coordinates = (
+            callable(model)
+            and not isinstance(model, Model)
+            and peaks is None
+            and shared_parameters is None
+        )
         if parameter_coordinates is not None and (
-            isinstance(model, Model)
-            or not callable(model)
-            or peaks is not None
-            or shared_parameters is not None
-            or "script" in kwargs
+            "script" in kwargs
+            or not (native_coordinates or callback_coordinates)
             or "x_scale" in (solver_options or {})
         ):
             raise ValueError(
-                "parameter_coordinates requires a grid callback without "
-                "script, peaks or x_scale"
+                "parameter_coordinates requires a grid callback or general profiles "
+                "without script or x_scale"
             )
+        if (
+            parameter_coordinates is not None
+            and native_coordinates
+            and (
+                not isinstance(parameter_coordinates, Mapping)
+                or not parameter_coordinates
+            )
+        ):
+            raise ValueError("parameter_coordinates must be a nonempty mapping")
         public_model = None
         self._python_model_configuration = None
         if isinstance(model, Model):
@@ -1210,7 +1244,7 @@ class Optimize(DecompositionAnalysis):
             parameters if parameters is not None else {}
         )
         self._nd_coordinate_declarations = deepcopy(parameter_coordinates)
-        if parameter_coordinates is not None:
+        if parameter_coordinates is not None and not native_coordinates:
             _prepare_callback_coordinates(
                 self._nd_parameters, self._nd_coordinate_declarations
             )
@@ -2369,7 +2403,15 @@ class Optimize(DecompositionAnalysis):
             )
         else:
             fit, solution = fit_separable_peaks(
-                X, self._nd_peaks, max_calls, self._nd_shared_parameters
+                X,
+                self._nd_peaks,
+                max_calls,
+                self._nd_shared_parameters,
+                **(
+                    {"parameter_declarations": self._nd_coordinate_declarations}
+                    if self._nd_coordinate_declarations is not None
+                    else {}
+                ),
             )
         diagnostics = fit["diagnostics"]
         diagnostics.update(_normalize_solver_meta("trf", solution))

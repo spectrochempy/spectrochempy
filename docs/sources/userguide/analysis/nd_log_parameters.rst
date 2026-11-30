@@ -1,5 +1,5 @@
-Log coordinates for grid callbacks
-==================================
+Log coordinates for ND fitting
+==============================
 
 ``Optimize(model=callback, parameters=..., parameter_coordinates=...)``
 fits a full multidimensional grid with explicit linear/log coordinates.
@@ -66,7 +66,7 @@ unrepresentable coordinates are rejected before evaluating the callback.
 No new ND expression or sharing mechanism is added. ``None`` or an absent
 option preserves the historical path; an empty mapping is rejected.
 
-This entry rejects peaks, composable ``Model`` objects, scripts, named recovery laws and concurrent ``solver_options['x_scale']``.
+The callback entry rejects peaks, composable ``Model`` objects, scripts, named recovery laws and concurrent ``solver_options['x_scale']``.
 Existing grid exclusions remain: ``autobase=True``, ``autoampl=True``, ``dry=True``,
 ``amplitude_mode='area'`` and methods other than ``least_squares`` are refused.
 ``bounds_mode='native'`` remains specific to 1D and is refused here.
@@ -136,6 +136,74 @@ unchanged. Changing the reference translates q, so equal physical models do
 not imply identical termination behavior, especially for initial q=0. Solver
 success alone does not establish physical stationarity or identifiability.
 No automatic restart, endpoint policy or fallback is added.
+
+Native separable profiles
+------------------------------
+
+``Optimize(peaks=..., parameter_coordinates=...)`` also supports the existing
+general-profile backend. Select it explicitly with an axis ``parameters``
+mapping or ``shared_parameters``. Gaussian/Lorentz peaks using only flat
+arguments without sharing keep their historical analytic route and reject
+this option. Supplying coordinates never silently switches that route.
+General profiles retain their existing conventions. Gaussian, Lorentzian and
+pseudo-Voigt ``width`` is FWHM; the pseudo-Voigt ``ratio`` is the Gaussian
+fraction. Native Voigt instead uses ``sigma = ratio*width/sqrt(8*ln(2))`` and
+``gamma = (1-ratio)*width/2``; its ``width`` is not generally the FWHM of the
+convolution. Both Voigt profiles are normalized to one at the center.
+``height`` multiplies the product of axis responses; custom profiles keep
+their own supplied normalization. No new area/sigma parameter API is introduced.
+
+Keys identify independent free groups once: ``shared_parameters['position']`` for an
+explicit shared definition, ``peaks[0].height`` for a local height, or
+``peaks[0].axes['x'].parameters['center']`` for a local axis parameter.
+Fixed and unknown names are rejected; equal names or reused dictionaries do
+not create sharing. Use the existing ``{"shared": "position"}`` references.
+
+Every free native spectral center must be **linear** with an explicit
+``origin``. A bare magnitude uses the canonical group unit; a compatible
+quantity is converted into it, including for centers shared across Hz/kHz
+axes. There is no automatic origin. For example:
+
+.. code-block:: python
+
+    parameter_coordinates = {
+        "shared_parameters['position']": {"origin": 0 * scp.ur.Hz},
+        "shared_parameters['width']": {
+            "coordinate_transform": "log", "log_reference": 1 * scp.ur.Hz,
+        },
+    }
+
+Centers use ``z = (p - origin) / normalization_scale``; their default
+normalization is the minimum initial width among native-axis bindings after
+conversion into the group's unit. Other parameters retain historical linear
+scales or may use log coordinates with an explicit positive reference and
+strictly positive finite lower bound. Origins are rejected on other parameters,
+including custom function parameters merely named ``center``. Such parameters
+have no native spectral width from which to assess origin precision.
+
+All free starts must be strictly interior. Configuration is copied on entry;
+units, free names and representability are validated at ``fit(dataset)``,
+before any profile evaluation. Origins and physical anchors retain the
+platform's ``longdouble`` precision; they do not gain arbitrary precision.
+Integer origins which cannot be retained on that platform are rejected.
+Unit conversion still has Pint's numerical precision. The existing anchor
+check rejects lost initial or finite-bound offsets relative to the narrowest
+native width; an excessively distant origin can fail even when finite.
+
+``result.parameters`` retains the canonical initial coordinate configuration;
+adjusted native profiles are in ``result.peaks``. Free arrays, uncertainty
+arrays and physical Jacobians follow ``result.parameter_names`` and
+``result.parameter_units``. The native inference basis, masks and covariance
+exclusion reasons remain unchanged. No second parameter-result surface or
+external centered analytic provider is added. General profiles retain their
+existing numerical TRF policy; ``solver_options`` and ``linear_amplitudes``
+remain callback options, not native profile options. Existing ND exclusions
+and ``warm_start`` semantics above still apply. ``None`` keeps the original
+route and endpoint behavior. This is not ND ``Model`` composition or a
+multispectrum experiment interface.
+
+See :doc:`../../gettingstarted/examples/gallery/auto_examples_analysis/c_curvefitting/plot_nd_native_log_parameters`
+for an executable native recovery-profile workflow with explicit center origin.
 
 See :doc:`../../gettingstarted/examples/gallery/auto_examples_analysis/c_curvefitting/plot_nd_log_parameters`
 for an executable recovery-grid example using public SCP operations, and
