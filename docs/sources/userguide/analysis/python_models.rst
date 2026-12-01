@@ -380,7 +380,7 @@ for composed Python models remain unchanged.
 .. _python_model_units:
 
 Models with explicit multiplicative units
-----------------------------------------
+-----------------------------------------
 
 ``Model(function, input_units=..., output_unit=...)`` declares the meaning of
 **every original argument**, including the axis, and of the returned numerical
@@ -468,7 +468,7 @@ or a change to the stopping policy. It does not guarantee a global optimum,
 identifiability or numerical invariance for every choice of units and range.
 
 Typed links, copies and results
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Prefixes, collisions and explicit ``expr`` sharing follow the same rules as
 above. Typed and untyped components cannot be mixed. All model arguments,
