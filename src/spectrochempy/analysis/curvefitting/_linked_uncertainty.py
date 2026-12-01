@@ -321,8 +321,16 @@ def _prepare_linked_parameter_map(plan, definition, targets):
     namespace = (
         {f.symbol: _function(f) for f in _FUNCTIONS} if plan.math_functions else {}
     )
+    steps = {step.symbol: step for step in plan.expressions}
+    needed = {linked[identifier][1] for identifier in targets}
+    pending = list(needed)
+    while pending:
+        for symbol in set(steps[pending.pop()].code.co_names) & steps.keys() - needed:
+            needed.add(symbol)
+            pending.append(symbol)
+    inputs = {name for symbol in needed for name in steps[symbol].code.co_names}
     for _, symbol, identifier, *_, reference in plan.sources:
-        if not reference:
+        if not reference and symbol in inputs:
             value = _scalar(
                 _parameter(definition, identifier).value, factors.get(identifier, 1.0)
             )
@@ -335,13 +343,6 @@ def _prepare_linked_parameter_map(plan, definition, targets):
                 identifier in columns,
                 calculated=factors.get(identifier, 1.0) != 1,
             )
-    steps = {step.symbol: step for step in plan.expressions}
-    needed = {linked[identifier][1] for identifier in targets}
-    pending = list(needed)
-    while pending:
-        for symbol in set(steps[pending.pop()].code.co_names) & steps.keys() - needed:
-            needed.add(symbol)
-            pending.append(symbol)
     for step in plan.expressions:
         if step.symbol not in needed:
             continue

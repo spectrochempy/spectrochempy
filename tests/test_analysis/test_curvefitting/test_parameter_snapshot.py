@@ -404,3 +404,23 @@ def test_free_binding_refuses_precision_loss_masks_and_wrong_shapes():
     for values in ([True], [2**53 + 1], [1j], np.ma.array([1.0]), [[1.0]], [np.inf]):
         with pytest.raises(ValueError):
             _PhysicalFreeCovariance(ids, (None,), values, [[1.0]])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_unrelated_subnormal_source_conversion_does_not_contaminate_regular_target(
+    reverse,
+):
+    spec, _ = bank({"tiny": "alpha", "regular": "beta"}, alpha=1e-305)
+    if reverse:
+        spec.common_params = dict(reversed(list(spec.common_params.items())))
+    units = {("common", n): scp.ur.s for n in spec.common_params}
+    units[("common", "alpha")] = units[("common", "tiny")] = scp.ur.ms
+    plan = _compile_unit_parameter_plan(spec, units)
+    snapshot = _prepare_parameter_snapshot(
+        plan, spec, **binding(spec, plan, np.eye(2), units=units)
+    )
+    assert snapshot.params["p_tiny"].uncertainty_status == "numeric_range"
+    assert snapshot.params["p_tiny"].stderr is None
+    assert snapshot.params["p_regular"].uncertainty_status == "available_first_order"
+    assert snapshot.params["p_regular"].stderr == 1
+    assert snapshot.derived_uncertainty_status == "partial"
