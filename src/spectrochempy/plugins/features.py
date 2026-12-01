@@ -41,6 +41,10 @@ KNOWN_PLUGIN_NAMESPACES = {
 
 EXPERIMENTAL_PLUGIN_NAMESPACES = {
     "cantera": ("spectrochempy-cantera", "spectrochempy-cantera"),
+    "kinetics": (
+        "spectrochempy-kinetics",
+        "git+https://github.com/spectrochempy/spectrochempy_kinetics",
+    ),
 }
 
 OFFICIAL_PLUGINS = {

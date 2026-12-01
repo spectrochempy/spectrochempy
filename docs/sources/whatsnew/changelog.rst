@@ -422,6 +422,10 @@ Developer
 ~~~~~~~~~
 .. Add here developer changes (do not delete this comment)
 
+- MAINT: Register ``kinetics`` as an experimental plugin namespace, so that
+  ``scp.kinetics`` without the ``spectrochempy-kinetics`` plugin gives an
+  installation hint, and document the plugin among experimental plugins.
+
 - TEST: Make lazy-import timing diagnostic on shared CI runners while retaining
   the Matplotlib loading guard. Capture expected Conda CLI errors, check the
   intended rejection reasons, and render gallery templates before strict

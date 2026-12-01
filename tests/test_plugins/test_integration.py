@@ -255,14 +255,15 @@ raise SystemExit(0)
                 "_ = spectrochempy.iris\n"
                 "_ = spectrochempy.nmr\n"
                 "_ = spectrochempy.tensor\n"
-                "_ = spectrochempy.cantera"
+                "_ = spectrochempy.cantera\n"
+                "_ = spectrochempy.kinetics"
             ),
             description="namespace access",
         )
 
     def test_submodule_import(self):
         """``import spectrochempy.<ns>`` does not load plugin modules."""
-        for ns in ("iris", "nmr", "tensor", "cantera"):
+        for ns in ("iris", "nmr", "tensor", "cantera", "kinetics"):
             self._run(
                 setup="import spectrochempy",
                 operation=f"import spectrochempy.{ns}",
@@ -338,7 +339,7 @@ class TestMissingPluginError:
         """Accessing an attribute on a missing known namespace raises MissingPluginNamespaceError."""
         from spectrochempy.plugins.deps import MissingPluginNamespaceError
 
-        for ns_name in ("nmr", "iris", "tensor", "carroucell", "cantera"):
+        for ns_name in ("nmr", "iris", "tensor", "carroucell", "cantera", "kinetics"):
             ns = self._make_missing_namespace(ns_name, monkeypatch)
             with pytest.raises(MissingPluginNamespaceError) as excinfo:
                 _ = ns.some_attribute

@@ -4,7 +4,7 @@
 Experimental plugins
 ====================
 
-Some plugins in the SpectroChemPy repository are considered **experimental**.
+Some plugins are considered **experimental**.
 They are **not** officially supported, **not** included in aggregate extras, and
 **not** auto-published by the official release workflows.
 
@@ -97,3 +97,27 @@ have been removed.
 
 For questions or contributions, see the plugin source at
 ``plugins/spectrochempy-cantera/``.
+
+Kinetics (experimental)
+=======================
+
+.. warning::
+    **EXPERIMENTAL** — The ``spectrochempy-kinetics`` plugin is in early
+    development. Its API is subject to change without notice.
+
+The ``spectrochempy-kinetics`` plugin (namespace ``scp.kinetics``) provides
+reactor models for operando and modulation-excitation experiments: feeds,
+transfer lines, stirred tanks in series, a probe seeing the reactor and gas
+detectors with their own line and cell. Its first stage covers inert transport
+only; reaction mechanisms, temperature programs and fitting will follow.
+It is developed in its own repository,
+`spectrochempy/spectrochempy_kinetics <https://github.com/spectrochempy/spectrochempy_kinetics>`__.
+
+Installation
+------------
+
+The plugin is not yet published on PyPI. Install it from its repository:
+
+.. code-block:: bash
+
+    pip install git+https://github.com/spectrochempy/spectrochempy_kinetics
