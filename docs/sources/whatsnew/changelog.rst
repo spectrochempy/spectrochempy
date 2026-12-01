@@ -20,7 +20,7 @@ New Features
 .. Add here new public features (do not delete this comment)
 
 - The documentation navigation provides a combined Core and NMR search,
-  with explicit documentation versions and separate project filters.
+  with explicit documentation versions and separate project filters. (:pr:`2062`)
 
 - Personal 1D ``Model`` functions and additive compositions accept explicit
   multiplicative input/output units. ``Parameter`` declarations select declared
