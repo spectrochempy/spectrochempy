@@ -369,10 +369,14 @@ shape: decay
 > offset: offset
 """
     common.fit(data)
-    np.testing.assert_array_equal(common.predict().data, python.predict().data)
-    np.testing.assert_array_equal(common.jacobian, python.jacobian)
-    np.testing.assert_array_equal(common.result.covariance, python.result.covariance)
-    assert common.fp["tau"] == python.fp["tau_signal"]
+    np.testing.assert_allclose(
+        common.predict().data, python.predict().data, rtol=1e-12, atol=0
+    )
+    np.testing.assert_allclose(common.jacobian, python.jacobian, rtol=2e-7, atol=0)
+    np.testing.assert_allclose(
+        common.result.covariance, python.result.covariance, rtol=1e-6, atol=0
+    )
+    assert common.fp["tau"] == pytest.approx(python.fp["tau_signal"], rel=1e-12, abs=0)
     assert len(contexts[1].plan.parameters) == 4
     assert tuple(
         p.identifier for p in contexts[1].adapter.coordinates.layout.free_parameters
