@@ -421,6 +421,8 @@ def test_source_covariance_exclusions_are_not_replaced_by_derived_precision(caus
     model = scp.Model(line)
     params = model.make_params(echo=scp.Parameter(expr="2*slope"))
     params["slope"].set(value=1, min=0)
+    if cause == "active_bounds":
+        params["slope"].set(value=1.5, min=1)
     if cause == "rank_deficient":
         params.add("alpha", value=1, min=0)
         params.add("beta", value=1, min=0)
@@ -535,3 +537,49 @@ def test_constant_zero_sqrt_requires_no_independent_derivative():
     mapped = _prepare_linked_parameter_map(plan, spec, targets("linked"))
     np.testing.assert_array_equal(mapped.values, [0])
     np.testing.assert_array_equal(mapped.jacobian, [[0, 0]])
+
+
+@pytest.mark.parametrize("value", [1.6e-162, 2.0**-520])
+def test_subnormal_power_is_refused_instead_of_polluting_derivative_and_covariance(
+    value,
+):
+    spec, plan = bank({"power": "(alpha)**2", "product": "alpha*alpha"})
+    spec.common_params["alpha"].value = value
+    resolved = plan.resolve(spec)
+    assert (
+        resolved.common_params["power"].value == resolved.common_params["product"].value
+    )
+    assert 0 < resolved.common_params["power"].value < np.finfo(float).tiny
+    for selected in (targets("power", "product"), targets("power"), targets("product")):
+        with pytest.raises(ValueError, match="Subnormal computed"):
+            _prepare_linked_parameter_map(plan, spec, selected)
+
+
+def test_identity_power_keeps_its_exact_derivative_even_at_a_subnormal_value():
+    spec, plan = bank({"linked": "(alpha)**1"})
+    spec.common_params["alpha"].value = np.nextafter(0.0, 1.0)
+    mapped = _prepare_linked_parameter_map(plan, spec, targets("linked"))
+    np.testing.assert_array_equal(mapped.jacobian, [[1, 0]])
+    np.testing.assert_array_equal(mapped.propagate(np.eye(2)), [[1]])
+
+
+@pytest.mark.parametrize(
+    "source,value", [("sqrt(alpha*alpha)", 1.6e-162), ("exp(alpha)", -744.0)]
+)
+def test_rounded_subnormal_intermediates_do_not_reenter_regular_derivatives(
+    source, value
+):
+    spec, plan = bank({"linked": source}, math_functions=True)
+    spec.common_params["alpha"].value = value
+    with pytest.raises(ValueError, match="Subnormal computed"):
+        _prepare_linked_parameter_map(plan, spec, targets("linked"))
+
+
+def test_subnormal_free_unit_normalization_is_outside_the_differential_bank():
+    spec, plan = bank({"linked": "alpha"})
+    spec.common_params["alpha"].value = 1e-23
+    units = {p.identifier: "dimensionless" for p in plan.parameters}
+    units[("common", "alpha")] = "percent**150"
+    typed = _compile_unit_parameter_plan(spec, units)
+    with pytest.raises(ValueError, match="Subnormal computed"):
+        _prepare_linked_parameter_map(typed, spec, targets("linked"))

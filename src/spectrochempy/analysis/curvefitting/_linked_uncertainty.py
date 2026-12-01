@@ -11,6 +11,9 @@ remain the upstream estimator's responsibility. None remains unavailable.
 
 The local differential covers arithmetic, fixed exponents and the qualified
 M4 scalar functions. Variable exponents and nonregular domains are refused.
+Computed active subnormal values are refused: their rounded magnitudes can
+corrupt later derivatives even if the covariance would be representable. Raw
+subnormal inputs and exact unary/power identities are not such intermediates.
 Fixed-only links and locally flat links may have zero rows mathematically;
 these are linearized covariances, not experimental precision or qualified
 confidence intervals. No public fixed/linked stderr is introduced.
@@ -56,9 +59,18 @@ class _Differential:
     value: float
     gradient: np.ndarray
     active: bool = False
+    calculated: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "value", _scalar(self.value, 1.0))
+        if (
+            self.active
+            and self.calculated
+            and 0 < abs(self.value) < np.finfo(float).tiny
+        ):
+            raise ValueError(
+                "Subnormal computed values are outside the differential bank"
+            )
         object.__setattr__(self, "gradient", _frozen(self.gradient))
 
     def _other(self, other):
@@ -74,12 +86,13 @@ class _Differential:
             self.value + other.value,
             self.gradient + other.gradient,
             self.active or other.active,
+            calculated=True,
         )
 
     __radd__ = __add__
 
     def __neg__(self):
-        return _Differential(-self.value, -self.gradient, self.active)
+        return _Differential(-self.value, -self.gradient, self.active, self.calculated)
 
     def __pos__(self):
         return self
@@ -99,6 +112,7 @@ class _Differential:
             value,
             self.gradient * other.value + other.gradient * self.value,
             self.active or other.active,
+            calculated=True,
         )
 
     __rmul__ = __mul__
@@ -112,6 +126,7 @@ class _Differential:
             value,
             (self.gradient - value * other.gradient) / other.value,
             self.active or other.active,
+            calculated=True,
         )
 
     def __rtruediv__(self, other):
@@ -131,13 +146,15 @@ class _Differential:
         value = self.value**exponent
         if self.value != 0 and value == 0:
             raise ValueError("Linked value underflow outside qualified range")
+        if exponent == 1:
+            return self
         if not self.active or exponent == 0:
             gradient = np.zeros_like(self.gradient)
         elif self.value == 0:
             gradient = self.gradient if exponent == 1 else np.zeros_like(self.gradient)
         else:
             gradient = (np.float64(value) / self.value * exponent) * self.gradient
-        return _Differential(value, gradient, self.active)
+        return _Differential(value, gradient, self.active, calculated=True)
 
     def __rpow__(self, other):
         return self._other(other) ** self
@@ -153,7 +170,7 @@ def _function(function):
             if argument.active
             else np.zeros_like(argument.gradient)
         )
-        return _Differential(value, gradient, argument.active)
+        return _Differential(value, gradient, argument.active, calculated=True)
 
     return evaluate
 
@@ -277,7 +294,12 @@ def _prepare_linked_parameter_map(plan, definition, targets):
             gradient = np.zeros(len(free))
             if identifier in columns:
                 gradient[columns[identifier]] = factors.get(identifier, 1.0)
-            namespace[symbol] = _Differential(value, gradient, identifier in columns)
+            namespace[symbol] = _Differential(
+                value,
+                gradient,
+                identifier in columns,
+                calculated=factors.get(identifier, 1.0) != 1,
+            )
     steps = {step.symbol: step for step in plan.expressions}
     needed = {linked[identifier][1] for identifier in targets}
     pending = list(needed)
