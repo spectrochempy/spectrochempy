@@ -186,7 +186,7 @@ def test_reference_candidate_fit_covariance_and_common_parity(
     covariance = binding.declared_covariance(physical_covariance)[0, 0]
     seconds_per_unit = float((1 * ur(declared_unit)).to("s").magnitude)
     assert covariance * seconds_per_unit**2 == pytest.approx(
-        expected_variance, rel=1e-5
+        expected_variance, rel=1e-5, abs=0
     )
     assert fit.result.diagnostics["physical_stationarity_status"] == "satisfied"
     assert fit.result.diagnostics["termination_policy"] == "step"
