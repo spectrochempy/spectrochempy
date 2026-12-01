@@ -2734,6 +2734,7 @@ def _optimize(
     bounds_mode="transform",
     parameter_plan=None,
     parameter_coordinates=None,
+    reference_stationarity=None,
 ):
     """
     Fit using historical coordinates unless a private coordinate space is given.
@@ -2741,11 +2742,24 @@ def _optimize(
     Explicit lin/log coordinates require a qualified canonical scalar plan and
     the opt-in native least-squares policy. They retain the raw solver Jacobian
     and provide dp/dz to the existing physical covariance/stationarity machinery.
-    No public entry selects this path or chooses a log reference implicitly.
+    A separately prepared reference_stationarity context selects only the
+    diagnostic coordinates. Its backend unit declarations are explicit; it
+    changes neither solver coordinates nor covariance/active-bound artifacts.
+    No public entry selects reference diagnostics or chooses a log reference implicitly.
     """
     if constraints is None:
         constraints = {}
     global keys
+    if reference_stationarity is not None:
+        from spectrochempy.analysis.curvefitting._reference_stationarity import (
+            _BackendReferenceStationarity,
+        )
+
+        if not isinstance(reference_stationarity, _BackendReferenceStationarity):
+            raise TypeError("reference_stationarity must be a prepared backend context")
+        if bounds_mode.lower() != "native":
+            raise ValueError("Reference diagnostics require native bounds")
+        reference_stationarity.validate(fp0, parameter_plan)
     use_model_spec = isinstance(fp0, _FitModelSpec)
     space = (
         _ScalarParameterSpace.from_plan(parameter_plan)
@@ -2907,8 +2921,8 @@ def _optimize(
             _restore_physical(trial, values, keys)
         return func(trial, args[0])
 
-    solver_meta.update(
-        _physical_stationarity(
+    if reference_stationarity is None:
+        diagnostic = _physical_stationarity(
             physical_residual,
             physical,
             bounds,
@@ -2917,7 +2931,16 @@ def _optimize(
             solver_artifacts["parameter_transform_derivatives"],
             reference=getattr(args[0], "masked_data", args[0]),
         )
-    )
+    else:
+        diagnostic = reference_stationarity.adapter.diagnose(
+            physical_residual,
+            physical,
+            getattr(solver_result, "fun", None),
+            solver_artifacts["jacobian"],
+            solver_artifacts["parameter_transform_derivatives"],
+            data_reference=getattr(args[0], "masked_data", args[0]),
+        )
+    solver_meta.update(diagnostic)
     # for i, key in enumerate(keys):
     #    fp0.to_external(key, res[i])
 
