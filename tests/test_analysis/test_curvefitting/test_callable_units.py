@@ -440,3 +440,114 @@ def test_composed_unit_contracts_explicit_shared_parameter_and_independent_fits(
         actual.result.diagnostics["physical_stationarity_status"]
         == expected.result.diagnostics["physical_stationarity_status"]
     )
+
+
+def identity_binding(function):
+    return _bind_callable_units(
+        function,
+        input_units={"time": "dimensionless"},
+        parameter_units={},
+        coordinate_unit="dimensionless",
+        output_unit="dimensionless",
+        observation_unit="dimensionless",
+    )
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize(
+    "bad",
+    [2**53 + 1, True, np.bool_(False), np.uint64(2**64 - 1), 1 * ur.ms, scp.MASKED],
+)
+def test_original_mixed_coordinate_scalars_fail_before_calling_model(container, bad):
+    calls = []
+
+    def model(time):
+        calls.append(time)
+        return time
+
+    bound = identity_binding(model)
+    with pytest.raises(ValueError):
+        bound(container([bad, 0.5]))
+    assert calls == []
+    np.testing.assert_array_equal(bound(container([1, 0.5])), [1, 0.5])
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize(
+    "bad",
+    [2**53 + 1, True, np.bool_(False), np.uint64(2**64 - 1), 1 * ur.ms, scp.MASKED],
+)
+def test_original_mixed_result_scalars_fail_without_mutating_the_grid(container, bad):
+    def model(time):
+        return container([bad, 0.5])
+
+    coordinate = np.array([0.0, 1.0])
+    with pytest.raises(ValueError):
+        identity_binding(model)(coordinate)
+    np.testing.assert_array_equal(coordinate, [0, 1])
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+def test_safe_mixed_sequences_preserve_precision_and_owned_results(container):
+    bound = identity_binding(lambda time: container(time))
+    value = container([2**53, 0.5, -2])
+    result = bound(value)
+    np.testing.assert_array_equal(result, [2**53, 0.5, -2])
+    result[:] = -1
+    assert value == container([2**53, 0.5, -2])
+
+
+def test_numeric_arrays_are_validated_as_provided_without_inferring_source_types():
+    supplied = np.array([2**53 + 1, 0.5])
+    supplied.setflags(write=False)
+    bound = identity_binding(lambda time: time)
+    result = bound(supplied)
+    np.testing.assert_array_equal(result, supplied)
+    assert not np.shares_memory(result, supplied)
+    result[:] = 0
+    assert supplied[1] == 0.5
+    matrix = np.arange(20.0).reshape(10, 2)
+    strided = matrix[:, 0]
+    np.testing.assert_array_equal(bound(strided), strided)
+    assert not np.shares_memory(bound(strided), matrix)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float64, np.longdouble])
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+def test_typed_memoryviews_preserve_numeric_dtype_validation_and_owned_results(
+    dtype, boundary
+):
+    original = np.array([1.0, 0.5], dtype=dtype)
+    original.setflags(write=False)
+    view = memoryview(original)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    result = bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
+    np.testing.assert_array_equal(result, [1.0, 0.5])
+    result[:] = -1
+    np.testing.assert_array_equal(original, [1.0, 0.5])
+    assert result.dtype == np.float64
+
+
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+@pytest.mark.parametrize(
+    "bad", [np.array([2**53 + 1, 0], dtype=np.int64), np.array([True, False])]
+)
+def test_unsafe_typed_memoryviews_remain_refused(boundary, bad):
+    view = memoryview(bad)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    with pytest.raises(ValueError):
+        bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
+
+
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+def test_memoryview_extended_precision_is_not_silently_truncated(boundary):
+    if np.finfo(np.longdouble).nmant <= np.finfo(float).nmant:
+        pytest.skip("Extended mantissa unavailable")
+    original = np.array(
+        [np.longdouble(1) + np.finfo(np.longdouble).eps, 0.5], dtype=np.longdouble
+    )
+    view = memoryview(original)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    with pytest.raises(ValueError, match="precision"):
+        bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
