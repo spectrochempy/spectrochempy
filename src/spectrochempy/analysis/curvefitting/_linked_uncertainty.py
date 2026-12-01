@@ -46,10 +46,20 @@ from spectrochempy.analysis.curvefitting._unit_parameter_plan import _UnitBacken
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import _UnitParameterPlan
 
 
+class _LinkedUncertaintyError(ValueError):
+    """Expected local refusal, distinct from an invalid plan or binding."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
 def _frozen(array):
     result = np.array(array, dtype=float, copy=True)
     if not np.isfinite(result).all():
-        raise ValueError("Linked differential outside qualified float64 range")
+        raise _LinkedUncertaintyError(
+            "numeric_range", "Linked differential outside qualified float64 range"
+        )
     result.flags.writeable = False
     return result
 
@@ -68,8 +78,9 @@ class _Differential:
             and self.calculated
             and 0 < abs(self.value) < np.finfo(float).tiny
         ):
-            raise ValueError(
-                "Subnormal computed values are outside the differential bank"
+            raise _LinkedUncertaintyError(
+                "numeric_range",
+                "Subnormal computed values are outside the differential bank",
             )
         object.__setattr__(self, "gradient", _frozen(self.gradient))
 
@@ -107,7 +118,9 @@ class _Differential:
         other = self._other(other)
         value = self.value * other.value
         if self.value != 0 and other.value != 0 and value == 0:
-            raise ValueError("Linked value underflow outside qualified range")
+            raise _LinkedUncertaintyError(
+                "numeric_range", "Linked value underflow outside qualified range"
+            )
         return _Differential(
             value,
             self.gradient * other.value + other.gradient * self.value,
@@ -121,7 +134,9 @@ class _Differential:
         other = self._other(other)
         value = self.value / other.value
         if self.value != 0 and value == 0:
-            raise ValueError("Linked value underflow outside qualified range")
+            raise _LinkedUncertaintyError(
+                "numeric_range", "Linked value underflow outside qualified range"
+            )
         return _Differential(
             value,
             (self.gradient - value * other.gradient) / other.value,
@@ -135,17 +150,21 @@ class _Differential:
     def __pow__(self, other):
         other = self._other(other)
         if other.active:
-            raise ValueError(
-                "Variable exponents are outside the linked differential bank"
+            raise _LinkedUncertaintyError(
+                "unsupported_relation",
+                "Variable exponents are outside the linked differential bank",
             )
         exponent = other.value
         if self.value <= 0 and not exponent.is_integer():
-            raise ValueError(
-                "Noninteger powers require a positive base for differentiation"
+            raise _LinkedUncertaintyError(
+                "nonregular_relation",
+                "Noninteger powers require a positive base for differentiation",
             )
         value = self.value**exponent
         if self.value != 0 and value == 0:
-            raise ValueError("Linked value underflow outside qualified range")
+            raise _LinkedUncertaintyError(
+                "numeric_range", "Linked value underflow outside qualified range"
+            )
         if exponent == 1:
             return self
         if not self.active or exponent == 0:
@@ -165,6 +184,10 @@ def _function(function):
         if not isinstance(argument, _Differential):
             return function(argument)
         value = function(argument.value)
+        if argument.active and function.name == "sqrt" and value == 0:
+            raise _LinkedUncertaintyError(
+                "nonregular_relation", "sqrt derivative is nonregular at zero"
+            )
         gradient = (
             argument.gradient * function.derivative(argument.value)
             if argument.active
@@ -225,31 +248,37 @@ class _LinkedParameterMap:
             try:
                 correlation = array / scales[:, None] / scales[None, :]
                 if np.any((array != 0) & (correlation == 0)):
-                    raise ValueError("Covariance normalization outside qualified range")
+                    raise _LinkedUncertaintyError(
+                        "numeric_range",
+                        "Covariance normalization outside qualified range",
+                    )
                 tolerance = 64 * size * np.finfo(float).eps
                 if not np.allclose(correlation, correlation.T, rtol=0, atol=tolerance):
                     raise ValueError("Source covariance must be symmetric")
                 factor = np.linalg.cholesky(correlation / 2 + correlation.T / 2)
                 scaled = self.jacobian * scales
                 if np.any((self.jacobian != 0) & (scaled == 0)):
-                    raise ValueError(
-                        "Linked covariance scaling outside qualified range"
+                    raise _LinkedUncertaintyError(
+                        "numeric_range",
+                        "Linked covariance scaling outside qualified range",
                     )
                 image = scaled @ factor
                 covariance = image @ image.T
                 if np.any(np.any(image != 0, axis=1) & (np.diag(covariance) == 0)):
-                    raise ValueError(
-                        "Linked variance underflow outside qualified range"
+                    raise _LinkedUncertaintyError(
+                        "numeric_range",
+                        "Linked variance underflow outside qualified range",
                     )
             except (FloatingPointError, np.linalg.LinAlgError) as error:
-                raise ValueError(
-                    "Linked covariance outside the positive-definite float64 bank"
+                raise _LinkedUncertaintyError(
+                    "numeric_range",
+                    "Linked covariance outside the positive-definite float64 bank",
                 ) from error
         return _frozen(covariance)
 
 
-def _prepare_linked_parameter_map(plan, definition, targets):
-    """Differentiate explicit linked targets in canonical physical magnitudes."""
+def _validate_linked_plan(plan, definition):
+    """Validate declaration identity before any expected numerical refusal."""
     if isinstance(plan, _UnitBackendPlan):
         plan = plan.unit_plan
     unit_plan = plan if isinstance(plan, _UnitParameterPlan) else None
@@ -266,6 +295,12 @@ def _prepare_linked_parameter_map(plan, definition, targets):
             or (linked and vary)
         ):
             raise ValueError("Parameter configuration is outside the differential bank")
+    return plan, unit_plan
+
+
+def _prepare_linked_parameter_map(plan, definition, targets):
+    """Differentiate explicit linked targets in canonical physical magnitudes."""
+    plan, unit_plan = _validate_linked_plan(plan, definition)
     resolved = (unit_plan or plan).resolve(definition)
     targets = tuple(targets)
     linked = {source[2]: source for source in plan.sources if source[-1]}
@@ -321,8 +356,13 @@ def _prepare_linked_parameter_map(plan, definition, targets):
                     else _Differential(value, np.zeros(len(free)))
                 )
         except (ValueError, ArithmeticError, TypeError) as error:
-            raise ValueError(
-                f"Unqualified linked differential for {step.name!r}: {error}"
+            status = (
+                error.status
+                if isinstance(error, _LinkedUncertaintyError)
+                else "numeric_range"
+            )
+            raise _LinkedUncertaintyError(
+                status, f"Unqualified linked differential for {step.name!r}: {error}"
             ) from error
     values, gradients = [], []
     for identifier in targets:
@@ -333,6 +373,9 @@ def _prepare_linked_parameter_map(plan, definition, targets):
         with np.errstate(over="raise", invalid="raise"):
             gradient = dual.gradient * factor
         if np.any((dual.gradient != 0) & (gradient == 0)):
-            raise ValueError(f"Linked derivative conversion outside range for {key!r}")
+            raise _LinkedUncertaintyError(
+                "numeric_range",
+                f"Linked derivative conversion outside range for {key!r}",
+            )
         gradients.append(gradient)
     return _LinkedParameterMap(targets, free, values, gradients)
