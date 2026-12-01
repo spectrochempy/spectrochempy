@@ -14,5 +14,10 @@
         </li>
       {% endif %}
     {% endfor %}
+    {% if nmr_common_search_url %}
+      <li class="nav-item">
+        <a class="nav-link" href="{{ nmr_common_search_url | e }}" aria-label="Search Core and NMR">Core + NMR search</a>
+      </li>
+    {% endif %}
   </ul>
 </nav>
