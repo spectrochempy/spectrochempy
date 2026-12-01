@@ -12,7 +12,8 @@ dp/dz. The diagnostic receives dq/dz = (dp/dz) / p_char; its physical probes
 are mapped back to p before calling the supplied numerical residual. Reference
 selection does not guarantee that these probes will be numerically resolved.
 
-This adapter is not selected by Optimize. It neither changes a solver's values,
+The public Optimize facade does not select this adapter. A bound private backend
+context can select it explicitly. It neither changes a solver's values,
 bounds or stopping rules, nor transports covariance or rescales residuals.
 Current and callback residuals are finite, unmasked, real 1D numerical vectors;
 masked observations must already have been selected by the caller. The private
@@ -25,6 +26,7 @@ Affine units, automatic reference selection and public metadata are excluded.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import replace
 
 import numpy as np
 
@@ -32,9 +34,13 @@ from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
 from spectrochempy.analysis.curvefitting._callable_units import _vector
+from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
 from spectrochempy.analysis.curvefitting._parameter_coordinates import (
     _ParameterCoordinates,
 )
+from spectrochempy.analysis.curvefitting._parameter_plan import _ParameterPlan
+from spectrochempy.analysis.curvefitting._parameter_space import _coordinate_vector
+from spectrochempy.analysis.curvefitting._parameter_space import _prepared_parameters
 from spectrochempy.analysis.curvefitting._parameter_units import _bind_parameter_units
 from spectrochempy.analysis.curvefitting._parameter_units import _ParameterUnitBinding
 from spectrochempy.analysis.curvefitting._prepared_parameter import _ParameterLayout
@@ -132,3 +138,71 @@ def _prepare_reference_stationarity(parameters, references):
         _ParameterLayout(layout.parameters, tuple(scales))
     )
     return _ReferenceStationarity(binding, coordinates)
+
+
+@dataclass(frozen=True)
+class _BackendReferenceStationarity:
+    """Bind explicit numerical backend units to a canonical declaration snapshot."""
+
+    plan: _ParameterPlan
+    adapter: _ReferenceStationarity
+
+    def validate(self, definition, plan):
+        """Reject a stale or differently ordered context before optimization."""
+        if (
+            not isinstance(definition, _FitModelSpec)
+            or not isinstance(plan, _ParameterPlan)
+            or not plan.vector_compatible
+        ):
+            raise ValueError(
+                "Reference diagnostics require a qualified canonical scalar plan"
+            )
+        declared = self.adapter.binding.declared_layout.parameters
+        if (
+            plan != self.plan
+            or tuple((c.label, c.model_name) for c in definition.components)
+            != plan.components
+            or _prepared_parameters(definition) != self.plan.parameters
+            or tuple(replace(p, unit=None) for p in declared) != self.plan.parameters
+            or self.adapter.coordinates.layout.parameters != declared
+        ):
+            raise ValueError(
+                "Reference diagnostic snapshot must match the canonical definition"
+            )
+        _coordinate_vector(definition, plan, self.adapter.coordinates)
+
+
+def _prepare_backend_reference_stationarity(
+    definition, plan, backend_units, references
+):
+    """
+    Prepare an opt-in native scalar backend diagnostic, without typing a model.
+
+    The complete unit mapping explicitly declares the magnitudes used by the
+    numerical objective. Canonical records have unknown units; none are inferred
+    from references, names or functions. This does not compile dimensionful
+    expressions or validate a callable's physical law. Those are caller duties.
+    """
+    if (
+        not isinstance(definition, _FitModelSpec)
+        or not isinstance(plan, _ParameterPlan)
+        or not plan.vector_compatible
+    ):
+        raise ValueError(
+            "Reference diagnostics require a qualified canonical scalar plan"
+        )
+    if not isinstance(backend_units, Mapping):
+        raise TypeError(
+            "Backend units require an explicit canonical identifier mapping"
+        )
+    parameters = _prepared_parameters(definition)
+    backend_units = dict(backend_units)
+    if set(backend_units) != {p.identifier for p in parameters}:
+        raise ValueError("Backend units must name every canonical identifier exactly")
+    adapter = _prepare_reference_stationarity(
+        tuple(replace(p, unit=backend_units[p.identifier]) for p in parameters),
+        references,
+    )
+    prepared = _BackendReferenceStationarity(plan, adapter)
+    prepared.validate(definition, plan)
+    return prepared
