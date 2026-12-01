@@ -1,7 +1,7 @@
 """
 Private M4 qualification of explicit multiplicative units on the M1 plan.
 
-Not connected to Optimize or Parameter. Missing units are unknown, literals
+No public Optimize or Parameter entry selects this plan. Missing units are unknown, literals
 (including zero) are dimensionless, and affine/log units are excluded. These
 are hypotheses for this qualification bank, not accepted public API rules.
 All numeric evaluation remains in M1 after canonical-unit normalization. The
@@ -23,7 +23,11 @@ not inferred. Point/interval roles and affine operations need a separate lot.
 import ast
 import copy
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import fields
+from dataclasses import replace
 
 from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
 from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
@@ -110,6 +114,16 @@ class _UnitParameterPlan:
     expression_factors: tuple
     configuration: tuple
 
+    def as_backend_plan(self):
+        """Use this qualified resolver with the canonical scalar backend layout."""
+        return _UnitBackendPlan(
+            **{
+                definition.name: getattr(self.plan, definition.name)
+                for definition in fields(_ParameterPlan)
+            },
+            unit_plan=self,
+        )
+
     def resolve(self, spec):
         if _scalar_definition_signature(spec) != self.plan.definition_signature:
             raise ValueError("Parameter definition changed since unit preparation")
@@ -139,6 +153,86 @@ class _UnitParameterPlan:
             )
             parameter.bounds = tuple(original.bounds)
         return result
+
+
+@dataclass(frozen=True, kw_only=True)
+class _UnitBackendPlan(_ParameterPlan):
+    """Retain M1 vector metadata while delegating dimensioned expressions to M4b."""
+
+    unit_plan: _UnitParameterPlan = field(repr=False)
+
+    def resolve(self, spec):
+        return self.unit_plan.resolve(spec)
+
+
+@dataclass(frozen=True)
+class _UnitBackendConfiguration:
+    """Snapshot explicit backend metadata for the private canonical estimator."""
+
+    seed: _UnitParameterPlan
+    references: tuple
+
+    def prepare(self, definition):
+        from spectrochempy.analysis.curvefitting._reference_stationarity import (
+            _prepare_backend_reference_stationarity,
+        )
+
+        self.seed.resolve(definition)
+        units = {identifier: unit for identifier, unit, _ in self.seed.declarations}
+        plan = _compile_unit_parameter_plan(definition, units).as_backend_plan()
+        _validate_backend_records(plan, units)
+        if not plan.free_names:
+            return plan, None
+        context = _prepare_backend_reference_stationarity(
+            definition, plan, units, dict(self.references)
+        )
+        return plan, context
+
+
+def _validate_backend_records(plan, units):
+    from spectrochempy.analysis.curvefitting._parameter_units import (
+        _prepare_unit_parameters,
+    )
+
+    _prepare_unit_parameters(
+        tuple(replace(p, unit=units[p.identifier]) for p in plan.parameters), units
+    )
+
+
+def _prepare_unit_backend_configuration(definition, units, references):
+    """Validate complete units/references and retain no caller-owned metadata."""
+    from spectrochempy.analysis.curvefitting._reference_stationarity import (
+        _prepare_backend_reference_stationarity,
+    )
+
+    if not isinstance(units, Mapping):
+        raise TypeError(
+            "Backend units require an explicit canonical identifier mapping"
+        )
+    if not isinstance(references, Mapping):
+        raise TypeError("Diagnostic references require a canonical identifier mapping")
+    seed = _compile_unit_parameter_plan(definition, units)
+    plan = seed.as_backend_plan()
+    _validate_backend_records(plan, units)
+    if not plan.free_names:
+        if references:
+            raise ValueError("Fixed parameters cannot have diagnostic references")
+        return _UnitBackendConfiguration(seed, ())
+    context = _prepare_backend_reference_stationarity(
+        definition, plan, units, references
+    )
+    coordinates = context.adapter.coordinates
+    return _UnitBackendConfiguration(
+        seed,
+        tuple(
+            (parameter.identifier, ur.Quantity(scale, parameter.unit))
+            for parameter, scale in zip(
+                coordinates.layout.free_parameters,
+                coordinates.layout.free_scales,
+                strict=True,
+            )
+        ),
+    )
 
 
 def _compile_unit_parameter_plan(spec, units):
