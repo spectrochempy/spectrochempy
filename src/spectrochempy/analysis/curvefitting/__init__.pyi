@@ -15,6 +15,7 @@ __all__ = [
     "_coordinate_declarations",
     "_expression_functions",
     "_fit_backend",
+    "_linked_uncertainty",
     "_model_evaluation",
     "_model_units",
     "_models",
@@ -49,6 +50,7 @@ from . import _coordinate_context
 from . import _coordinate_declarations
 from . import _expression_functions
 from . import _fit_backend
+from . import _linked_uncertainty
 from . import _model_evaluation
 from . import _model_units
 from . import _models
