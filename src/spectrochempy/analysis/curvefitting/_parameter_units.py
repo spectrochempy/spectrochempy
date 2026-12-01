@@ -118,8 +118,8 @@ class _ParameterUnitBinding:
         )
 
 
-def _bind_parameter_units(parameters, backend_units):
-    """Snapshot scalar records and a complete explicit identifier-to-unit map."""
+def _prepare_unit_parameters(parameters, backend_units):
+    """Validate and snapshot scalar unit records, including fully fixed layouts."""
     parameters = tuple(parameters)
     if not all(isinstance(p, _PreparedParameter) for p in parameters):
         raise TypeError("Unit binding requires prepared parameter records")
@@ -152,7 +152,13 @@ def _bind_parameter_units(parameters, backend_units):
         )
         targets.append(target)
         factors.append(factor)
-    layout = _ParameterLayout(tuple(declared))
+    return tuple(declared), tuple(targets), tuple(factors)
+
+
+def _bind_parameter_units(parameters, backend_units):
+    """Snapshot scalar records and a complete explicit identifier-to-unit map."""
+    declared, targets, factors = _prepare_unit_parameters(parameters, backend_units)
+    layout = _ParameterLayout(declared)
     if not layout.free_parameters:
         raise ValueError("Unit vector binding requires at least one free parameter")
     all_coordinates = _ParameterCoordinates(

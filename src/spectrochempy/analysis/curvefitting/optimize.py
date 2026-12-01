@@ -64,6 +64,9 @@ from spectrochempy.analysis.curvefitting._prepared_parameter import _ParameterLa
 from spectrochempy.analysis.curvefitting._profile_models import extended_profiles
 from spectrochempy.analysis.curvefitting._stationarity import _bound_neighborhood
 from spectrochempy.analysis.curvefitting._stationarity import _physical_stationarity
+from spectrochempy.analysis.curvefitting._unit_parameter_plan import (
+    _prepare_unit_backend_configuration,
+)
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import _prepare_public_model
 from spectrochempy.application.application import get_loglevel
@@ -1354,8 +1357,60 @@ class Optimize(DecompositionAnalysis):
             estimator.constraints = constraints
         return estimator
 
+    @classmethod
+    def _from_unit_model_spec(
+        cls, model_spec, *, backend_units, diagnostic_references, **kwargs
+    ):
+        """
+        Qualify explicit backend units through the existing private 1D pipeline.
+
+        Callable/axis/output conversions remain the caller's responsibility.
+        This entry resolves dimensioned links and selects the shared-reference
+        diagnostic/covariance gate. It does not choose backend units, convert a
+        declared configuration or expose public model metadata.
+        """
+        if any(
+            kwargs.get(name) is not None
+            for name in (
+                "model",
+                "params",
+                "parameters",
+                "parameter_coordinates",
+                "solver_options",
+            )
+        ) or kwargs.get("linear_amplitudes", False):
+            raise ValueError(
+                "A unit model spec cannot be combined with public Model/grid configuration"
+            )
+        kwargs.setdefault("bounds_mode", "native")
+        kwargs.setdefault("method", "least_squares")
+        kwargs.setdefault("autobase", False)
+        kwargs.setdefault("autoampl", False)
+        kwargs.setdefault("amplitude_mode", "area")
+        estimator = cls._from_model_spec(model_spec, **kwargs)
+        estimator._validate_bounds_mode()
+        estimator._validate_unit_backend_options()
+        estimator._unit_backend_configuration = _prepare_unit_backend_configuration(
+            estimator._model_spec, backend_units, diagnostic_references
+        )
+        return estimator
+
+    def _validate_unit_backend_options(self):
+        if (
+            self.bounds_mode.lower() != "native"
+            or self.autobase
+            or self.autoampl
+            or self.amplitude_mode.lower() != "area"
+            or self.constraints
+        ):
+            raise ValueError(
+                "Unit-aware backend fits require native bounds, autobase=False, "
+                "autoampl=False, amplitude_mode='area' and no legacy constraints"
+            )
+
     def _install_model_spec(self, model_spec):
         self._parameter_plan = None
+        self._unit_backend_configuration = None
         self._model_spec = deepcopy(model_spec)
         self.fp = self._model_spec.to_fitparameters()
         self._set_rendered_script(str(self.fp))
@@ -1376,6 +1431,9 @@ class Optimize(DecompositionAnalysis):
     # ----------------------------------------------------------------------------------
     def _fit(self, X, Y=None):
         self._validate_bounds_mode()
+        unit_configuration = getattr(self, "_unit_backend_configuration", None)
+        if unit_configuration is not None:
+            self._validate_unit_backend_options()
         if self._python_model_configuration is not None and (
             self.autobase or self.autoampl or self.amplitude_mode.lower() != "area"
         ):
@@ -1394,7 +1452,13 @@ class Optimize(DecompositionAnalysis):
         if self._model_spec is None:
             self._model_spec = _FitModelSpec.from_fitparameters(self.fp)
 
-        self._parameter_plan = _compile_parameter_plan(self._model_spec)
+        reference_context = None
+        if unit_configuration is None:
+            self._parameter_plan = _compile_parameter_plan(self._model_spec)
+        else:
+            self._parameter_plan, reference_context = unit_configuration.prepare(
+                self._model_spec
+            )
         parameter_coordinates = None
         coordinate_config = None
         if self._python_model_configuration is not None:
@@ -1575,6 +1639,10 @@ class Optimize(DecompositionAnalysis):
                 if parameter_coordinates is not None
                 else {}
             )
+            if reference_context is not None:
+                coordinate_options.update(
+                    reference_stationarity=reference_context, reference_covariance=True
+                )
             model_spec, fopt, solver_meta, solver_artifacts = _optimize(
                 func,
                 model_spec,
