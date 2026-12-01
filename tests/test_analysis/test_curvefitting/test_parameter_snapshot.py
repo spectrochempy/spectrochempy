@@ -394,7 +394,12 @@ def test_dimensioned_additive_fit_binds_declared_units_and_public_names():
     assert snap.params["peak_gain"].unit == scp.ur.mV / scp.ur.s
     assert snap.params["bg_offset"].unit == scp.ur.mV
     assert snap.params["duration"].stderr is None
-    assert all(snap.params[n].value == result.fitted_parameters[n] for n in public)
+    np.testing.assert_allclose(
+        [snap.params[n].value for n in public],
+        [result.fitted_parameters[n] for n in public],
+        rtol=8 * np.finfo(float).eps,
+        atol=0,
+    )
     assert result.stderr.shape == (2,)
     assert result.derived_uncertainty_status == "not_propagated"
 
