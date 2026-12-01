@@ -13,8 +13,9 @@ are mapped back to p before calling the supplied numerical residual. Reference
 selection does not guarantee that these probes will be numerically resolved.
 
 The public Optimize facade does not select this adapter. A bound private backend
-context can select it explicitly. It neither changes a solver's values,
-bounds or stopping rules, nor transports covariance or rescales residuals.
+context can select it explicitly and separately qualify the covariance bound
+neighborhood in the same reference coordinates. It neither changes a solver's
+values, bounds or stopping rules, nor transports covariance or rescales residuals.
 Current and callback residuals are finite, unmasked, real 1D numerical vectors;
 masked observations must already have been selected by the caller. The private
 float64 precision/range gates and owned-array conversions remain in force.
@@ -45,6 +46,7 @@ from spectrochempy.analysis.curvefitting._parameter_units import _bind_parameter
 from spectrochempy.analysis.curvefitting._parameter_units import _ParameterUnitBinding
 from spectrochempy.analysis.curvefitting._prepared_parameter import _ParameterLayout
 from spectrochempy.analysis.curvefitting._prepared_parameter import _PreparedParameter
+from spectrochempy.analysis.curvefitting._stationarity import _bound_neighborhood
 from spectrochempy.analysis.curvefitting._stationarity import _physical_stationarity
 from spectrochempy.core.units import ur
 
@@ -53,6 +55,13 @@ from spectrochempy.core.units import ur
 class _ReferenceStationarity:
     binding: _ParameterUnitBinding
     coordinates: _ParameterCoordinates
+
+    def covariance_near_bounds(self, values):
+        """Qualify the existing conservative neighborhood in p/p_char."""
+        normalized = self.coordinates.to_solver(self.binding.to_backend(values))
+        bounds = np.asarray(self.coordinates.bounds).reshape(-1, 2)
+        with np.errstate(over="raise", invalid="raise"):
+            return bool(np.any(_bound_neighborhood(normalized, *bounds.T)))
 
     def diagnose(
         self, residual, values, current, jacobian, derivatives, *, data_reference=None

@@ -336,6 +336,8 @@ def _compute_covariance_matrix(
     derivative. A column-normalized SVD avoids squaring the condition number.
     Rank deficiency, active bounds and unsuccessful fits exclude this local
     unconstrained approximation. The diagnostics record the exclusion reason.
+    An unavailable private neighborhood qualification (near_bounds=None) excludes
+    covariance with the existing numeric_range reason.
 
     Returns
     -------
@@ -349,6 +351,10 @@ def _compute_covariance_matrix(
 
     if diagnostics.get("success") is False:
         diagnostics["covariance_reason"] = "not_converged"
+        return None
+
+    if near_bounds is None:
+        diagnostics["covariance_reason"] = "numeric_range"
         return None
 
     if near_bounds:
@@ -2632,7 +2638,10 @@ class Optimize(DecompositionAnalysis):
             transform_derivatives=self._solver_artifacts.get(
                 "parameter_transform_derivatives"
             ),
-            near_bounds=self._solver_artifacts.get("near_parameter_bounds", False),
+            near_bounds=self._solver_artifacts.get(
+                "covariance_near_parameter_bounds",
+                self._solver_artifacts.get("near_parameter_bounds", False),
+            ),
         )
         fit_diagnostics["jacobian_coordinates"] = self._solver_artifacts.get(
             "jacobian_coordinates", "optimizer"
@@ -2735,6 +2744,7 @@ def _optimize(
     parameter_plan=None,
     parameter_coordinates=None,
     reference_stationarity=None,
+    reference_covariance=False,
 ):
     """
     Fit using historical coordinates unless a private coordinate space is given.
@@ -2744,12 +2754,19 @@ def _optimize(
     and provide dp/dz to the existing physical covariance/stationarity machinery.
     A separately prepared reference_stationarity context selects only the
     diagnostic coordinates. Its backend unit declarations are explicit; it
-    changes neither solver coordinates nor covariance/active-bound artifacts.
+    changes neither solver coordinates nor physical active-bound artifacts.
+    reference_covariance separately selects the covariance neighborhood in the
+    same context, retaining the existing physical covariance calculation. An
+    unrepresentable neighborhood remains unavailable, never implicitly eligible.
     No public entry selects reference diagnostics or chooses a log reference implicitly.
     """
     if constraints is None:
         constraints = {}
     global keys
+    if not isinstance(reference_covariance, bool):
+        raise TypeError("reference_covariance must be a boolean")
+    if reference_covariance and reference_stationarity is None:
+        raise ValueError("Reference covariance requires a prepared diagnostic context")
     if reference_stationarity is not None:
         from spectrochempy.analysis.curvefitting._reference_stationarity import (
             _BackendReferenceStationarity,
@@ -2912,6 +2929,15 @@ def _optimize(
         ]
     if native:
         bounds = native_bounds
+
+    if reference_covariance:
+        try:
+            covariance_near = reference_stationarity.adapter.covariance_near_bounds(
+                physical
+            )
+        except (TypeError, ValueError, OverflowError, FloatingPointError):
+            covariance_near = None
+        solver_artifacts["covariance_near_parameter_bounds"] = covariance_near
 
     def physical_residual(values):
         trial = deepcopy(fpe)
