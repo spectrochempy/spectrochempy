@@ -12,7 +12,8 @@ Conversion factors and metadata are snapshotted. Each call owns its converted
 coordinate/output arrays; the callable must remain deterministic, as for Model.
 M4b/M1 still owns expressions, parameter identities and configuration. The
 caller must supply the actual coordinate/observation units: this module does
-not inspect datasets. No estimator selects this binding automatically. This
+not inspect datasets. The typed Model facade supplies validated dataset units
+and complete declarations; no units are chosen automatically. This
 module does not pack a solver vector, transport covariance, alter stationarity
 scales or stopping rules, or expose public Model/Parameter unit keywords.
 

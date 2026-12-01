@@ -12,7 +12,8 @@ dp/dz. The diagnostic receives dq/dz = (dp/dz) / p_char; its physical probes
 are mapped back to p before calling the supplied numerical residual. Reference
 selection does not guarantee that these probes will be numerically resolved.
 
-The public Optimize facade does not select this adapter. A bound private backend
+The explicit typed 1D Model facade selects this adapter with complete physical
+references. A bound private backend
 context can select it explicitly and separately qualify the covariance bound
 neighborhood in the same reference coordinates. It neither changes a solver's
 values, bounds or stopping rules, nor transports covariance or rescales residuals.
@@ -22,7 +23,8 @@ float64 precision/range gates and owned-array conversions remain in force.
 The existing diagnostic tolerance and result keys are retained. The optional
 data_reference is the existing numerical observation reference for roundoff,
 in the caller's residual convention, not a parameter or log reference.
-Affine units, automatic reference selection and public metadata are excluded.
+Affine units and automatic reference selection are excluded. Public metadata
+is owned by the typed Model facade, not this numerical diagnostic.
 """
 
 from collections.abc import Mapping

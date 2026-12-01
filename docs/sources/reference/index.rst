@@ -721,6 +721,9 @@ Linear regression
 Non-linear optimization and curve fit
 =====================================
 
+For complete callable unit contracts and parameter metadata, see
+:ref:`python_model_units`.
+
 .. autosummary::
     :nosignatures:
     :toctree: generated/

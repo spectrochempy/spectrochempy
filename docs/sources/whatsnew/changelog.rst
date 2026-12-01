@@ -19,6 +19,13 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Personal 1D ``Model`` functions and additive compositions accept explicit
+  multiplicative input/output units. ``Parameter`` declarations select declared
+  and calculation units, with positive physical references for diagnostic and
+  covariance probes. Native least-squares fitting returns values and uncertainty
+  in declared units, supports dimensional links, and preserves numerical-only
+  models, COMMON and ND behavior (:pr:`2060`, :issue:`1989`).
+
 - Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
   projection, accept named
   ``parameter_coordinates`` declarations with explicit positive log references
