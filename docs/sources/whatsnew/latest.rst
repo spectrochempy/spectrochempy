@@ -15,6 +15,9 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- The documentation navigation provides a combined Core and NMR search,
+  with explicit documentation versions and separate project filters. (:pr:`2062`)
+
 - Personal 1D ``Model`` functions and additive compositions accept explicit
   multiplicative input/output units. ``Parameter`` declarations select declared
   and calculation units, with positive physical references for diagnostic and
