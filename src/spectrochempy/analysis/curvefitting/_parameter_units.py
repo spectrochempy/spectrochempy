@@ -14,10 +14,10 @@ convert log references first, then transport its Jacobian/covariance through
 M2 back to backend magnitudes before applying this unit map once. Residual
 weighting and inference eligibility remain the caller's responsibility.
 
-No Optimize route selects this adapter. The caller must keep axis/observation
-units and backend units fixed when comparing configurations. This does not
-establish stationarity or stopping invariance under changes of backend units,
-select their normalization, propagate linked errors, or add public metadata.
+The explicit typed Model route uses this private transport and owns public
+metadata. Conversion equivalence does not establish general stationarity or
+stopping invariance under changes of axis, observation or backend units. This
+adapter does not select normalization or propagate linked errors.
 Scalar, registry and range gates reuse the private callable helpers. Source
 scalars are checked before NumPy can infer a common dtype for mixed sequences.
 """

@@ -1,4 +1,4 @@
-"""Candidate scalar functions for private M4 qualification, never public dispatch."""
+"""Scalar functions for explicit typed models and private unit qualification."""
 
 import ast
 import io

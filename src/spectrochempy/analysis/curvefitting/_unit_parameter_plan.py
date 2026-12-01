@@ -1,9 +1,9 @@
 """
 Private M4 qualification of explicit multiplicative units on the M1 plan.
 
-No public Optimize or Parameter entry selects this plan. Missing units are unknown, literals
-(including zero) are dimensionless, and affine/log units are excluded. These
-are hypotheses for this qualification bank, not accepted public API rules.
+Typed 1D models select this private resolver through complete explicit metadata.
+Missing units are unknown, literals (including zero) are dimensionless, and
+affine/log units are excluded.
 All numeric evaluation remains in M1 after canonical-unit normalization. The
 sidecar keys are canonical source identifiers ("common", name) or
 ("components", label, name), not a proposed public metadata syntax. Unit

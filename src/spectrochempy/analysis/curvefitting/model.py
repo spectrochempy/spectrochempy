@@ -11,9 +11,20 @@ from numbers import Real
 import numpy as np
 
 from spectrochempy.analysis.curvefitting._callable_spec import _callable_models_spec
+from spectrochempy.analysis.curvefitting._callable_units import _factor
+from spectrochempy.analysis.curvefitting._callable_units import _scalar
+from spectrochempy.analysis.curvefitting._callable_units import _unit
+from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
+from spectrochempy.analysis.curvefitting._model_units import _diagnostic_reference
+from spectrochempy.analysis.curvefitting._model_units import _magnitude
+from spectrochempy.analysis.curvefitting._model_units import _model_contract
+from spectrochempy.analysis.curvefitting._model_units import _parameter_unit_maps
 from spectrochempy.analysis.curvefitting._models import gaussianmodel
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
 from spectrochempy.analysis.curvefitting._modelspec import prepare_model
+from spectrochempy.analysis.curvefitting._unit_parameter_plan import (
+    _compile_unit_parameter_plan,
+)
 
 __all__ = ["Model", "GaussianModel", "LinearModel", "Parameter", "Parameters"]
 
@@ -43,19 +54,31 @@ class Parameter:
 
     Parameters
     ----------
-    value : float, optional
+    value : float or Quantity, optional
         Initial physical magnitude.
-    min, max : float or None, optional
+    min, max : float or Quantity or None, optional
         Inclusive physical bounds. None means unbounded.
     vary : bool, optional
         Whether the parameter is estimated. An expression implies False.
     expr : str or None, optional
-        Arithmetic expression using full parameter names.
+        Arithmetic expression using full parameter names. Typed models also
+        accept the qualified one-argument exp, log and sqrt functions.
     scale : {'lin', 'log'}, optional
         Estimation coordinate. Values and bounds remain physical magnitudes.
-    log_reference : float or None, optional
+    log_reference : float or Quantity or None, optional
         Explicit positive reference in the same magnitude unit for log scale.
         Log declarations require a positive value and strictly positive min.
+        A compatible SCP quantity is accepted when unit is declared.
+    unit : str or Unit or None, optional
+        Declared magnitude unit, read-only after construction. None is unknown.
+        Values and bounds may be compatible scalar SCP quantities in typed mode.
+    backend_unit : str or Unit or None, optional
+        Explicit compatible calculation unit, required by typed models, including
+        fixed and linked declarations. It does not reinterpret declared values.
+    diagnostic_reference : Quantity or None, optional
+        Positive scalar SCP quantity required for every free typed parameter.
+        Used for diagnostic probes and covariance qualification, independently
+        of log_reference. Fixed and linked parameters cannot declare it.
     """
 
     def __init__(
@@ -68,7 +91,13 @@ class Parameter:
         expr=None,
         scale="lin",
         log_reference=None,
+        unit=None,
+        backend_unit=None,
+        diagnostic_reference=None,
     ):
+        self._unit = None if unit is None else _unit(unit)
+        self._backend_unit = backend_unit
+        self._diagnostic_reference = diagnostic_reference
         self.value, self.min, self.max = value, min, max
         self.vary, self.expr = vary, expr
         self.scale, self.log_reference = scale, log_reference
@@ -76,18 +105,54 @@ class Parameter:
             self.vary = False
         self._validate()
 
+    @property
+    def unit(self):
+        """Declared magnitude unit, or None for unknown; replace to change unit."""
+        return getattr(self, "_unit", None)
+
+    @property
+    def backend_unit(self):
+        """Explicit calculation unit; changing it preserves declared magnitudes."""
+        return getattr(self, "_backend_unit", None)
+
+    @property
+    def diagnostic_reference(self):
+        """Independent physical reference, distinct from the M2 log reference."""
+        return deepcopy(getattr(self, "_diagnostic_reference", None))
+
     def _validate(self):
+        unit = self.unit
+        reference = getattr(self, "_diagnostic_reference", None)
+        if unit is None:
+            if self.backend_unit is not None or reference is not None:
+                raise ValueError(
+                    "backend_unit and diagnostic_reference require an explicit unit"
+                )
+            real = _real
+        else:
+            if self.backend_unit is not None:
+                self._backend_unit = _unit(self.backend_unit)
+                _factor(unit, self.backend_unit)
+            self._diagnostic_reference = _diagnostic_reference(reference, unit)
+
+            def real(value, name):
+                return _magnitude(value, unit, name)
+
         self.scale = getattr(self, "scale", "lin")
         self.log_reference = getattr(self, "log_reference", None)
         if self.scale not in ("lin", "log"):
             raise ValueError("scale must be 'lin' or 'log'")
         if self.log_reference is not None:
-            self.log_reference = _real(self.log_reference, "log_reference")
-        self.value = _real(self.value, "value")
-        self.min = None if self.min is None else _real(self.min, "min")
-        self.max = None if self.max is None else _real(self.max, "max")
+            self.log_reference = real(self.log_reference, "log_reference")
+        self.value = real(self.value, "value")
+        self.min = None if self.min is None else real(self.min, "min")
+        self.max = None if self.max is None else real(self.max, "max")
         if not isinstance(self.vary, (bool, np.bool_)):
             raise ValueError("vary must be boolean")
+        if not self.vary and getattr(self, "_diagnostic_reference", None) is not None:
+            raise ValueError(
+                "Fixed and linked parameters cannot have diagnostic_reference"
+            )
         if self.min is not None and self.max is not None and self.min >= self.max:
             raise ValueError(
                 "min must be strictly smaller than max; use vary=False to fix"
@@ -127,6 +192,8 @@ class Parameter:
         expr=_UNSET,
         scale=_UNSET,
         log_reference=_UNSET,
+        backend_unit=_UNSET,
+        diagnostic_reference=_UNSET,
     ):
         """
         Update initial configuration atomically and return this parameter.
@@ -136,6 +203,9 @@ class Parameter:
         Log scale requires an explicit positive reference and positive domain.
         A link removes independent coordinates; selecting lin removes the reference
         unless a contradictory explicit reference is supplied.
+        backend_unit changes calculation units without changing declared
+        magnitudes. Fixing/linking clears diagnostic_reference unless supplied
+        explicitly. To change unit, replace the complete declaration instead.
         """
         candidate = deepcopy(self)
         for name, supplied in (
@@ -146,6 +216,8 @@ class Parameter:
             ("expr", expr),
             ("scale", scale),
             ("log_reference", log_reference),
+            ("_backend_unit", backend_unit),
+            ("_diagnostic_reference", diagnostic_reference),
         ):
             if supplied is not _UNSET:
                 setattr(candidate, name, supplied)
@@ -162,6 +234,8 @@ class Parameter:
                 candidate.log_reference = None
         if scale == "lin" and log_reference is _UNSET:
             candidate.log_reference = None
+        if not candidate.vary and diagnostic_reference is _UNSET:
+            candidate._diagnostic_reference = None
         candidate._validate()
         self.__dict__.update(candidate.__dict__)
         return self
@@ -173,8 +247,9 @@ class Parameters(MutableMapping):
 
     Assignment copies a Parameter; reusing an object never creates a tie.
     Use ``expr`` to declare a relationship explicitly. Values are numerical
-    magnitudes; unit conversion is not provided. Log declarations require an
-    explicit positive reference and the qualified native 1D fitting policy.
+    magnitudes. Explicit units require a complete typed Model contract; without
+    one the historical numerical-only interface remains unchanged. Log
+    declarations require an explicit positive reference and the native 1D policy.
     """
 
     def __init__(self):
@@ -228,9 +303,17 @@ class Model:
     prefix : str, optional
         Empty, or a lowercase identifier ending in an underscore. Public names
         are prefix + function argument name. Each component needs a unique prefix.
+    input_units : mapping or None, optional
+        Explicit units of every original function argument, including the axis.
+        Together with output_unit selects multiplicative typed 1D fitting.
+        The function still receives numerical arrays and scalar magnitudes,
+        with numerical scalar defaults in these units.
+    output_unit : str or Unit or None, optional
+        Unit of the returned numerical vector. Typed datasets must explicitly
+        declare compatible axis and observation units. No unit is inferred.
     """
 
-    def __init__(self, function, *, prefix=""):
+    def __init__(self, function, *, prefix="", input_units=None, output_unit=None):
         if not callable(function):
             raise TypeError("function must be callable")
         if not isinstance(prefix, str) or (
@@ -252,10 +335,17 @@ class Model:
             raise ValueError(
                 "Function parameter names must be lowercase Python identifiers"
             )
+        contract = _model_contract(function, input_units, output_unit)
+        self._unit_contracts = None if contract is None else {prefix: contract}
+        inputs = {} if contract is None else dict(contract[0])
         defaults = {}
         for p in signature[1:]:
+            if contract is not None and p.default is not inspect.Parameter.empty:
+                _scalar(p.default, 1.0)
             defaults[p.name] = (
-                None if p.default is inspect.Parameter.empty else Parameter(p.default)
+                None
+                if p.default is inspect.Parameter.empty
+                else Parameter(p.default, unit=inputs.get(p.name))
             )
         self._parts = [(function, prefix, defaults)]
 
@@ -265,6 +355,14 @@ class Model:
         result = deepcopy(self)
         result._parts += deepcopy(other._parts)
         result._names()
+        own, incoming = (
+            getattr(self, "_unit_contracts", None),
+            getattr(other, "_unit_contracts", None),
+        )
+        if (own is None) != (incoming is None):
+            raise ValueError("Cannot compose typed and untyped models")
+        if own is not None:
+            result._unit_contracts.update(deepcopy(incoming))
         return result
 
     def _names(self):
@@ -292,10 +390,23 @@ class Model:
                 if definition is None:
                     raise ValueError(f"Parameter {name!r} requires an initial value")
                 if isinstance(definition, Parameter):
+                    if (
+                        getattr(self, "_unit_contracts", None) is not None
+                        and definition.unit is None
+                    ):
+                        raise ValueError(
+                            f"Typed parameter override {name!r} requires an explicit unit"
+                        )
                     params[name] = definition
                 else:
                     configured = (
-                        deepcopy(default) if default is not None else Parameter()
+                        deepcopy(default)
+                        if default is not None
+                        else Parameter(
+                            unit=None
+                            if getattr(self, "_unit_contracts", None) is None
+                            else dict(self._unit_contracts[prefix][0])[local]
+                        )
                     )
                     params[name] = configured.set(value=definition)
         return params
@@ -341,7 +452,7 @@ class LinearModel(Model):
         super().__init__(_linear, prefix=prefix)
 
 
-def _expression_plan(params, names):
+def _expression_plan(params, names, *, typed=False):
     trees, dependencies = {}, {}
     for name, param in params.items():
         param._validate()
@@ -363,7 +474,22 @@ def _expression_plan(params, names):
                 dependencies[owner].add(node.id)
                 return f"({names[node.id]})"
             if isinstance(node, ast.Constant):
+                if typed:
+                    _magnitude(node.value, None, "Expression constant")
+                    if isinstance(node.value, int):
+                        return f"({node.value})"
                 return f"({_real(node.value, 'Expression constant')!r})"
+            if (
+                typed
+                and isinstance(node, ast.Call)
+                and (
+                    isinstance(node.func, ast.Name)
+                    and node.func.id in {function.name for function in _FUNCTIONS}
+                    and len(node.args) == 1
+                    and not node.keywords
+                )
+            ):
+                return f"{node.func.id}({render(node.args[0])})"
             if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
                 return f"({render(node.left)} {_OPERATORS[type(node.op)][0]} {render(node.right)})"
             if isinstance(node, ast.UnaryOp) and isinstance(
@@ -371,7 +497,10 @@ def _expression_plan(params, names):
             ):
                 return f"({'+' if isinstance(node.op, ast.UAdd) else '-'}{render(node.operand)})"
             raise ValueError(
-                "Expressions accept names, numbers, +, -, *, /, ** and parentheses only"
+                "Typed expressions accept names, numbers, +, -, *, /, **, parentheses "
+                "and one-argument exp, log, sqrt calls"
+                if typed
+                else "Expressions accept names, numbers, +, -, *, /, ** and parentheses only"
             )
 
         if sum(1 for _ in ast.walk(tree)) > 128:
@@ -412,7 +541,9 @@ def _prepare_public_model(model, params):
             digits.append(chr(ord("a") + number % 26))
             number //= 26
         names[name] = "param" + "".join(reversed(digits))
-    expressions, dependencies = _expression_plan(params, names)
+    typed = getattr(model, "_unit_contracts", None) is not None
+    unit_maps = _parameter_unit_maps(model, params, names)
+    expressions, dependencies = _expression_plan(params, names, typed=typed)
     used = set(model._names())
     pending = list(used)
     while pending:
@@ -459,7 +590,11 @@ def _prepare_public_model(model, params):
         }
     spec, registry = _callable_models_spec(functions, definitions, common_params=common)
     try:
-        resolved = prepare_model(spec)
+        resolved = (
+            prepare_model(spec)
+            if unit_maps is None
+            else _compile_unit_parameter_plan(spec, unit_maps[0]).resolve(spec)
+        )
         for name, p in resolved.common_params.items():
             _real(p.value, f"Initial expression {name}")
         for function, prefix, _ in model._parts:

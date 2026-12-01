@@ -16,6 +16,7 @@ __all__ = [
     "_expression_functions",
     "_fit_backend",
     "_model_evaluation",
+    "_model_units",
     "_models",
     "_modelspec",
     "_optimize_curves",
@@ -49,6 +50,7 @@ from . import _coordinate_declarations
 from . import _expression_functions
 from . import _fit_backend
 from . import _model_evaluation
+from . import _model_units
 from . import _models
 from . import _modelspec
 from . import _optimize_curves

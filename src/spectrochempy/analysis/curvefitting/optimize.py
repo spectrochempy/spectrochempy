@@ -32,6 +32,9 @@ from spectrochempy.analysis.curvefitting._fit_backend import _freeze_jacobian_ar
 from spectrochempy.analysis.curvefitting._fit_backend import _normalize_solver_meta
 from spectrochempy.analysis.curvefitting._fit_backend import _run_optimizer
 from spectrochempy.analysis.curvefitting._model_evaluation import _evaluate_callable
+from spectrochempy.analysis.curvefitting._model_units import _model_registry
+from spectrochempy.analysis.curvefitting._model_units import _prepare_model_backend
+from spectrochempy.analysis.curvefitting._model_units import _prepare_model_data
 from spectrochempy.analysis.curvefitting._modelspec import _ComponentSpec
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
@@ -1071,8 +1074,12 @@ class Optimize(DecompositionAnalysis):
             and ``unit``. This option requires ``peaks``.
         model : Model, callable or str, optional
             A composable Model enables the canonical 1D fitting path, configured
-            with params. Functions are evaluated on numerical coordinates without
-            rescaling. This path requires amplitude_mode='area', autobase=False,
+            with params. Untyped functions use numerical coordinates without
+            rescaling. A complete Model input_units/output_unit contract instead
+            converts explicit dataset units at the function boundary; every
+            parameter then requires unit/backend_unit metadata and every free
+            parameter a positive physical diagnostic_reference. This opt-in mode
+            requires bounds_mode='native' and retains its stopping policy. This path requires amplitude_mode='area', autobase=False,
             autoampl=False and warm_start=False; script, peaks, parameters and
             grid-model options cannot be combined with it. All declarations are
             copied on entry. See the Python model guide for profile conventions.
@@ -1190,6 +1197,7 @@ class Optimize(DecompositionAnalysis):
             raise ValueError("parameter_coordinates must be a nonempty mapping")
         public_model = None
         self._python_model_configuration = None
+        self._python_units = None
         if isinstance(model, Model):
             if (
                 warm_start
@@ -1214,6 +1222,10 @@ class Optimize(DecompositionAnalysis):
                     "Composable models require autobase=False, autoampl=False and amplitude_mode='area'"
                 )
             public_model = _prepare_public_model(model, params)
+            if getattr(model, "_unit_contracts", None) is not None and (
+                str(kwargs.get("bounds_mode", "transform")).lower() != "native"
+            ):
+                raise ValueError("Typed models require explicit bounds_mode='native'")
             kwargs.update(
                 script="",
                 usermodels=public_model[4],
@@ -1274,12 +1286,27 @@ class Optimize(DecompositionAnalysis):
         )
         if public_model is not None:
             definition, initial, names, spec, _ = public_model
+            unit_backend = (
+                _prepare_model_backend(definition, initial, names, spec)
+                if getattr(definition, "_unit_contracts", None) is not None
+                else None
+            )
+            if unit_backend is not None:
+                spec = unit_backend.definition
             self._install_model_spec(spec)
             self._python_model_configuration = (definition, initial, names)
+            if unit_backend is not None:
+                self._python_units = unit_backend
+                self._unit_backend_configuration = unit_backend.configuration
         self._validate_bounds_mode()
 
     def _validate_bounds_mode(self):
         """Validate the selected policy without changing parameter declarations."""
+        if (
+            getattr(self, "_python_units", None) is not None
+            and self.bounds_mode.lower() != "native"
+        ):
+            raise ValueError("Typed models require bounds_mode='native'")
         if self._python_model_configuration is not None:
             _, initial, _ = self._python_model_configuration
             if (
@@ -1459,6 +1486,12 @@ class Optimize(DecompositionAnalysis):
             self._parameter_plan, reference_context = unit_configuration.prepare(
                 self._model_spec
             )
+        if getattr(self, "_python_units", None) is not None:
+            definition = self._python_model_configuration[0]
+            _, dim = self._X.get_axis(-1)
+            self.usermodels = _model_registry(
+                definition, self._X_coordset[dim].units, self._X.units
+            )
         parameter_coordinates = None
         coordinate_config = None
         if self._python_model_configuration is not None:
@@ -1474,10 +1507,15 @@ class Optimize(DecompositionAnalysis):
                     declarations = [
                         initial[inverse[p.name]] for p in layout.free_parameters
                     ]
+                    log_references = tuple(p.log_reference for p in declarations)
+                    if getattr(self, "_python_units", None) is not None:
+                        log_references = self._python_units.binding.backend_references(
+                            log_references
+                        )
                     parameter_coordinates = _ParameterCoordinates(
                         layout,
                         tuple(p.scale for p in declarations),
-                        tuple(p.log_reference for p in declarations),
+                        log_references,
                     )
 
         # create model data
@@ -1616,6 +1654,13 @@ class Optimize(DecompositionAnalysis):
         }
         if coordinate_config is not None:
             fit_config["parameter_coordinates"] = coordinate_config
+        if getattr(self, "_python_units", None) is not None:
+            definition, initial, _ = self._python_model_configuration
+            fit_config["initial_params"] = initial.copy()
+            fit_config["model_units"] = {
+                prefix: {"input_units": dict(inputs), "output_unit": output}
+                for prefix, (inputs, output) in definition._unit_contracts.items()
+            }
         evaluate_only = (
             self._python_model_configuration is not None
             or self.bounds_mode.lower() == "native"
@@ -1697,7 +1742,19 @@ class Optimize(DecompositionAnalysis):
         else:
             info_("Starting parameters:")
         info_("*" * 50 + "\n")
-        info_(self.script)
+        if getattr(self, "_python_units", None) is None:
+            info_(self.script)
+        else:
+            _, initial, names = self._python_model_configuration
+            values = self._python_units.fitted_values(
+                self._resolve_model(self._model_spec), names
+            )
+            info_(
+                "\n".join(
+                    f"{name}: {value:.8g} {format(initial[name].unit, '~') or 'dimensionless'}"
+                    for name, value in values.items()
+                )
+            )
 
         # reset dry and continue to show starting model
         self.dry = False
@@ -2001,7 +2058,14 @@ class Optimize(DecompositionAnalysis):
 
     def _resolve_model(self, model_spec):
         plan = getattr(self, "_parameter_plan", None)
-        return prepare_model(model_spec) if plan is None else plan.resolve(model_spec)
+        resolved = (
+            prepare_model(model_spec) if plan is None else plan.resolve(model_spec)
+        )
+        if getattr(self, "_python_units", None) is not None:
+            self._python_units.fitted_values(
+                resolved, self._python_model_configuration[2]
+            )
+        return resolved
 
     def _assemble_modeldata(self, prepared_spec, models, expedata, x, keep, fit_axis):
         self._n_components = nbmodels = len(models)
@@ -2434,6 +2498,12 @@ class Optimize(DecompositionAnalysis):
         fit_reduce : Alias of `fit_transform` (Deprecated).
 
         """
+        if getattr(self, "_python_units", None) is not None:
+            if self._pipeline_contract_managed:
+                self._invalidate_fitted_state()
+            else:
+                self._fitted = False
+            X, _, _ = _prepare_model_data(X)
         self._validate_bounds_mode()
         if not self._is_grid_fit:
             return super().fit(X, Y=None)
@@ -2590,6 +2660,9 @@ class Optimize(DecompositionAnalysis):
         Jacobian; explicit log declarations retain solver-coordinate columns.
         result.diagnostics['jacobian_coordinates'] labels this space;
         covariance and stderr always describe physical free parameters.
+        Typed native models label the retained matrix 'backend_physical': its
+        columns use the explicit backend units, while covariance and stderr
+        use declared units. Typed log models retain mixed solver coordinates.
 
         Returns
         -------
@@ -2641,6 +2714,10 @@ class Optimize(DecompositionAnalysis):
         optimizer coordinates in transform mode, physical magnitudes in native
         linear mode, and solver coordinates with explicit log declarations,
         identified by ``diagnostics['jacobian_coordinates']``.
+        Typed models report fitted magnitudes and uncertainty in declared units;
+        their native linear Jacobian is labelled ``backend_physical`` and keeps
+        the explicit calculation units. ``result.parameter_units`` follows
+        the free ``result.parameter_names`` order.
         """
         if not self._fitted:
             raise NotFittedError(
@@ -2717,6 +2794,19 @@ class Optimize(DecompositionAnalysis):
         parameter_values = _extract_varying_parameter_values(
             getattr(self, "_model_spec", None),
         )
+        unit_backend = getattr(self, "_python_units", None)
+        if unit_backend is not None:
+            parameter_values = unit_backend.free_values(parameter_values)
+            if covariance is not None:
+                try:
+                    covariance = _freeze_covariance_matrix(
+                        unit_backend.covariance(covariance)
+                    )
+                except (ValueError, TypeError, FloatingPointError, OverflowError):
+                    covariance = None
+                    fit_diagnostics["covariance_reason"] = "numeric_range"
+            if fit_diagnostics["jacobian_coordinates"] == "physical":
+                fit_diagnostics["jacobian_coordinates"] = "backend_physical"
         fit_config = getattr(
             self,
             "_fit_config",
@@ -2746,11 +2836,21 @@ class Optimize(DecompositionAnalysis):
                     inverse_names[key] for key, _ in self._model_spec._iter_varying()
                 ),
             }
+            if unit_backend is not None:
+                initial = self._python_model_configuration[1]
+                python_outputs["fitted_parameters"] = unit_backend.fitted_values(
+                    resolved, names
+                )
+                python_outputs["parameter_units"] = tuple(
+                    initial[name].unit for name in python_outputs["parameter_names"]
+                )
             fit_diagnostics["derived_uncertainty_status"] = "not_propagated"
 
         return FitResult(
             estimator="Optimize",
-            parameters=fit_config.copy(),
+            parameters=deepcopy(fit_config)
+            if unit_backend is not None
+            else fit_config.copy(),
             outputs={
                 "fitted": fitted,
                 "components": self.components,
@@ -2782,7 +2882,13 @@ class Optimize(DecompositionAnalysis):
         )
         for name, value in result.outputs.get("fitted_parameters", {}).items():
             uncertainty = f" +/- {error_map[name]:.4g}" if name in error_map else ""
-            lines.append(f"{name}: {value:.8g}{uncertainty}")
+            initial = result.parameters.get("initial_params", {})
+            unit = (
+                (" " + (format(initial[name].unit, "~") or "dimensionless"))
+                if name in initial
+                else ""
+            )
+            lines.append(f"{name}: {value:.8g}{uncertainty}{unit}")
         for name, value in result.diagnostics.items():
             lines.append(f"{name}: {value}")
         return "\n".join(lines)
