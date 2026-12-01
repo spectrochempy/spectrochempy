@@ -511,3 +511,43 @@ def test_numeric_arrays_are_validated_as_provided_without_inferring_source_types
     strided = matrix[:, 0]
     np.testing.assert_array_equal(bound(strided), strided)
     assert not np.shares_memory(bound(strided), matrix)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float64, np.longdouble])
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+def test_typed_memoryviews_preserve_numeric_dtype_validation_and_owned_results(
+    dtype, boundary
+):
+    original = np.array([1.0, 0.5], dtype=dtype)
+    original.setflags(write=False)
+    view = memoryview(original)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    result = bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
+    np.testing.assert_array_equal(result, [1.0, 0.5])
+    result[:] = -1
+    np.testing.assert_array_equal(original, [1.0, 0.5])
+    assert result.dtype == np.float64
+
+
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+@pytest.mark.parametrize(
+    "bad", [np.array([2**53 + 1, 0], dtype=np.int64), np.array([True, False])]
+)
+def test_unsafe_typed_memoryviews_remain_refused(boundary, bad):
+    view = memoryview(bad)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    with pytest.raises(ValueError):
+        bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
+
+
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+def test_memoryview_extended_precision_is_not_silently_truncated(boundary):
+    if np.finfo(np.longdouble).nmant <= np.finfo(float).nmant:
+        pytest.skip("Extended mantissa unavailable")
+    original = np.array(
+        [np.longdouble(1) + np.finfo(np.longdouble).eps, 0.5], dtype=np.longdouble
+    )
+    view = memoryview(original)
+    bound = identity_binding(lambda time: view if boundary == "result" else time)
+    with pytest.raises(ValueError, match="precision"):
+        bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))

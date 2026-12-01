@@ -21,7 +21,7 @@ and extended precision not exactly representable in float64 are refused rather
 than silently losing precision. Factors and reciprocals must be finite/positive;
 nonfinite values and nonzero terms converted to zero are refused, without
 clipping. Sequence scalars are checked before NumPy can infer a common dtype.
-Numeric arrays are validated as provided; source types lost before the call
+Numeric arrays and typed memoryviews are validated as provided; source types lost before the call
 cannot be recovered. Affine/logarithmic units and contextual dimension changes are excluded.
 """
 
@@ -80,7 +80,9 @@ def _vector(value, factor):
         raise ValueError(
             "Bindings require numerical vectors; masks/units belong to the caller"
         )
-    if isinstance(value, Sequence) and not isinstance(value, (np.ndarray, str, bytes)):
+    if isinstance(value, Sequence) and not isinstance(
+        value, (np.ndarray, memoryview, str, bytes)
+    ):
         for item in value:
             _scalar(item, 1.0)
     array = np.asarray(value)
