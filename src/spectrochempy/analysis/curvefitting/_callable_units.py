@@ -21,6 +21,8 @@ and extended precision not exactly representable in float64 are refused rather
 than silently losing precision. Factors and reciprocals must be finite/positive;
 nonfinite values and nonzero terms converted to zero are refused, without
 clipping. Sequence scalars are checked before NumPy can infer a common dtype.
+Exact Python/NumPy float16/32/64 types defer finitude checks to the vector;
+other scalar types retain individual precision and range validation.
 Numeric arrays and typed memoryviews are validated as provided; source types lost before the call
 cannot be recovered. Affine/logarithmic units and contextual dimension changes are excluded.
 """
@@ -83,8 +85,13 @@ def _vector(value, factor):
     if isinstance(value, Sequence) and not isinstance(
         value, (np.ndarray, memoryview, str, bytes)
     ):
+        float16, float32, float64 = np.float16, np.float32, np.float64
         for item in value:
-            _scalar(item, 1.0)
+            kind = type(item)
+            if not (
+                kind is float or kind is float16 or kind is float32 or kind is float64
+            ):
+                _scalar(item, 1.0)
     array = np.asarray(value)
     if array.ndim != 1 or array.size == 0 or array.dtype.kind not in "iuf":
         raise ValueError(
