@@ -27,6 +27,7 @@ __all__ = [
     "_optimize_profiles",
     "_parameter_coordinates",
     "_parameter_plan",
+    "_parameter_snapshot",
     "_parameter_space",
     "_parameter_transform",
     "_parameter_units",
@@ -62,6 +63,7 @@ from . import _optimize_peak_coordinates
 from . import _optimize_profiles
 from . import _parameter_coordinates
 from . import _parameter_plan
+from . import _parameter_snapshot
 from . import _parameter_space
 from . import _parameter_transform
 from . import _parameter_units
