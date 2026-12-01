@@ -287,7 +287,8 @@ def straight(time, slope=1, intercept=0.5):
 
 
 @pytest.mark.parametrize("descending", [False, True])
-def test_fit_covariance_reference_at_fixed_backend_units(descending):
+@pytest.mark.parametrize("container", [np.asarray, list, tuple])
+def test_fit_covariance_reference_at_fixed_backend_units(descending, container):
     x = np.array([0.0, 100.0, 250.0, 600.0, 1000.0, 1400.0])
     if descending:
         x = x[::-1]
@@ -297,8 +298,12 @@ def test_fit_covariance_reference_at_fixed_backend_units(descending):
     ds = scp.NDDataset(
         observed, coordset=[scp.Coord(x, units="ms")], units="percent", mask=mask
     )
+
+    def numerical(time, slope=1, intercept=0.5):
+        return container(straight(time, slope, intercept))
+
     bound = _bind_callable_units(
-        straight,
+        numerical,
         input_units={"time": "s", "slope": "1/s", "intercept": "dimensionless"},
         parameter_units={"slope": "1/s", "intercept": "dimensionless"},
         coordinate_unit="ms",
@@ -551,3 +556,73 @@ def test_memoryview_extended_precision_is_not_silently_truncated(boundary):
     bound = identity_binding(lambda time: view if boundary == "result" else time)
     with pytest.raises(ValueError, match="precision"):
         bound(view if boundary == "coordinate" else np.array([0.0, 1.0]))
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize("dtype", [float, np.float16, np.float32, np.float64])
+def test_float_sequences_convert_both_boundaries_and_keep_owned_arrays(
+    container, dtype
+):
+    seen = []
+    output = container([dtype(0.5), dtype(1.0)])
+
+    def model(time, ampl=0.5, tau=0.5):
+        seen.append(time.copy())
+        time[:] = -1
+        return output
+
+    coordinate = container([dtype(500), dtype(1000)])
+    result = binding(model)(coordinate)
+    np.testing.assert_array_equal(seen[0], [0.5, 1.0])
+    np.testing.assert_array_equal(result, [50.0, 100.0])
+    assert result.dtype == np.float64
+    assert result.flags.owndata
+    result[:] = -2
+    assert coordinate == container([500, 1000])
+    assert output == container([0.5, 1.0])
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+@pytest.mark.parametrize("bad", [float("nan"), np.float32("inf"), np.float64("-inf")])
+def test_nonfinite_float_sequences_remain_refused(container, boundary, bad):
+    values = container([0.5, bad])
+
+    def model(time):
+        return values if boundary == "result" else time
+
+    with pytest.raises(ValueError, match="finite"):
+        identity_binding(model)(values if boundary == "coordinate" else [0.0, 1.0])
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+def test_mixed_extended_sequences_fail_before_dtype_inference(container, boundary):
+    if np.finfo(np.longdouble).nmant <= np.finfo(float).nmant:
+        pytest.skip("Extended mantissa unavailable")
+    exact = np.longdouble(1) + np.finfo(np.longdouble).eps
+    values = container([0.5, exact])
+
+    def model(time):
+        return values if boundary == "result" else time
+
+    with pytest.raises(ValueError, match="precision"):
+        identity_binding(model)(values if boundary == "coordinate" else [0.0, 1.0])
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+@pytest.mark.parametrize("boundary", ["coordinate", "result"])
+@pytest.mark.parametrize("value,unit", [(1e-323, "ms"), (1e308, "Ys")])
+def test_float_sequence_conversion_range_is_checked(container, boundary, value, unit):
+    values = container([0.5, value])
+
+    def model(time, ampl=0.5, tau=0.5):
+        return values if boundary == "result" else time
+
+    options = (
+        {"coordinate_unit": unit}
+        if boundary == "coordinate"
+        else {"output_unit": unit, "observation_unit": "s"}
+    )
+    with pytest.raises(ValueError, match="range"):
+        binding(model, **options)(values if boundary == "coordinate" else [0.0, 1.0])
