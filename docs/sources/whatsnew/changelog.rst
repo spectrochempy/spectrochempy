@@ -23,7 +23,7 @@ New Features
   column as their coordinate. Text headers provide series labels and the
   coordinate is preserved without rounding, including through dataset copies
   and file merging. The default single-series CSV behavior and warning about
-  ignored columns are unchanged.
+  ignored columns are unchanged. (:pr:`2066`)
 
 - Python 1D fitting results expose read-only ``result.params[name]`` estimates
   with values, units, kinds, standard errors and availability reasons. Qualified
