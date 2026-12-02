@@ -57,6 +57,33 @@ Readers included with SpectroChemPy
 
 Use ``scp.read_dir(...)`` to scan a directory for supported files.
 
+CSV files containing several signals
+------------------------------------
+
+Use ``scp.read_csv(path, layout="columns")`` for a rectangular numeric table
+whose first column is a common coordinate and whose remaining columns are
+signals in the same units. The result has shape ``(n_signals, n_points)``;
+its ``x`` coordinate preserves the first column without rounding. A text
+header supplies the signal labels in ``dataset.y.labels``. Without a header,
+the signals are indexed from zero. Numeric first rows are data, not headers.
+
+For example, a file with time, reactor-cell signal and gas-cell signal can be
+read as follows:
+
+.. code-block:: python
+
+   signals = scp.read_csv("signals.csv", layout="columns")
+   signals.x.title = "time"
+   signals.x.units = "s"
+   signals.title = "normalized signal"
+
+Set units and coordinate titles explicitly when they are not supplied by a
+supported two-column SpectroChemPy metadata header. Per-column units, numeric
+header coordinates, rows/long layouts and specialized ``origin`` handling
+are outside this mode. The default ``layout="xy"`` retains the first signal
+only and warns about extra data columns, preserving existing workflows.
+Multidimensional CSV writing is unchanged.
+
 Automatic merging
 -----------------
 
