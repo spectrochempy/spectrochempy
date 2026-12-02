@@ -382,3 +382,25 @@ def test_legacy_area_profile_requires_explicit_width_and_sampling_conversion(rev
     )
     actual = model()._parts[0][0](x, area, center, sigma, gamma)
     np.testing.assert_allclose(actual, historical, rtol=2e-14, atol=1e-15)
+
+
+@pytest.mark.parametrize(
+    "sigma,gamma,area,x",
+    [
+        (1e-300, 1e10, 1e10, [0, 1e10, 1e11]),
+        (1e-320, 1, 1, [0, 1, 10]),
+        (1, 1, 1e300, [1e200, 2e200, 3e200]),
+    ],
+)
+def test_unrepresentable_intermediate_density_is_refused_by_kernel_and_fit(
+    sigma, gamma, area, x
+):
+    peak = model()
+    with pytest.raises(ValueError, match="numerical range"):
+        peak._parts[0][0](np.array(x), area, 0, sigma, gamma)
+    params = peak.make_params(p_area=area, p_center=0, p_sigma=sigma, p_gamma=gamma)
+    for name in ("p_area", "p_center", "p_sigma", "p_gamma"):
+        params[name].set(vary=False)
+    ds = scp.NDDataset([0.1, 0.2, 0.3], coordset=[scp.Coord(x, rounding=False)])
+    with pytest.raises(ValueError, match="numerical range"):
+        scp.Optimize(model=peak, params=params, bounds_mode="native").fit(ds)

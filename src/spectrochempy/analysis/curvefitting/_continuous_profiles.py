@@ -23,6 +23,9 @@ independent convolution widths, not a mixture fraction or total FWHM. Fixed or
 linked zero widths admit a pure profile, but both zero is refused. Free widths
 require explicit positive lower bounds. Only the two component FWHMs are owned
 outputs: height and total FWHM require separate special-function qualification.
+For an interior Voigt, the intermediate density must be finite and positive;
+zero from underflow or an internal special-function overflow is refused, even
+if the final multiplication could restore a representable value.
 """
 
 import inspect
@@ -284,7 +287,12 @@ class _VoigtAreaPeak:
             return _ContinuousPeak(family, "area", width)(x, area, center, value)
         try:
             with np.errstate(over="raise", invalid="raise", under="ignore"):
-                result = area * voigt_profile(x - center, sigma, gamma)
+                density = voigt_profile(x - center, sigma, gamma)
+                if not np.all(np.isfinite(density)) or np.any(density <= 0):
+                    raise ValueError(
+                        "Continuous profile outside qualified numerical range"
+                    )
+                result = area * density
         except (FloatingPointError, OverflowError) as error:
             raise ValueError(
                 "Continuous profile outside qualified numerical range"
