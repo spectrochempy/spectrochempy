@@ -3,7 +3,7 @@ Private first-order qualification of linked-parameter covariance.
 
 This bank differentiates the existing compiled M1 expression steps, retaining
 textual expansion and M4 multiplicative normalization. It neither recompiles
-an expression language nor selects any Optimize/FitResult route. Columns are
+an expression language nor selects a public Optimize/FitResult route. Columns are
 physical free magnitudes in the plan's units, never raw solver coordinates.
 The caller supplies an already eligible free covariance in that exact order
 and those units; bounds, rank, convergence, degrees of freedom and weighting

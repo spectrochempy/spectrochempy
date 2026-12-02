@@ -1,5 +1,5 @@
 """
-Private named snapshots; no Optimize or FitResult route selects this bank.
+Private named snapshots; no public Optimize or FitResult route selects this bank.
 
 The caller binds an already eligible physical free covariance to exact names,
 values and declared units. Source validation retains M3a's PD/zero-only bank;

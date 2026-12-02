@@ -262,7 +262,7 @@ def test_common_and_prefit_are_not_private_python_entries():
         scp.Optimize()._result_with_parameter_snapshot()
     script = """MODEL: line
 shape: gaussianmodel
-* ampl: 1.0, 0.0, none
+$ ampl: 1.0, 0.0, none
 * pos: 1.0, -10, 10
 * width: 1.0, 0.1, 10
 """
