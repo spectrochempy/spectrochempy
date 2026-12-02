@@ -29,6 +29,9 @@ from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
 from spectrochempy.analysis.curvefitting._expression_functions import (
     _normalize_functions,
 )
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _snapshot_expression_functions,
+)
 from spectrochempy.analysis.curvefitting._modelspec import _RE_KEYWORD
 from spectrochempy.analysis.curvefitting._modelspec import _ComponentSpec
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
@@ -75,6 +78,14 @@ class _ParameterPlan:
     fallback_reason: str | None = None
     definition_signature: tuple = ()
     math_functions: bool = False
+    expression_functions: tuple = ()
+
+    @property
+    def functions(self):
+        return (
+            *(_FUNCTIONS if self.math_functions else ()),
+            *self.expression_functions,
+        )
 
     @property
     def free_names(self):
@@ -86,8 +97,8 @@ class _ParameterPlan:
             return prepare_model(spec)
         owners = {component.label: component.params for component in spec.components}
         values, namespace = {}, {}
-        if self.math_functions:
-            namespace.update({f.symbol: f for f in _FUNCTIONS})
+        if self.functions:
+            namespace.update({f.symbol: f for f in self.functions})
         for key, symbol, identifier, *_ in self.sources:
             parameter = (
                 spec.common_params[identifier[1]]
@@ -143,7 +154,8 @@ def _arithmetic_tree(expression, functions=()):
         if isinstance(node, ast.Call) and (
             not isinstance(node.func, ast.Name)
             or node.func.id not in functions
-            or len(node.args) != 1
+            or len(node.args)
+            != (functions[node.func.id] if isinstance(functions, dict) else 1)
             or node.keywords
         ):
             return None
@@ -170,8 +182,9 @@ def _preserves_signed_literals(source, tree, functions=()):
     return True
 
 
-def _compile_parameter_plan(spec, *, math_functions=False):
+def _compile_parameter_plan(spec, *, math_functions=False, expression_functions=()):
     """Compile once per fit; never broaden the public expression language."""
+    private = _snapshot_expression_functions(expression_functions)
     parameters = tuple(
         copy.deepcopy(parameter) for parameter in _prepared_parameters(spec)
     )
@@ -188,9 +201,13 @@ def _compile_parameter_plan(spec, *, math_functions=False):
     fallback = _ParameterPlan(parameters, (), components, (), (), True)
 
     def rejected(reason):
+        if private:
+            raise ValueError(f"Unqualified private expression context: {reason}")
         return replace(fallback, fallback_reason=reason)
 
     keys = [key for key, _, _ in declarations]
+    if private and set(keys) & {f.name for f in private}:
+        raise ValueError("Private function names collide with parameter names")
     if spec.expvars or spec.expnumber != 1:
         return rejected("experiment_layout")
     if spec.constraints is not None:
@@ -215,12 +232,14 @@ def _compile_parameter_plan(spec, *, math_functions=False):
     references = {
         key: str(p.reference) for key, _, p in declarations if p.reference is not None
     }
-    functions = ()
-    if math_functions:
-        functions = tuple(f.symbol for f in _FUNCTIONS)
+    functions = {}
+    context = (*(_FUNCTIONS if math_functions else ()), *private)
+    if context:
+        functions = {f.symbol: f.arity for f in context}
         try:
             references = {
-                key: _normalize_functions(source) for key, source in references.items()
+                key: _normalize_functions(source, context)
+                for key, source in references.items()
             }
         except ValueError:
             return rejected("unsupported_expression_syntax")
@@ -300,4 +319,5 @@ def _compile_parameter_plan(spec, *, math_functions=False):
         vector_compatible=True,
         definition_signature=fallback.definition_signature,
         math_functions=math_functions,
+        expression_functions=private,
     )

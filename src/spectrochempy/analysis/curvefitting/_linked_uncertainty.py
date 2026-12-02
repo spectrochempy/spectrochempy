@@ -10,7 +10,8 @@ and those units; bounds, rank, convergence, degrees of freedom and weighting
 remain the upstream estimator's responsibility. None remains unavailable.
 
 The local differential covers arithmetic, fixed exponents and the qualified
-M4 scalar functions. Variable exponents and nonregular domains are refused.
+M4 scalar functions, plus explicitly bound private functions with qualified
+physical partial derivatives. Variable exponents and nonregular domains are refused.
 Computed active subnormal values are refused: their rounded magnitudes can
 corrupt later derivatives even if the covariance would be representable. Raw
 subnormal inputs and exact unary/power identities are not such intermediates.
@@ -38,7 +39,6 @@ import numpy as np
 
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _vector
-from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
 from spectrochempy.analysis.curvefitting._parameter_plan import _ParameterPlan
 from spectrochempy.analysis.curvefitting._parameter_space import (
     _scalar_definition_signature,
@@ -182,7 +182,30 @@ class _Differential:
 
 
 def _function(function):
-    def evaluate(argument):
+    def evaluate(*arguments):
+        if function.arity != 1:
+            duals = [a for a in arguments if isinstance(a, _Differential)]
+            if not duals:
+                return function(*arguments)
+            values = [a.value if isinstance(a, _Differential) else a for a in arguments]
+            value = function(*values)
+            active = any(a.active for a in duals)
+            gradient = np.zeros_like(duals[0].gradient)
+            if active:
+                partials = function.gradient(*values)
+                for argument, partial in zip(arguments, partials, strict=True):
+                    if isinstance(argument, _Differential) and argument.active:
+                        term = argument.gradient * partial
+                        if np.any(
+                            (argument.gradient != 0) & (partial != 0) & (term == 0)
+                        ):
+                            raise _LinkedUncertaintyError(
+                                "numeric_range",
+                                "Function derivative product outside range",
+                            )
+                        gradient = gradient + term
+            return _Differential(value, gradient, active, calculated=True)
+        argument = arguments[0]
         if not isinstance(argument, _Differential):
             return function(argument)
         if (function.name == "sqrt" and argument.value < 0) or (
@@ -360,9 +383,7 @@ def _prepare_linked_parameter_map(plan, definition, targets, *, reported_values=
         else {}
     )
     output_factors = dict(unit_plan.expression_factors) if unit_plan else {}
-    namespace = (
-        {f.symbol: _function(f) for f in _FUNCTIONS} if plan.math_functions else {}
-    )
+    namespace = {f.symbol: _function(f) for f in plan.functions}
     steps = {step.symbol: step for step in plan.expressions}
     needed = {linked[identifier][1] for identifier in targets}
     pending = list(needed)

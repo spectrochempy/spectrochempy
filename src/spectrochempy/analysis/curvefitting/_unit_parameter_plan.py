@@ -71,20 +71,22 @@ def _scaled(value, factor):
     return result
 
 
-def _expression_unit(node, units):
+def _expression_unit(node, units, functions=_FUNCTIONS):
     if isinstance(node, ast.Expression):
-        return _expression_unit(node.body, units)
+        return _expression_unit(node.body, units, functions)
     if isinstance(node, ast.Name):
         return units[node.id]
     if isinstance(node, ast.Constant):
         return ur.dimensionless
     if isinstance(node, ast.UnaryOp):
-        return _expression_unit(node.operand, units)
+        return _expression_unit(node.operand, units, functions)
     if isinstance(node, ast.Call):
-        function = next(f for f in _FUNCTIONS if f.symbol == node.func.id)
-        return function.output_unit(_expression_unit(node.args[0], units))
-    left = _expression_unit(node.left, units)
-    right = _expression_unit(node.right, units)
+        function = next(f for f in functions if f.symbol == node.func.id)
+        return function.output_unit(
+            *(_expression_unit(arg, units, functions) for arg in node.args)
+        )
+    left = _expression_unit(node.left, units, functions)
+    right = _expression_unit(node.right, units, functions)
     if isinstance(node.op, (ast.Add, ast.Sub)):
         if left.dimensionality != right.dimensionality:
             raise ValueError("Addition/subtraction requires compatible units")
@@ -179,7 +181,9 @@ class _UnitBackendConfiguration:
 
         self.seed.resolve(definition)
         units = {identifier: unit for identifier, unit, _ in self.seed.declarations}
-        plan = _compile_unit_parameter_plan(definition, units).as_backend_plan()
+        plan = _compile_unit_parameter_plan(
+            definition, units, expression_functions=self.seed.plan.expression_functions
+        ).as_backend_plan()
         _validate_backend_records(plan, units)
         if not plan.free_names:
             return plan, None
@@ -199,7 +203,9 @@ def _validate_backend_records(plan, units):
     )
 
 
-def _prepare_unit_backend_configuration(definition, units, references):
+def _prepare_unit_backend_configuration(
+    definition, units, references, *, expression_functions=()
+):
     """Validate complete units/references and retain no caller-owned metadata."""
     from spectrochempy.analysis.curvefitting._reference_stationarity import (
         _prepare_backend_reference_stationarity,
@@ -211,7 +217,9 @@ def _prepare_unit_backend_configuration(definition, units, references):
         )
     if not isinstance(references, Mapping):
         raise TypeError("Diagnostic references require a canonical identifier mapping")
-    seed = _compile_unit_parameter_plan(definition, units)
+    seed = _compile_unit_parameter_plan(
+        definition, units, expression_functions=expression_functions
+    )
     plan = seed.as_backend_plan()
     _validate_backend_records(plan, units)
     if not plan.free_names:
@@ -235,7 +243,9 @@ def _prepare_unit_backend_configuration(definition, units, references):
     )
 
 
-def _compile_unit_parameter_plan(spec, units, *, validate_values=True):
+def _compile_unit_parameter_plan(
+    spec, units, *, validate_values=True, expression_functions=()
+):
     """
     Snapshot complete units, rejecting fallback and validating values by default.
 
@@ -243,7 +253,9 @@ def _compile_unit_parameter_plan(spec, units, *, validate_values=True):
     values are already owned by the fit; dimensions and declarations are still
     validated. This is not a public relaxation of expression-domain checks.
     """
-    plan = _compile_parameter_plan(spec, math_functions=True)
+    plan = _compile_parameter_plan(
+        spec, math_functions=True, expression_functions=expression_functions
+    )
     if plan.fallback:
         raise ValueError(f"Unqualified unit expression: {plan.fallback_reason}")
     identifiers = {source[2] for source in plan.sources}
@@ -269,7 +281,9 @@ def _compile_unit_parameter_plan(spec, units, *, validate_values=True):
     targets = dict(symbol_units)
     factors = []
     for step in plan.expressions:
-        output = _expression_unit(ast.parse(step.source, mode="eval"), symbol_units)
+        output = _expression_unit(
+            ast.parse(step.source, mode="eval"), symbol_units, plan.functions
+        )
         target = targets[step.symbol]
         if output.dimensionality != target.dimensionality:
             raise ValueError(f"Expression unit incompatible with target {step.name}")
