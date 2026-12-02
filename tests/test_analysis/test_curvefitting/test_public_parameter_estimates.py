@@ -115,6 +115,7 @@ def test_legacy_expression_fallback_preserves_public_result():
     assert result.params["slope"].value == result.fitted_parameters["slope"]
     assert result.params["slope"].stderr is None
     assert result.params["slope"].uncertainty_status == "unsupported_relation"
+    assert result.params["link13"].kind == "free"
     assert result.params["link13"].stderr == result.stderr[0]
     assert result.params["intercept"].uncertainty_status == "fixed"
     assert result.derived_uncertainty_status == "unavailable"

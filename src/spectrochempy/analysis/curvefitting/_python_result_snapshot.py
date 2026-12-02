@@ -149,6 +149,7 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
     for index, name in enumerate(result.parameter_names):
         entries[name] = replace(
             entries[name],
+            kind="free",
             stderr=None if errors is None else float(errors[index]),
             uncertainty_status="source_unavailable" if errors is None else "available",
             source_reason=result.diagnostics.get("covariance_reason")
