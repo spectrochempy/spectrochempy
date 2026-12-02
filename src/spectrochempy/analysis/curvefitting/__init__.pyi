@@ -11,6 +11,7 @@ __all__ = [
     "_callable_spec",
     "_callable_units",
     "_centered_coordinates",
+    "_computed_model",
     "_coordinate_context",
     "_coordinate_declarations",
     "_expression_functions",
@@ -48,6 +49,7 @@ from . import _affine_parameter_plan
 from . import _callable_spec
 from . import _callable_units
 from . import _centered_coordinates
+from . import _computed_model
 from . import _coordinate_context
 from . import _coordinate_declarations
 from . import _expression_functions
