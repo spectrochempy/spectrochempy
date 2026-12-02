@@ -198,7 +198,17 @@ def test_source_outside_private_bank_preserves_free_errors_without_repair(matrix
 
 
 @pytest.mark.parametrize(
-    "kind", ["shape", "units", "order", "values", "asymmetry", "reason"]
+    "kind",
+    [
+        "shape",
+        "units",
+        "order",
+        "values",
+        "asymmetry",
+        "reason",
+        "asymmetry_zero",
+        "asymmetry_negative",
+    ],
 )
 def test_bad_bindings_remain_errors(kind):
     model, params = model_and_params()
@@ -215,6 +225,10 @@ def test_bad_bindings_remain_errors(kind):
         result.outputs["fitted_parameters"] = {"unknown": 1}
     elif kind == "reason":
         result.diagnostics["covariance_reason"] = "rank_deficient"
+    elif kind == "asymmetry_zero":
+        result._covariance = np.array([[0, 1], [0, 1]])
+    elif kind == "asymmetry_negative":
+        result._covariance = np.array([[-1, 1], [0, 1]])
     else:
         result._covariance = np.array([[1, 0.5], [0, 1]])
     with pytest.raises((ValueError, TypeError)):

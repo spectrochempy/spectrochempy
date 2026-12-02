@@ -248,6 +248,8 @@ class _LinkedParameterMap:
             return _frozen(np.zeros((len(self.identifiers),) * 2))
         diagonal = np.diag(array)
         if np.any(diagonal <= 0):
+            if not np.array_equal(array, array.T):
+                raise ValueError("Source covariance must be symmetric")
             raise _LinkedUncertaintyError(
                 "source_outside_bank",
                 "Source covariance must be positive definite or exactly zero",
