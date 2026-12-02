@@ -1386,7 +1386,13 @@ class Optimize(DecompositionAnalysis):
 
     @classmethod
     def _from_unit_model_spec(
-        cls, model_spec, *, backend_units, diagnostic_references, **kwargs
+        cls,
+        model_spec,
+        *,
+        backend_units,
+        diagnostic_references,
+        expression_functions=(),
+        **kwargs,
     ):
         """
         Qualify explicit backend units through the existing private 1D pipeline.
@@ -1394,7 +1400,9 @@ class Optimize(DecompositionAnalysis):
         Callable/axis/output conversions remain the caller's responsibility.
         This entry resolves dimensioned links and selects the shared-reference
         diagnostic/covariance gate. It does not choose backend units, convert a
-        declared configuration or expose public model metadata.
+        declared configuration or expose public model metadata. Explicit private
+        function declarations are copied into the fit-local plan, including
+        units and physical partials, without changing public expressions.
         """
         if any(
             kwargs.get(name) is not None
@@ -1418,7 +1426,10 @@ class Optimize(DecompositionAnalysis):
         estimator._validate_bounds_mode()
         estimator._validate_unit_backend_options()
         estimator._unit_backend_configuration = _prepare_unit_backend_configuration(
-            estimator._model_spec, backend_units, diagnostic_references
+            estimator._model_spec,
+            backend_units,
+            diagnostic_references,
+            expression_functions=expression_functions,
         )
         return estimator
 
