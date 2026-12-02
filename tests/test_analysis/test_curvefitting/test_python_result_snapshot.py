@@ -208,6 +208,7 @@ def test_source_outside_private_bank_preserves_free_errors_without_repair(matrix
         "reason",
         "asymmetry_zero",
         "asymmetry_negative",
+        "asymmetry_overflow",
     ],
 )
 def test_bad_bindings_remain_errors(kind):
@@ -229,6 +230,8 @@ def test_bad_bindings_remain_errors(kind):
         result._covariance = np.array([[0, 1], [0, 1]])
     elif kind == "asymmetry_negative":
         result._covariance = np.array([[-1, 1], [0, 1]])
+    elif kind == "asymmetry_overflow":
+        result._covariance = np.array([[1e-300, 1e300], [0, 1e-300]])
     else:
         result._covariance = np.array([[1, 0.5], [0, 1]])
     with pytest.raises((ValueError, TypeError)):

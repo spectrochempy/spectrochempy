@@ -29,6 +29,7 @@ including constant folding and cancellation; this is not interval arithmetic,
 arbitrary precision or a second-order claim.
 """
 
+import math
 from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -255,6 +256,25 @@ class _LinkedParameterMap:
                 "Source covariance must be positive definite or exactly zero",
             )
         scales = np.sqrt(diagonal)
+        tolerance = 64 * size * np.finfo(float).eps
+        if not np.array_equal(array, array.T):
+            for i in range(size):
+                for j in range(i + 1, size):
+                    if array[i, j] == array[j, i]:
+                        continue
+                    try:
+                        left = float(array[i, j]) / float(scales[i]) / float(scales[j])
+                        right = float(array[j, i]) / float(scales[j]) / float(scales[i])
+                    except OverflowError as error:
+                        raise ValueError(
+                            "Source covariance must be symmetric"
+                        ) from error
+                    if (
+                        not math.isfinite(left)
+                        or not math.isfinite(right)
+                        or abs(left - right) > tolerance
+                    ):
+                        raise ValueError("Source covariance must be symmetric")
         with np.errstate(over="raise", under="raise", invalid="raise", divide="raise"):
             try:
                 correlation = array / scales[:, None] / scales[None, :]
@@ -263,7 +283,6 @@ class _LinkedParameterMap:
                         "numeric_range",
                         "Covariance normalization outside qualified range",
                     )
-                tolerance = 64 * size * np.finfo(float).eps
                 if not np.allclose(correlation, correlation.T, rtol=0, atol=tolerance):
                     raise ValueError("Source covariance must be symmetric")
                 factor = np.linalg.cholesky(correlation / 2 + correlation.T / 2)
