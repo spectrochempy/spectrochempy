@@ -199,6 +199,8 @@ class CoordSet(HasTraits):
                 if not isinstance(coord, CoordSet):
                     if isinstance(coord, list):
                         coord = CoordSet(*coord[::-1], sorted=False)
+                    elif isinstance(coord, Coord):
+                        coord = coord.copy(keepname=True)
                     else:
                         coord = Coord(coord, copy=True)
                 else:

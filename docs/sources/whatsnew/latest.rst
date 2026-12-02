@@ -15,6 +15,12 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``read_csv(layout="columns")`` reads all signals sharing the first numeric
+  column as their coordinate. Text headers provide series labels and the
+  coordinate is preserved without rounding, including through dataset copies
+  and file merging. The default single-series CSV behavior and warning about
+  ignored columns are unchanged.
+
 - Python 1D fitting results expose read-only ``result.params[name]`` estimates
   with values, units, kinds, standard errors and availability reasons. Qualified
   linked errors use local first-order propagation of the existing physical free
