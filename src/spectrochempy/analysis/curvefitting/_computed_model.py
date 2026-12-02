@@ -94,9 +94,29 @@ class _ComputedModel(Model):
         unused = set(params) - used - set(self._computed_quantities)
         if unused:
             raise ValueError(f"Unused auxiliary parameters: {sorted(unused)}")
+        self._validate_profile_domains(params)
 
     def __add__(self, other):
         return _compose(self, other)
+
+    def _validate_resolved_model(self, params, names, resolved):
+        self._validate_profile_domains(params, names, resolved)
+
+    def _validate_profile_domains(self, params, names=None, resolved=None):
+        for function, prefix, defaults in self._parts:
+            validate = getattr(function, "_validate_profile_parameters", None)
+            if validate is not None:
+                configured = {local: params[prefix + local] for local in defaults}
+                initial = {
+                    local: (
+                        resolved.common_params[names[prefix + local]].value
+                        if resolved is not None
+                        else configured[local].value
+                    )
+                    for local in defaults
+                    if resolved is not None or configured[local].expr is None
+                }
+                validate(configured, initial, prefix)
 
     def __radd__(self, other):
         return _compose(other, self)
