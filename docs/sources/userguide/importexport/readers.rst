@@ -58,7 +58,7 @@ Readers included with SpectroChemPy
 Use ``scp.read_dir(...)`` to scan a directory for supported files.
 
 CSV files containing several signals
------------------------------------
+------------------------------------
 
 Use ``scp.read_csv(path, layout="columns")`` for a rectangular numeric table
 whose first column is a common coordinate and whose remaining columns are
