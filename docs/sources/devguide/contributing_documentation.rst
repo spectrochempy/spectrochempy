@@ -365,7 +365,7 @@ checksum remains an error. Trusted ``latest`` builds require the private input
 and retain complete executed results.
 
 Search across external plugin documentation
-------------------------------------------
+-------------------------------------------
 
 The header Search button uses the Read the Docs search modal. Its default
 scope combines Core with the external RTD projects registered in
