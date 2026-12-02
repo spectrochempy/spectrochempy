@@ -521,16 +521,6 @@ if docs_context not in {"development", "preview", "stable"}:
     docs_context = "development" if _is_prerelease_or_dev(version) else "stable"
 preview_name = os.environ.get("SCPY_DOCS_PREVIEW_NAME", "").strip()
 
-
-def _nmr_common_search_url(context):
-    """Link to the paired NMR/Core search without changing native Core search."""
-    override = os.environ.get("SCPY_NMR_SEARCH_URL", "").strip()
-    if override:
-        return override
-    target = "latest" if context in {"development", "preview"} else "stable"
-    return f"https://nmr.spectrochempy.fr/{target}/search.html"
-
-
 html_context = {
     "github_pages": os.environ.get("SCPY_PAGES") == "1",
     "include_gallery": not single_doc_or_dir,
@@ -540,7 +530,9 @@ html_context = {
     "current_whatsnew_doc": current_whatsnew_doc,
     "current_version": docs_context,
     "docs_context": docs_context,
-    "nmr_common_search_url": _nmr_common_search_url(docs_context),
+    "documentation_search_projects": json.loads(
+        (DOCS_CONFDIR / "documentation-search.json").read_text(encoding="utf-8")
+    ),
     "rtd_pull_request": os.environ.get("READTHEDOCS_VERSION_TYPE") == "external",
     "docs_build_version": release,
     "docs_preview_name": preview_name,
