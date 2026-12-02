@@ -603,6 +603,9 @@ def _prepare_public_model(model, params):
         )
         for name, p in resolved.common_params.items():
             _real(p.value, f"Initial expression {name}")
+        validate_resolved = getattr(model, "_validate_resolved_model", None)
+        if validate_resolved is not None:
+            validate_resolved(params, names, resolved)
         for function, prefix, _ in model._parts:
             if function is _gaussian:
                 width = params[prefix + "width"]
