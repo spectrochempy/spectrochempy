@@ -1,11 +1,14 @@
 """
-Private continuous Gaussian/Lorentzian models, independent of sampling.
+Private continuous Gaussian/Lorentzian/pseudo-Voigt models, independent of sampling.
 
 Intensity and width modes are explicit, with no initial values or width bound
 chosen by this factory. Area is signed over R; height is signed at the center.
 Widths are exact FWHM, Gaussian sigma, or Lorentzian gamma (HWHM). Numerical
 kernels require finite float64-compatible coordinates and positive widths.
 Nonfinite intermediates are refused; this is not an extended-range kernel.
+Pseudo-Voigt uses one FWHM and a Gaussian area fraction in [0, 1], including
+when height is independent. A free fraction requires explicit physical bounds;
+no sigma, default mixture, clipping or automatic bound is supplied.
 
 Typed kernels explicitly declare axis and signal units; center/width use the
 axis unit, height the signal unit, and area their product. Parameter declarations
@@ -22,6 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
 from spectrochempy.analysis.curvefitting._callable_units import _vector
@@ -33,6 +37,15 @@ from spectrochempy.analysis.curvefitting.model import Parameter
 
 _FWHM_PER_SIGMA = math.sqrt(8 * math.log(2))
 _GAUSSIAN_CENTER_DENSITY = math.sqrt(4 * math.log(2) / math.pi)
+
+
+def _validate_profile_width(configured, initial, prefix, width):
+    parameter = configured[width]
+    name = prefix + width
+    if width in initial and initial[width] <= 0:
+        raise ValueError(f"Profile width {name!r} must be strictly positive")
+    if parameter.vary and (parameter.min is None or parameter.min <= 0):
+        raise ValueError(f"A varying profile width {name!r} requires min > 0")
 
 
 @dataclass(frozen=True)
@@ -97,24 +110,97 @@ class _ContinuousPeak:
         return result
 
     def _validate_profile_parameters(self, configured, initial, prefix):
-        parameter = configured[self.width]
-        name = prefix + self.width
-        if self.width in initial and initial[self.width] <= 0:
-            raise ValueError(f"Profile width {name!r} must be strictly positive")
-        if parameter.vary and (parameter.min is None or parameter.min <= 0):
-            raise ValueError(f"A varying profile width {name!r} requires min > 0")
+        _validate_profile_width(configured, initial, prefix, self.width)
+
+
+@dataclass(frozen=True)
+class _PseudoVoigtPeak:
+    intensity: str
+
+    @property
+    def __signature__(self):
+        return inspect.Signature(
+            inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            for name in ("x", self.intensity, "center", "fwhm", "gaussian_fraction")
+        )
+
+    def __call__(self, x, intensity, center, fwhm, gaussian_fraction):
+        fraction = _scalar(gaussian_fraction, 1.0)
+        if not 0 <= fraction <= 1:
+            raise ValueError("gaussian_fraction must lie in [0, 1]")
+        if fraction == 0 or fraction == 1:
+            family = "gaussian" if fraction == 1 else "lorentzian"
+            return _ContinuousPeak(family, self.intensity, "fwhm")(
+                x, intensity, center, fwhm
+            )
+        intensity, fwhm = (_scalar(value, 1.0) for value in (intensity, fwhm))
+        if fwhm <= 0:
+            raise ValueError("fwhm must be strictly positive")
+        norm = fraction * _GAUSSIAN_CENTER_DENSITY + (1 - fraction) * (2 / math.pi)
+        height = intensity * norm / fwhm if self.intensity == "area" else intensity
+        if not math.isfinite(height):
+            raise ValueError("Continuous profile outside qualified numerical range")
+        gaussian_height = height * (fraction * _GAUSSIAN_CENTER_DENSITY / norm)
+        lorentzian_height = height * ((1 - fraction) * (2 / math.pi) / norm)
+        gaussian = _ContinuousPeak("gaussian", "height", "fwhm")(
+            x, gaussian_height, center, fwhm
+        )
+        lorentzian = _ContinuousPeak("lorentzian", "height", "fwhm")(
+            x, lorentzian_height, center, fwhm
+        )
+        try:
+            with np.errstate(over="raise", invalid="raise", under="ignore"):
+                result = gaussian + lorentzian
+        except FloatingPointError as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        if not np.all(np.isfinite(result)):
+            raise ValueError("Continuous profile outside qualified numerical range")
+        return result
+
+    def _validate_profile_parameters(self, configured, initial, prefix):
+        _validate_profile_width(configured, initial, prefix, "fwhm")
+        name = "gaussian_fraction"
+        parameter = configured[name]
+        factor = (
+            1.0
+            if parameter.unit is None
+            else _factor(parameter.unit, _unit("dimensionless"))
+        )
+        if name in initial and not 0 <= _scalar(initial[name], factor) <= 1:
+            raise ValueError(f"Profile fraction {prefix + name!r} must lie in [0, 1]")
+        if parameter.vary and (
+            parameter.min is None
+            or parameter.max is None
+            or _scalar(parameter.min, factor) < 0
+            or _scalar(parameter.max, factor) > 1
+        ):
+            raise ValueError(
+                f"A varying profile fraction {prefix + name!r} requires explicit bounds within [0, 1]"
+            )
 
 
 def _continuous_peak_model(
     family, *, intensity, width, prefix="", axis_unit=None, signal_unit=None
 ):
     """Build an internal profile with explicit modes and owned alternative quantities."""
-    widths = {"gaussian": ("fwhm", "sigma"), "lorentzian": ("fwhm", "gamma")}
+    widths = {
+        "gaussian": ("fwhm", "sigma"),
+        "lorentzian": ("fwhm", "gamma"),
+        "pseudovoigt": ("fwhm",),
+    }
     if family not in widths or width not in widths[family]:
-        raise ValueError("Choose gaussian fwhm/sigma or lorentzian fwhm/gamma")
+        raise ValueError(
+            "Choose gaussian fwhm/sigma, lorentzian fwhm/gamma or pseudovoigt fwhm"
+        )
     if intensity not in ("area", "height"):
         raise ValueError("Choose exactly one intensity mode: area or height")
-    kernel = _ContinuousPeak(family, intensity, width)
+    kernel = (
+        _PseudoVoigtPeak(intensity)
+        if family == "pseudovoigt"
+        else _ContinuousPeak(family, intensity, width)
+    )
     units, options = {}, {}
     if axis_unit is not None or signal_unit is not None:
         if axis_unit is None or signal_unit is None:
@@ -129,6 +215,7 @@ def _continuous_peak_model(
             "gamma": axis,
             "area": signal * axis,
             "height": signal,
+            "gaussian_fraction": _unit("dimensionless"),
         }
         options = {
             "input_units": {
@@ -139,22 +226,30 @@ def _continuous_peak_model(
             },
             "output_unit": signal,
         }
+        if family == "pseudovoigt":
+            options["input_units"]["gaussian_fraction"] = units["gaussian_fraction"]
     source = Model(kernel, prefix=prefix, **options)
     other_intensity = "height" if intensity == "area" else "area"
-    other_width = next(name for name in widths[family] if name != width)
-    norm = kernel._normalization
-    intensity_expression = (
-        f"{prefix}{intensity}*{norm!r}/{prefix}{width}"
-        if intensity == "area"
-        else f"{prefix}{intensity}*{prefix}{width}/{norm!r}"
+    norm = (
+        f"({prefix}gaussian_fraction*{_GAUSSIAN_CENTER_DENSITY!r}"
+        f"+(1-{prefix}gaussian_fraction)*{2 / math.pi!r})"
+        if family == "pseudovoigt"
+        else repr(kernel._normalization)
     )
-    factor = _FWHM_PER_SIGMA if family == "gaussian" else 2.0
-    width_expression = f"{prefix}{width}{'/' if width == 'fwhm' else '*'}{factor!r}"
+    intensity_expression = (
+        f"{prefix}{intensity}*{norm}/{prefix}{width}"
+        if intensity == "area"
+        else f"{prefix}{intensity}*{prefix}{width}/{norm}"
+    )
+    expressions = {other_intensity: intensity_expression}
+    if family != "pseudovoigt":
+        other_width = next(name for name in widths[family] if name != width)
+        factor = _FWHM_PER_SIGMA if family == "gaussian" else 2.0
+        expressions[
+            other_width
+        ] = f"{prefix}{width}{'/' if width == 'fwhm' else '*'}{factor!r}"
     quantities = {}
-    for name, expr in (
-        (other_intensity, intensity_expression),
-        (other_width, width_expression),
-    ):
+    for name, expr in expressions.items():
         quantities[prefix + name] = Parameter(
             expr=expr,
             **({"unit": units[name], "backend_unit": units[name]} if units else {}),
