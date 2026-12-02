@@ -17,6 +17,12 @@ their backend units and physical references. Computed outputs use the kernel's
 declared units. These internal choices do not freeze a public constructor.
 
 No historical function, COMMON shape, ND route or public Model class is replaced.
+
+The separate Voigt area prototype uses Gaussian sigma and Lorentzian gamma as
+independent convolution widths, not a mixture fraction or total FWHM. Fixed or
+linked zero widths admit a pure profile, but both zero is refused. Free widths
+require explicit positive lower bounds. Only the two component FWHMs are owned
+outputs: height and total FWHM require separate special-function qualification.
 """
 
 import inspect
@@ -24,6 +30,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import voigt_profile
 
 from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
@@ -255,3 +262,77 @@ def _continuous_peak_model(
             **({"unit": units[name], "backend_unit": units[name]} if units else {}),
         )
     return _with_computed_quantities(source, quantities)
+
+
+@dataclass(frozen=True)
+class _VoigtAreaPeak:
+    def __call__(self, x, area, center, sigma, gamma):
+        x = _vector(x, 1.0)
+        area, center, sigma, gamma = (
+            _scalar(value, 1.0) for value in (area, center, sigma, gamma)
+        )
+        if sigma < 0 or gamma < 0 or (sigma == 0 and gamma == 0):
+            raise ValueError(
+                "Voigt sigma and gamma must be nonnegative and not both zero"
+            )
+        if sigma == 0 or gamma == 0:
+            family, width, value = (
+                ("lorentzian", "gamma", gamma)
+                if sigma == 0
+                else ("gaussian", "sigma", sigma)
+            )
+            return _ContinuousPeak(family, "area", width)(x, area, center, value)
+        try:
+            with np.errstate(over="raise", invalid="raise", under="ignore"):
+                result = area * voigt_profile(x - center, sigma, gamma)
+        except (FloatingPointError, OverflowError) as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        if not np.all(np.isfinite(result)):
+            raise ValueError("Continuous profile outside qualified numerical range")
+        return result
+
+    def _validate_profile_parameters(self, configured, initial, prefix):
+        for width in ("sigma", "gamma"):
+            parameter = configured[width]
+            if width in initial and initial[width] < 0:
+                raise ValueError(f"Voigt width {prefix + width!r} must be nonnegative")
+            if parameter.vary and (parameter.min is None or parameter.min <= 0):
+                raise ValueError(
+                    f"A varying Voigt width {prefix + width!r} requires min > 0"
+                )
+        if initial.get("sigma") == 0 and initial.get("gamma") == 0:
+            raise ValueError("Voigt sigma and gamma must not both be zero")
+
+
+def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
+    """Qualify a private area-normalized convolution, without total-width outputs."""
+    options, units = {}, {}
+    if axis_unit is not None or signal_unit is not None:
+        if axis_unit is None or signal_unit is None:
+            raise ValueError(
+                "Typed profiles require explicit axis_unit and signal_unit"
+            )
+        axis, signal = _unit(axis_unit), _unit(signal_unit)
+        units = {"unit": axis, "backend_unit": axis}
+        options = {
+            "input_units": {
+                "x": axis,
+                "area": signal * axis,
+                "center": axis,
+                "sigma": axis,
+                "gamma": axis,
+            },
+            "output_unit": signal,
+        }
+    source = Model(_VoigtAreaPeak(), prefix=prefix, **options)
+    return _with_computed_quantities(
+        source,
+        {
+            prefix + "gaussian_fwhm": Parameter(
+                expr=f"{prefix}sigma*{_FWHM_PER_SIGMA!r}", **units
+            ),
+            prefix + "lorentzian_fwhm": Parameter(expr=f"2*{prefix}gamma", **units),
+        },
+    )
