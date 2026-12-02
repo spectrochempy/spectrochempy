@@ -667,6 +667,18 @@ def test_non_linear_coordinates_reject_unit_aware_spacing_constraints():
         find_peaks(dataset, height=0.5, distance="1 cm^-1")
 
 
+def test_find_peaks_keeps_rounded_linear_slice_behavior():
+    coordinate = Coord.linspace(4000.0, 400.0, 3735, units="cm^-1")
+    dataset = NDDataset(np.zeros(3735), coordset=[coordinate])
+    region = dataset[2300.0:1900.0]
+    region.data[region.size // 2] = 1.0
+
+    peaks, _ = region.find_peaks(distance="5 cm^-1", prominence=0.02)
+
+    assert len(peaks) == 1
+    assert peaks.data[0] == pytest.approx(1.0)
+
+
 def test_use_as_a_dataset_method(simple_peaks_dataset):
     """Test basic peak finding using a dataset method."""
     peaks, properties = simple_peaks_dataset.find_peaks(height=0.5)
