@@ -16,6 +16,7 @@ x = scp.Coord.linspace(1560, 1680, 481, units="cm^-1")
 observed = scp.gaussian(x, ampl=3, pos=1600, width=10)
 observed += scp.gaussian(x, ampl=2, pos=1630, width=10)
 observed += scp.NDDataset(0.00003 * x.data - 0.04, coordset=[x])
+observed += scp.normal(scale=0.0002, size=observed.shape, seed=42, coordset=[x])
 observed.title = "intensity"
 
 model = (
@@ -34,11 +35,11 @@ params["p2_amplitude"].set(min=0, max=10)
 opt = scp.Optimize(model=model, params=params, method="least_squares").fit(observed)
 print(opt.report())
 print("Initial width:", opt.initial_params["p1_width"].value)
-print(
-    "Fitted widths:",
-    opt.result.fitted_parameters["p1_width"],
-    opt.result.fitted_parameters["p2_width"],
-)
+result = opt.result
+width = result.params["p2_width"]
+print("Linked width:", width.value, "+/-", width.stderr)
+print("Availability:", width.uncertainty_status, width.source_reason)
+print("Local first-order linked error; confidence intervals remain free-only.")
 _ = opt.plot()
 
 # %%

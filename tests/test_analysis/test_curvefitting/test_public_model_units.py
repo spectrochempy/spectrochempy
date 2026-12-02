@@ -316,7 +316,7 @@ def test_math_links_constants_and_untyped_common_parity_use_the_same_results():
     residual = y[~mask] - result.fitted.data.ravel()[~mask]
     expected = np.linalg.inv(j.T @ j) * np.sum(residual**2) / ((~mask).sum() - 2)
     np.testing.assert_allclose(result.covariance, expected, rtol=1e-4)
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
 
     def numerical(time, gain, offset):
         return gain * time / 1000 + offset
@@ -565,7 +565,7 @@ def test_two_custom_peaks_share_width_with_different_component_units():
     assert result.fitted_parameters["bg_slope"] == pytest.approx(0.1, abs=0.001)
     assert "p2_width" not in result.parameter_names
     assert result.covariance.shape == (5, 5)
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
     np.testing.assert_array_equal(result.fitted.mask.ravel(), mask)
     assert params["p1_width"].value == 12
 

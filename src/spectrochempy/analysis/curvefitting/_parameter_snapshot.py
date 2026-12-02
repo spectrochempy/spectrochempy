@@ -1,5 +1,5 @@
 """
-Private named snapshots; no public Optimize or FitResult route selects this bank.
+Named snapshots for the qualified Python 1D result view.
 
 The caller binds an already eligible physical free covariance to exact names,
 values and declared units. Source validation retains M3a's PD/zero-only bank;
@@ -91,12 +91,32 @@ class _ParameterEstimate:
 
 
 @dataclass(frozen=True)
+class _ReadOnlyEstimates(Mapping):
+    _entries: Mapping
+
+    def __post_init__(self):
+        object.__setattr__(self, "_entries", MappingProxyType(dict(self._entries)))
+
+    def __getitem__(self, name):
+        return self._entries[name]
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def __len__(self):
+        return len(self._entries)
+
+    def __reduce__(self):
+        return type(self), (dict(self._entries),)
+
+
+@dataclass(frozen=True)
 class _ParameterSnapshot:
     params: Mapping
     derived_uncertainty_status: str
 
     def __post_init__(self):
-        object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
+        object.__setattr__(self, "params", _ReadOnlyEstimates(self.params))
 
 
 def _prepare_parameter_snapshot(

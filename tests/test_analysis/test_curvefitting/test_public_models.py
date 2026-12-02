@@ -49,7 +49,7 @@ def test_personal_function_initial_configuration_and_independent_estimators():
     assert "custom_slope_value" in first.report()
     assert first.result.stderr.shape == (2,)
     assert len(first.result.parameter_names) == 2
-    assert first.result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert first.result.diagnostics["derived_uncertainty_status"] == "not_applicable"
     _ = first.plot()
     first.fit(dataset(x, 2.5 * x + 0.1))
     assert first.result.fitted_parameters["custom_slope_value"] == pytest.approx(2.5)
@@ -150,6 +150,19 @@ def test_two_linked_peaks_and_linear_background_match_common(descending, masked)
         "p2_amplitude",
     )
     assert params["p1_width"].value == 0.7
+    result = python.result
+    assert tuple(result.params) == tuple(params)
+    assert result.params["p2_width"].value == result.params["p1_width"].value
+    assert result.params["p2_width"].stderr == pytest.approx(
+        result.params["p1_width"].stderr
+    )
+    assert result.params["p2_width"].uncertainty_status == "available_first_order"
+    assert result.params["p1_center"].stderr is None
+    assert not hasattr(script.result, "params")
+    np.testing.assert_array_equal(result.stderr, script.result.stderr)
+    np.testing.assert_array_equal(
+        result.confidence_intervals, script.result.confidence_intervals
+    )
 
 
 def test_parameter_identity_never_implies_sharing_and_prefix_collisions_fail():

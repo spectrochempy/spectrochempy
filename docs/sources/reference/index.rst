@@ -735,6 +735,14 @@ For complete callable unit contracts and parameter metadata, see
     Parameter
     Parameters
 
+The returned fit result and its named Python 1D estimates are documented in
+:doc:`fit_result`.
+
+.. toctree::
+    :hidden:
+
+    fit_result
+
 Partial Least Square regression
 ===============================
 
