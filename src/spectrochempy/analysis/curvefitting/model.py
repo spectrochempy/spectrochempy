@@ -352,6 +352,9 @@ class Model:
     def __add__(self, other):
         if not isinstance(other, Model):
             return NotImplemented
+        compose_with_left = getattr(other, "_compose_with_left", None)
+        if compose_with_left is not None:
+            return compose_with_left(self)
         result = deepcopy(self)
         result._parts += deepcopy(other._parts)
         result._names()
@@ -533,6 +536,9 @@ def _prepare_public_model(model, params):
     missing = set(model._names()) - set(params)
     if missing:
         raise ValueError(f"Missing model parameters: {sorted(missing)}")
+    validate_quantities = getattr(model, "_validate_computed_quantities", None)
+    if validate_quantities is not None:
+        validate_quantities(params)
     names = {}
     for index, name in enumerate(sorted(params)):
         digits = []
