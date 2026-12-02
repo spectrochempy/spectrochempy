@@ -214,7 +214,7 @@ def test_two_linked_gaussian_peaks_and_background_from_zero_amplitudes():
     assert result.fitted_parameters["p2_width"] == result.fitted_parameters["p1_width"]
     assert result.rss < 1e-4
     assert params["p1_amplitude"].value == 0
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
 
 
 def test_native_rank_deficiency_does_not_invent_uncertainty():

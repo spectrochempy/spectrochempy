@@ -346,8 +346,8 @@ def test_covariance_after_actual_fit_reuses_physical_m2_transport_once(mode, log
     )
     np.testing.assert_array_equal(result.covariance, snapshot)
     assert result.stderr.shape == (2,)
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
-    assert opt.result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
+    assert opt.result.diagnostics["derived_uncertainty_status"] == "available"
     assert result.parameter_names == ("alpha", "beta")
     assert opt.initial_params["alpha"].value == 1.5
 
@@ -409,7 +409,7 @@ def test_typed_fit_uses_declared_covariance_with_an_explicit_matching_declared_p
     residual = y - result.fitted.data.ravel()
     expected = np.linalg.inv(design.T @ design) * sum(residual**2) / (x.size - 2)
     np.testing.assert_allclose(mapped.propagate(result.covariance), expected, rtol=1e-4)
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
     assert result.parameter_units == (scp.ur.mV / scp.ur.s, scp.ur.V / scp.ur.s)
 
 
@@ -442,7 +442,7 @@ def test_source_covariance_exclusions_are_not_replaced_by_derived_precision(caus
         opt._parameter_plan, opt._model_spec, targets(names["echo"])
     )
     assert mapped.propagate(result.covariance) is None
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "unavailable"
 
 
 @pytest.mark.parametrize(

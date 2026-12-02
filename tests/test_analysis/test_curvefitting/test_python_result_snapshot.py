@@ -112,8 +112,8 @@ def test_private_route_projects_canonical_values_and_free_arrays_exactly(
     assert all(snap.params[n].value == v for n, v in result.fitted_parameters.items())
     assert snap.params["p_gain"].kind == "linked"
     assert snap.derived_uncertainty_status == "available"
-    assert result.derived_uncertainty_status == "not_propagated"
-    assert not hasattr(result, "params")
+    assert result.derived_uncertainty_status == "available"
+    assert hasattr(result, "params")
     np.testing.assert_array_equal(
         result.stderr, [snap.params[n].stderr for n in result.parameter_names]
     )
@@ -194,7 +194,7 @@ def test_source_outside_private_bank_preserves_free_errors_without_repair(matrix
     assert snap.params["p_gain"].source_reason == "source_outside_bank"
     assert snap.derived_uncertainty_status == "unavailable"
     np.testing.assert_array_equal(result.covariance, original)
-    assert result.derived_uncertainty_status == "not_propagated"
+    assert result.derived_uncertainty_status == "available"
 
 
 @pytest.mark.parametrize(

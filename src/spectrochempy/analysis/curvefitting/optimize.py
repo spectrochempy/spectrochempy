@@ -2718,6 +2718,9 @@ class Optimize(DecompositionAnalysis):
         their native linear Jacobian is labelled ``backend_physical`` and keeps
         the explicit calculation units. ``result.parameter_units`` follows
         the free ``result.parameter_names`` order.
+        Python 1D Model results additionally provide read-only named estimates
+        through ``result.params``. Qualified linked errors are local first-order
+        approximations; the existing free-array order and eligibility are unchanged.
         """
         if not self._fitted:
             raise NotFittedError(
@@ -2844,9 +2847,8 @@ class Optimize(DecompositionAnalysis):
                 python_outputs["parameter_units"] = tuple(
                     initial[name].unit for name in python_outputs["parameter_names"]
                 )
-            fit_diagnostics["derived_uncertainty_status"] = "not_propagated"
 
-        return FitResult(
+        result = FitResult(
             estimator="Optimize",
             parameters=deepcopy(fit_config)
             if unit_backend is not None
@@ -2862,30 +2864,37 @@ class Optimize(DecompositionAnalysis):
             parameter_values=parameter_values,
         )
 
+        if self._python_model_configuration is not None:
+            from spectrochempy.analysis.curvefitting._python_result_snapshot import (
+                _prepare_python_result_snapshot,
+            )
+
+            result._parameter_snapshot = _prepare_python_result_snapshot(
+                self._python_model_configuration, self._model_spec, result
+            )
+            result.diagnostics[
+                "derived_uncertainty_status"
+            ] = result._parameter_snapshot.derived_uncertainty_status
+        return result
+
     def _result_with_parameter_snapshot(self):
-        """Qualify a Python 1D result and named snapshot without public dispatch."""
+        """Return the canonical Python 1D result and its owned named snapshot."""
         if not self._fitted:
             raise NotFittedError(
                 "The fit method must be used before accessing the result"
             )
         if self._is_grid_fit or self._python_model_configuration is None:
             raise ValueError("Private parameter snapshots require a Python 1D Model")
-        from spectrochempy.analysis.curvefitting._python_result_snapshot import (
-            _prepare_python_result_snapshot,
-        )
-
         result = self.result
-        snapshot = _prepare_python_result_snapshot(
-            self._python_model_configuration, self._model_spec, result
-        )
-        return result, snapshot
+        return result, result._parameter_snapshot
 
     def report(self):
         """
         Return a plain-text report from the canonical FitResult.
 
         Covariance and standard errors describe the free physical parameters;
-        uncertainty propagation to expression-defined parameters is not provided.
+        Python 1D Model rows also show qualified local first-order linked errors
+        or explicit unavailability statuses. These are not linked intervals.
         """
         result = self.result
         lines = [
@@ -2906,7 +2915,24 @@ class Optimize(DecompositionAnalysis):
                 if name in initial
                 else ""
             )
-            lines.append(f"{name}: {value:.8g}{uncertainty}{unit}")
+            status = ""
+            if self._python_model_configuration is not None:
+                estimate = result.params[name]
+                uncertainty = (
+                    f" +/- {estimate.stderr:.4g}" if estimate.stderr is not None else ""
+                )
+                status = estimate.uncertainty_status
+                if estimate.source_reason is not None:
+                    status += f": {estimate.source_reason}"
+                status = f" [{status}]"
+            lines.append(f"{name}: {value:.8g}{uncertainty}{unit}{status}")
+        if self._python_model_configuration is not None and any(
+            p.uncertainty_status == "available_first_order"
+            for p in result.params.values()
+        ):
+            lines.append(
+                "Linked errors: local first-order approximations; no linked confidence intervals"
+            )
         for name, value in result.diagnostics.items():
             lines.append(f"{name}: {value}")
         return "\n".join(lines)

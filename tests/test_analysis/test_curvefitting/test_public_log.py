@@ -56,7 +56,7 @@ def test_public_log_fit_covariance_copies_and_repeated_fit(scale):
         first.jacobian / [expected[0], 1], -design, rtol=2e-6, atol=1e-9
     )
     assert result.fitted_parameters["c"] == result.fitted_parameters["b"]
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
     assert result.parameters["parameter_coordinates"]["a"] == {
         "scale": "log",
         "log_reference": 1 / scale,

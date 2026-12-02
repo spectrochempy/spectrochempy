@@ -1,9 +1,9 @@
 """
-Private first-order qualification of linked-parameter covariance.
+First-order qualification used by the Python 1D named result view.
 
 This bank differentiates the existing compiled M1 expression steps, retaining
 textual expansion and M4 multiplicative normalization. It neither recompiles
-an expression language nor selects a public Optimize/FitResult route. Columns are
+an expression language nor owns the public Optimize/FitResult dispatch. Columns are
 physical free magnitudes in the plan's units, never raw solver coordinates.
 The caller supplies an already eligible free covariance in that exact order
 and those units; bounds, rank, convergence, degrees of freedom and weighting
@@ -16,7 +16,7 @@ corrupt later derivatives even if the covariance would be representable. Raw
 subnormal inputs and exact unary/power identities are not such intermediates.
 Fixed-only links and locally flat links may have zero rows mathematically;
 these are linearized covariances, not experimental precision or qualified
-confidence intervals. No public fixed/linked stderr is introduced.
+confidence intervals. The result adapter decides which named errors to expose.
 
 The covariance bank accepts positive-definite matrices or an exactly zero
 matrix from an otherwise eligible fit. A singular nonzero source covariance

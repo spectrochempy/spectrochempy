@@ -1,5 +1,5 @@
 """
-Private binding of one canonical Python fit result; no public selection.
+Binding of the public Python 1D named view to one canonical fit result.
 
 Reported values and free uncertainties remain those of the canonical result.
 A declared physical plan qualifies the local differential only. Expected
@@ -17,6 +17,7 @@ from spectrochempy.analysis.curvefitting._linked_uncertainty import (
 )
 from spectrochempy.analysis.curvefitting._model_units import _parameter_unit_maps
 from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
+from spectrochempy.analysis.curvefitting._parameter_snapshot import _ParameterEstimate
 from spectrochempy.analysis.curvefitting._parameter_snapshot import _ParameterSnapshot
 from spectrochempy.analysis.curvefitting._parameter_snapshot import (
     _PhysicalFreeCovariance,
@@ -42,7 +43,9 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
             "Result values must match the configured Python parameter names"
         )
     unit_maps = _parameter_unit_maps(model, initial, public)
-    expressions, _ = _expression_plan(initial, public, typed=unit_maps is not None)
+    expressions, dependencies = _expression_plan(
+        initial, public, typed=unit_maps is not None
+    )
     spec = deepcopy(fitted_spec)
     for name, key in public.items():
         parameter = fitted_spec.common_params[key]
@@ -67,7 +70,14 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
         spec.common_params[key].bounds = (initial[name].min, initial[name].max)
     if unit_maps is None:
         plan = _compile_parameter_plan(spec)
-        units = dict.fromkeys(source[2] for source in plan.sources)
+        units = dict.fromkeys(
+            [("common", key) for key in spec.common_params]
+            + [
+                ("components", c.label, key)
+                for c in spec.components
+                for key in c.params
+            ]
+        )
     else:
         units = unit_maps[0]
         plan = _compile_unit_parameter_plan(spec, units, validate_values=False)
@@ -93,14 +103,53 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
         source = _PhysicalFreeCovariance(
             **arguments, matrix=None, reason=refusal.status
         )
-    snapshot = _prepare_parameter_snapshot(
-        plan, spec, names=names, units=units, covariance=source, reported_values=values
-    )
+    if base.fallback:
+        active = set(result.parameter_names)
+        changed = True
+        while changed:
+            previous = len(active)
+            active.update(n for n, deps in dependencies.items() if deps & active)
+            changed = len(active) != previous
+        entries = {}
+        for name, identifier in names.items():
+            linked = name in expressions
+            status = (
+                (
+                    "source_unavailable"
+                    if source.matrix is None
+                    else "unsupported_relation"
+                )
+                if name in active
+                else "constant_relation"
+            )
+            entries[name] = _ParameterEstimate(
+                float(values[name]),
+                units[identifier],
+                "linked" if linked else "fixed",
+                None,
+                status if linked else "fixed",
+                source.reason
+                if linked and name in active and source.matrix is None
+                else None,
+            )
+        snapshot = _ParameterSnapshot(
+            entries, "unavailable" if active & expressions.keys() else "not_applicable"
+        )
+    else:
+        snapshot = _prepare_parameter_snapshot(
+            plan,
+            spec,
+            names=names,
+            units=units,
+            covariance=source,
+            reported_values=values,
+        )
     errors = result.stderr
     entries = dict(snapshot.params)
     for index, name in enumerate(result.parameter_names):
         entries[name] = replace(
             entries[name],
+            kind="free",
             stderr=None if errors is None else float(errors[index]),
             uncertainty_status="source_unavailable" if errors is None else "available",
             source_reason=result.diagnostics.get("covariance_reason")

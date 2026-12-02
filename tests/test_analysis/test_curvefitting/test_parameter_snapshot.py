@@ -289,8 +289,8 @@ def test_actual_fits_keep_public_arrays_and_snapshots_independent(mode, log):
         result.stderr, [snapshot.params[n].stderr for n in result.parameter_names]
     )
     assert result.covariance.shape == (2, 2)
-    assert result.derived_uncertainty_status == "not_propagated"
-    assert not hasattr(result, "params")
+    assert result.derived_uncertainty_status == "available"
+    assert hasattr(result, "params")
     assert result.fitted_parameters == before["fitted_parameters"]
     value = snapshot.params["slope"].value
     result.fitted_parameters["slope"] = 999
@@ -401,7 +401,7 @@ def test_dimensioned_additive_fit_binds_declared_units_and_public_names():
         atol=0,
     )
     assert result.stderr.shape == (2,)
-    assert result.derived_uncertainty_status == "not_propagated"
+    assert result.derived_uncertainty_status == "available"
 
 
 def test_free_binding_refuses_precision_loss_masks_and_wrong_shapes():

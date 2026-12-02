@@ -174,11 +174,68 @@ uncertainty qualification, not a test of physical stationarity. Historical
 solver success alone can still include an erroneous stop at a bound; the
 strictly interior starting-value requirement remains in place in transform mode.
 
-Propagation to linked/derived parameters is not implemented;
-``diagnostics['derived_uncertainty_status']`` explicitly reports
-``'not_propagated'``. Fixed or linked parameters receive no invented stderr.
-``report()`` returns text based on these outputs; ``plot()`` forwards to the
-existing ``plot_merit()`` view. Neither introduces a second result object.
+.. _python_parameter_estimates:
+
+Named fitted estimates
+~~~~~~~~~~~~~~~~~~~~~~
+
+For a Python 1D ``Model``, ``result.params[name]`` is an owned, read-only view
+of the fitted parameters, in initial declaration order. It is separate from
+``opt.initial_params`` and ``result.parameters`` (initial configuration).
+Retaining a result keeps its estimates independent of later fits or changes to
+legacy result dictionaries. For example, after the two-peak fit above:
+
+.. code-block:: python
+
+    result = opt.result
+    width = result.params["p2_width"]
+    print(width.value, width.stderr, width.uncertainty_status)
+    print(width.unit, width.kind, width.source_reason)
+
+Each record exposes:
+
+* ``value``: exactly the canonical ``fitted_parameters[name]`` magnitude.
+* ``unit``: the declared unit for a typed model; ``None`` for an untyped model
+  means unknown, not dimensionless. No units are inferred from parameter names.
+* ``kind``: ``'free'``, ``'fixed'`` or ``'linked'``.
+* ``stderr``: the existing free standard error, or a qualified local
+  first-order linked standard error in the same declared unit as ``value``.
+  ``None`` means unavailable, never zero uncertainty.
+* ``uncertainty_status`` and ``source_reason``: availability and, when the
+  source is unavailable, its exclusion reason.
+
+Linked propagation uses the already eligible physical free covariance once,
+with the expression differential in declared units. It is admitted for the
+qualified positive-definite or exactly zero source bank, without repairing,
+reweighting or enlarging that matrix. A free error remains exactly the
+corresponding ``result.stderr`` entry, including when the source lies outside
+this additional propagation bank.
+
+The statuses are ``'available'`` for a free error, ``'available_first_order'``
+for a qualified linked error, ``'fixed'`` or ``'constant_relation'`` for
+nonvarying quantities, and ``'first_order_flat'`` for a structurally active
+relation with zero local differential. The last three carry ``stderr=None``;
+flat first-order behavior does not establish zero experimental uncertainty.
+``'source_unavailable'`` carries ``source_reason`` from the existing covariance
+exclusion or ``'source_outside_bank'`` / ``'numeric_range'``. Individual
+relations can instead report ``'unsupported_relation'``,
+``'nonregular_relation'`` or ``'numeric_range'``. A refusal for one relation
+does not hide another qualified linked error.
+
+``diagnostics['derived_uncertainty_status']`` summarizes active linked targets:
+``'available'``, ``'partial'``, ``'unavailable'`` or ``'not_applicable'`` when
+there are none. Constants are excluded from that summary. These are local
+linear approximations, sensitive to nonlinearity, domains and conditioning;
+they do not establish global identifiability. Joint linked covariance matrices
+and linked confidence intervals are not exposed. The existing covariance,
+correlation and Student confidence-interval arrays keep their **free-only**
+order and contract. COMMON and ND do not acquire this named view or linked
+propagation.
+
+``report()`` displays the same named estimates, statuses and source reasons;
+``plot()`` forwards to the existing ``plot_merit()`` view. Neither introduces a
+second result object. See :doc:`../../reference/fit_result` for the returned
+result interface.
 
 Physical stationarity qualification
 -----------------------------------
@@ -290,8 +347,9 @@ public parameter names. Fitted values, covariance, stderr and local intervals
 still describe physical free parameters in ``result.parameter_names`` order.
 ``opt.jacobian`` retains the raw mixed-coordinate Jacobian, labelled
 ``jacobian_coordinates="solver"``. Its log columns include ``dp/dq = p``;
-the existing covariance machinery applies this derivative once. Uncertainty
-exclusions and the absence of linked-parameter uncertainty remain unchanged.
+the existing covariance machinery applies this derivative once. Free-uncertainty
+exclusions remain unchanged; named linked estimates follow
+:ref:`python_parameter_estimates`.
 
 COMMON keeps its historical syntax; the rendered script lists physical values
 but does not encode the Python log declaration. Preserve the Python parameters
@@ -365,7 +423,8 @@ already physical, labelled ``jacobian_coordinates='physical'``; covariance
 uses the identity coordinate transform and the existing physical free order.
 The default engine retains its raw optimizer-coordinate Jacobian. Neither
 mode changes the existing exclusions for unavailable uncertainty, including
-near-bound solutions. Linked uncertainty propagation remains unavailable.
+near-bound solutions. Python linked estimates follow :ref:`python_parameter_estimates`; COMMON
+retains its existing uncertainty contract.
 
 Native mode rejects simplex, basinhopping, legacy ``constraints``, ND peaks,
 full-grid callbacks and named recovery/decay laws. Those routes keep their
@@ -487,8 +546,8 @@ is dimensionless, **including zero**: a duration plus ``0`` is invalid. Add a
 fixed auxiliary with explicit units using ``params.add(..., unit=...,
 backend_unit=..., vary=False)`` for a dimensioned constant, then reference it
 in ``expr``. Invalid initial expressions are refused before fitting; invalid
-trial expressions fail rather than being clipped. Linked uncertainty is still
-not propagated.
+trial expressions fail rather than being clipped. Linked uncertainty follows
+the qualified local approximation described in :ref:`python_parameter_estimates`.
 
 The numerical boundary is float64. Unsafe integer magnitudes, precision that
 cannot be retained, nonfinite magnitudes and unrepresentable conversions are
@@ -496,8 +555,7 @@ refused. Functions must return finite unmasked numerical vectors, not quantities
 or datasets. This first mode covers personal functions and their additive
 composition; it does not change native ``GaussianModel``/``LinearModel`` profile
 conventions or add unit keywords to those constructors. Points/affine units,
-ND contracts, global multispectrum fitting and derived uncertainty keep their
-separate scope.
+ND contracts and global multispectrum fitting keep their separate scope.
 
 Optimize copies configuration on entry. ``initial_params`` and
 ``result.parameters["initial_params"]`` retain the original declared
@@ -556,8 +614,7 @@ serialized by a rendered script.
 an explicit positive ``log_reference`` and positive physical bounds. It is
 rejected under the historical transform policy. ND ``parameter_coordinates``
 has its separate contract in :doc:`nd_log_parameters`; it does not change the
-1D declaration syntax. Dimensional expressions require the explicit typed contract above. Derived
-uncertainty propagation remains separate work. The reusable parameter facade does
+1D declaration syntax. Dimensional expressions require the explicit typed contract above. Linked uncertainty follows the qualified 1D result contract above. The reusable parameter facade does
 not specify a kinetics model, multi-experiment input or a change to MCRALS.
 
 See the executable :ref:`sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_python_models.py`

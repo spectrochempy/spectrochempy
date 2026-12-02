@@ -19,6 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Python 1D fitting results expose read-only ``result.params[name]`` estimates
+  with values, units, kinds, standard errors and availability reasons. Qualified
+  linked errors use local first-order propagation of the existing physical free
+  covariance; free arrays, COMMON and ND retain their contracts
+  (:pr:`2065`, :issue:`1989`).
+
 - The documentation navigation provides a combined Core and NMR search,
   with explicit documentation versions and separate project filters. (:pr:`2062`)
 

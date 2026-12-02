@@ -111,7 +111,7 @@ def test_fitresult_keeps_physical_covariance_and_configuration(
             params["a"].value == initial["a"].value == first.initial_params["a"].value
         )
         assert result.fitted_parameters["c"] == result.fitted_parameters["b"]
-        assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+        assert result.diagnostics["derived_uncertainty_status"] == "available"
     before = first.result.covariance.copy()
     second.fit(source)
     np.testing.assert_array_equal(first.result.covariance, before)
