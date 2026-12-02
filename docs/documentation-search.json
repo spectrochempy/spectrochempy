@@ -1,0 +1,11 @@
+[
+  {
+    "label": "NMR",
+    "project": "spectrochempy-nmr",
+    "versions": {
+      "latest": "latest",
+      "stable": "stable",
+      "1.4.0": "stable"
+    }
+  }
+]

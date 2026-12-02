@@ -15,6 +15,10 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- The documentation Search button includes registered external plugin documentation
+  alongside Core by default, with optional project filters and explicit version
+  mappings. The separate Core + NMR search menu entry is removed.
+
 - ``read_csv(layout="columns")`` reads all signals sharing the first numeric
   column as their coordinate. Text headers provide series labels and the
   coordinate is preserved without rounding, including through dataset copies

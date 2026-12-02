@@ -363,3 +363,24 @@ and keeps the code runnable in the downloaded notebook. When Corn is available,
 all cells execute normally. A broken configured local fixture or a failed
 checksum remains an error. Trusted ``latest`` builds require the private input
 and retain complete executed results.
+
+Search across external plugin documentation
+------------------------------------------
+
+The header Search button uses the Read the Docs search modal. Its default
+scope combines Core with the external RTD projects registered in
+``docs/documentation-search.json``. Project checkboxes narrow that scope;
+leaving all unchecked searches all registered projects for the current version.
+The keyboard shortcut uses the same modal.
+
+Each registry entry declares a display ``label``, an RTD ``project`` slug and
+explicit ``versions`` mappings from Core RTD version slugs to plugin RTD version
+slugs. Add each externally hosted plugin here once its documentation is indexed
+by RTD. Plugins documented inside Core are already included in the Core index.
+Other documentation hosts require a search adapter before they can participate.
+
+Keep the version mappings explicit: an unmapped archived Core version retains
+its native search rather than silently using the newest plugin documentation.
+The integration uses the RTD component's ``loadConfig`` method; if that method
+is unavailable, native RTD search remains available. Builds without RTD retain
+the theme's local Sphinx search.
