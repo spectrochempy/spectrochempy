@@ -2862,6 +2862,24 @@ class Optimize(DecompositionAnalysis):
             parameter_values=parameter_values,
         )
 
+    def _result_with_parameter_snapshot(self):
+        """Qualify a Python 1D result and named snapshot without public dispatch."""
+        if not self._fitted:
+            raise NotFittedError(
+                "The fit method must be used before accessing the result"
+            )
+        if self._is_grid_fit or self._python_model_configuration is None:
+            raise ValueError("Private parameter snapshots require a Python 1D Model")
+        from spectrochempy.analysis.curvefitting._python_result_snapshot import (
+            _prepare_python_result_snapshot,
+        )
+
+        result = self.result
+        snapshot = _prepare_python_result_snapshot(
+            self._python_model_configuration, self._model_spec, result
+        )
+        return result, snapshot
+
     def report(self):
         """
         Return a plain-text report from the canonical FitResult.

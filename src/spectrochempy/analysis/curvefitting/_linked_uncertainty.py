@@ -29,6 +29,7 @@ including constant folding and cancellation; this is not interval arithmetic,
 arbitrary precision or a second-order claim.
 """
 
+from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -183,6 +184,13 @@ def _function(function):
     def evaluate(argument):
         if not isinstance(argument, _Differential):
             return function(argument)
+        if (function.name == "sqrt" and argument.value < 0) or (
+            function.name == "log" and argument.value <= 0
+        ):
+            raise _LinkedUncertaintyError(
+                "nonregular_relation",
+                "Function argument outside its differentiation domain",
+            )
         value = function(argument.value)
         if argument.active and function.name == "sqrt" and value == 0:
             raise _LinkedUncertaintyError(
@@ -240,8 +248,9 @@ class _LinkedParameterMap:
             return _frozen(np.zeros((len(self.identifiers),) * 2))
         diagonal = np.diag(array)
         if np.any(diagonal <= 0):
-            raise ValueError(
-                "Source covariance must be positive definite or exactly zero"
+            raise _LinkedUncertaintyError(
+                "source_outside_bank",
+                "Source covariance must be positive definite or exactly zero",
             )
         scales = np.sqrt(diagonal)
         with np.errstate(over="raise", under="raise", invalid="raise", divide="raise"):
@@ -269,7 +278,12 @@ class _LinkedParameterMap:
                         "numeric_range",
                         "Linked variance underflow outside qualified range",
                     )
-            except (FloatingPointError, np.linalg.LinAlgError) as error:
+            except np.linalg.LinAlgError as error:
+                raise _LinkedUncertaintyError(
+                    "source_outside_bank",
+                    "Source covariance is outside the positive-definite bank",
+                ) from error
+            except FloatingPointError as error:
                 raise _LinkedUncertaintyError(
                     "numeric_range",
                     "Linked covariance outside the positive-definite float64 bank",
@@ -298,10 +312,12 @@ def _validate_linked_plan(plan, definition):
     return plan, unit_plan
 
 
-def _prepare_linked_parameter_map(plan, definition, targets):
+def _prepare_linked_parameter_map(plan, definition, targets, *, reported_values=None):
     """Differentiate explicit linked targets in canonical physical magnitudes."""
     plan, unit_plan = _validate_linked_plan(plan, definition)
-    resolved = (unit_plan or plan).resolve(definition)
+    resolved = (
+        (unit_plan or plan).resolve(definition) if reported_values is None else None
+    )
     targets = tuple(targets)
     linked = {source[2]: source for source in plan.sources if source[-1]}
     if (
@@ -310,6 +326,11 @@ def _prepare_linked_parameter_map(plan, definition, targets):
         or any(t not in linked for t in targets)
     ):
         raise ValueError("Targets must be distinct canonical linked identifiers")
+    if reported_values is not None and (
+        not isinstance(reported_values, Mapping)
+        or not set(targets) <= set(reported_values)
+    ):
+        raise ValueError("Reported values must cover the selected canonical targets")
     free = tuple(p.identifier for p in plan.parameters if not p.fixed)
     columns = {identifier: index for index, identifier in enumerate(free)}
     factors = (
@@ -370,7 +391,11 @@ def _prepare_linked_parameter_map(plan, definition, targets):
         key, symbol, *_ = linked[identifier]
         dual = namespace[symbol]
         factor = output_factors.get(key, 1.0)
-        values.append(_parameter(resolved, identifier).value)
+        values.append(
+            _parameter(resolved, identifier).value
+            if reported_values is None
+            else _scalar(reported_values[identifier], 1.0)
+        )
         with np.errstate(over="raise", invalid="raise"):
             gradient = dual.gradient * factor
         if np.any((dual.gradient != 0) & (gradient == 0)):

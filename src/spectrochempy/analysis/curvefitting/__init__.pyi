@@ -34,6 +34,7 @@ __all__ = [
     "_parameters",
     "_prepared_parameter",
     "_profile_models",
+    "_python_result_snapshot",
     "_reference_stationarity",
     "_stationarity",
     "_unit_parameter_plan",
@@ -70,6 +71,7 @@ from . import _parameter_units
 from . import _parameters
 from . import _prepared_parameter
 from . import _profile_models
+from . import _python_result_snapshot
 from . import _reference_stationarity
 from . import _stationarity
 from . import _unit_parameter_plan

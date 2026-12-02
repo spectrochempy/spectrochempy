@@ -235,8 +235,14 @@ def _prepare_unit_backend_configuration(definition, units, references):
     )
 
 
-def _compile_unit_parameter_plan(spec, units):
-    """Snapshot a complete identifier-to-unit sidecar; refuse all fallback paths."""
+def _compile_unit_parameter_plan(spec, units, *, validate_values=True):
+    """
+    Snapshot complete units, rejecting fallback and validating values by default.
+
+    The private canonical-result adapter may skip value evaluation when those
+    values are already owned by the fit; dimensions and declarations are still
+    validated. This is not a public relaxation of expression-domain checks.
+    """
     plan = _compile_parameter_plan(spec, math_functions=True)
     if plan.fallback:
         raise ValueError(f"Unqualified unit expression: {plan.fallback_reason}")
@@ -277,5 +283,6 @@ def _compile_unit_parameter_plan(spec, units):
     prepared = _UnitParameterPlan(
         plan, tuple(declarations), tuple(factors), tuple(configuration)
     )
-    prepared.resolve(spec)
+    if validate_values:
+        prepared.resolve(spec)
     return prepared

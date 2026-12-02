@@ -99,13 +99,18 @@ class _ParameterSnapshot:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
 
 
-def _prepare_parameter_snapshot(plan, definition, *, names, units, covariance):
+def _prepare_parameter_snapshot(
+    plan, definition, *, names, units, covariance, reported_values=None
+):
     """
     Snapshot selected public names; units cover even internal component aliases.
 
     Mapping order is provided by the caller's public declaration layout; free
     array order is instead verified against the canonical plan. Eligibility is
     an upstream responsibility, not inferred from a plausible covariance matrix.
+    Optional reported values are the caller's canonical outputs. Free/fixed
+    values must bind exactly; linked values are projected, never replaced by
+    another unit-dependent resolution. Their derivatives still use the plan.
     """
     plan, typed = _validate_linked_plan(plan, definition)
     identifiers = {s[2] for s in plan.sources}
@@ -135,10 +140,27 @@ def _prepare_parameter_snapshot(plan, definition, *, names, units, covariance):
         units[i] for i in free
     ):
         raise ValueError("Covariance order and units must match the physical free plan")
-    resolved = (typed or plan).resolve(definition)
-    values = {i: _scalar(_parameter(resolved, i).value, 1.0) for i in identifiers}
+    if reported_values is None:
+        resolved = (typed or plan).resolve(definition)
+        values = {i: _scalar(_parameter(resolved, i).value, 1.0) for i in identifiers}
+    else:
+        values = {
+            s[2]: _scalar(_parameter(definition, s[2]).value, 1.0)
+            for s in plan.sources
+            if not s[-1]
+        }
     if not np.array_equal(covariance.values, [values[i] for i in free]):
         raise ValueError("Covariance values do not match this fitted parameter state")
+    if reported_values is not None:
+        if not isinstance(reported_values, Mapping) or set(reported_values) != set(
+            names
+        ):
+            raise ValueError("Reported values must cover the selected public names")
+        projected = {names[n]: _scalar(v, 1.0) for n, v in reported_values.items()}
+        unlinked = {s[2] for s in plan.sources if not s[-1]}
+        if any(projected[i] != values[i] for i in projected.keys() & unlinked):
+            raise ValueError("Reported free/fixed values must match the fitted state")
+        values.update(projected)
     keys = {key: identifier for key, _, identifier, *_ in plan.sources}
     active = {key for key, identifier in keys.items() if identifier in free}
     dependencies = dict(plan.dependencies)
@@ -176,7 +198,12 @@ def _prepare_parameter_snapshot(plan, definition, *, names, units, covariance):
                         over="raise", under="raise", invalid="raise", divide="raise"
                     ):
                         mapped = _prepare_linked_parameter_map(
-                            typed or plan, definition, [identifier]
+                            typed or plan,
+                            definition,
+                            [identifier],
+                            reported_values=values
+                            if reported_values is not None
+                            else None,
                         )
                         if not np.any(mapped.jacobian):
                             status = "first_order_flat"
