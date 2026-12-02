@@ -21,7 +21,7 @@ New Features
 
 - The documentation Search button includes registered external plugin documentation
   alongside Core by default, with optional project filters and explicit version
-  mappings. The separate Core + NMR search menu entry is removed.
+  mappings. The separate Core + NMR search menu entry is removed. (:pr:`2067`)
 
 - ``read_csv(layout="columns")`` reads all signals sharing the first numeric
   column as their coordinate. Text headers provide series labels and the
