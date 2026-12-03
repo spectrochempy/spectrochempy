@@ -1,8 +1,9 @@
 """
 Private qualification of model-owned, result-only scalar expressions.
 
-Declarations use complete prefixed names and the existing Parameter expression
-language. They are copied with the model, validated before fitting, and lowered
+Declarations use complete prefixed names and the canonical expression language.
+Explicit private function contexts are copied with the model; they do not extend
+the public Parameter language. Declarations are validated before fitting and lowered
 into the same canonical COMMON parameters as ordinary Python inputs. Callable
 signatures and the free covariance remain unchanged. The existing result and
 M3 snapshot supply values, units and eligible local errors; there is no second
@@ -18,6 +19,9 @@ not a contract for a future public profile constructor.
 
 from copy import deepcopy
 
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _snapshot_expression_functions,
+)
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
 from spectrochempy.analysis.curvefitting.model import Parameters
@@ -38,7 +42,7 @@ def _closure(roots, dependencies):
 class _ComputedModel(Model):
     """Internal wrapper; computed declarations cannot become model inputs."""
 
-    def __init__(self, source, quantities):
+    def __init__(self, source, quantities, *, expression_functions=()):
         if not isinstance(source, Model):
             raise TypeError("source must be a Model")
         self._source_model = deepcopy(
@@ -57,6 +61,9 @@ class _ComputedModel(Model):
             if not isinstance(declaration, Parameter) or declaration.expr is None:
                 raise ValueError(f"Computed quantity {name!r} requires an expression")
             self._computed_quantities[name] = declaration
+        self._expression_functions = _snapshot_expression_functions(
+            (*getattr(source, "_expression_functions", ()), *expression_functions)
+        )
         self._names()
 
     def _names(self):
@@ -64,7 +71,10 @@ class _ComputedModel(Model):
         collisions = set(inputs) & set(self._computed_quantities)
         if collisions:
             raise ValueError(f"Computed quantity names collide: {sorted(collisions)}")
-        return [*inputs, *self._computed_quantities]
+        names = [*inputs, *self._computed_quantities]
+        if set(names) & {f.name for f in self._expression_functions}:
+            raise ValueError("Private function names collide with model parameters")
+        return names
 
     def make_params(self, **values):
         overrides = set(values) & set(self._computed_quantities)
@@ -83,7 +93,10 @@ class _ComputedModel(Model):
                 raise ValueError(f"Cannot override model-owned quantity {name!r}")
         typed = self._unit_contracts is not None
         _, dependencies = _expression_plan(
-            params, {name: name for name in params}, typed=typed
+            params,
+            {name: name for name in params},
+            typed=typed,
+            expression_functions=self._expression_functions,
         )
         used = _closure(Model._names(self), dependencies)
         incoming = used & set(self._computed_quantities)
@@ -133,10 +146,14 @@ def _compose(left, right):
     result = source_left + source_right
     for model in (left, right):
         if isinstance(model, _ComputedModel):
-            result = _ComputedModel(result, model._computed_quantities)
+            result = _ComputedModel(
+                result,
+                model._computed_quantities,
+                expression_functions=model._expression_functions,
+            )
     return result
 
 
-def _with_computed_quantities(model, quantities):
+def _with_computed_quantities(model, quantities, *, expression_functions=()):
     """Attach copied, fully named expressions for private fitting qualification."""
-    return _ComputedModel(model, quantities)
+    return _ComputedModel(model, quantities, expression_functions=expression_functions)

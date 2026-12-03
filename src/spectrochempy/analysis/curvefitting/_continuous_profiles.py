@@ -42,6 +42,10 @@ from spectrochempy.analysis.curvefitting._callable_units import _vector
 from spectrochempy.analysis.curvefitting._computed_model import (
     _with_computed_quantities,
 )
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _PrivateExpressionFunction,
+)
+from spectrochempy.analysis.curvefitting._voigt_center import _VoigtCenterDensity
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
 
@@ -315,7 +319,12 @@ class _VoigtAreaPeak:
 
 
 def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
-    """Qualify a private area-normalized convolution, without total-width outputs."""
+    """
+    Qualify area-normalized Voigt with owned height, without total FWHM.
+
+    Function names encode the complete prefix to keep composed private contexts
+    distinct. This is not a public function-registration or height-input API.
+    """
     options, units = {}, {}
     if axis_unit is not None or signal_unit is not None:
         if axis_unit is None or signal_unit is None:
@@ -335,6 +344,7 @@ def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
             "output_unit": signal,
         }
     source = Model(_VoigtAreaPeak(), prefix=prefix, **options)
+    function_name = "voigtcenter" + prefix.encode().hex()
     return _with_computed_quantities(
         source,
         {
@@ -342,5 +352,12 @@ def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
                 expr=f"{prefix}sigma*{_FWHM_PER_SIGMA!r}", **units
             ),
             prefix + "lorentzian_fwhm": Parameter(expr=f"2*{prefix}gamma", **units),
+            prefix + "height": Parameter(
+                expr=f"{prefix}area*{function_name}({prefix}sigma,{prefix}gamma)",
+                **({"unit": signal, "backend_unit": signal} if options else {}),
+            ),
         },
+        expression_functions=(
+            _PrivateExpressionFunction(function_name, 2, _VoigtCenterDensity()),
+        ),
     )

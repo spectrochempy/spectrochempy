@@ -151,7 +151,7 @@ def test_fit_units_component_widths_and_unchanged_free_covariance(typed):
         if typed:
             assert estimate.unit == scp.ur("Hz")
     assert "p_gaussian_fwhm" in fit.report()
-    assert "p_height" not in result.params and "p_fwhm" not in result.params
+    assert "p_height" in result.params and "p_fwhm" not in result.params
     assert params["p_area"].value == (2300 if typed else 2.3)
 
 
@@ -168,7 +168,9 @@ def test_configuration_domain_before_fit(width, kind):
         params["p_" + width] = scp.Parameter(expr="-0.1")
     else:
         params["p_" + width].set(min=None if kind == "unbounded" else 0)
-    with pytest.raises(ValueError, match="Voigt width|requires min"):
+    with pytest.raises(
+        ValueError, match="Voigt width|requires min|must be nonnegative"
+    ):
         scp.Optimize(model=peak, params=params, bounds_mode="native")
 
 
@@ -343,8 +345,9 @@ def test_numerical_range_and_no_silent_reinterpretation():
         "p_gamma",
         "p_gaussian_fwhm",
         "p_lorentzian_fwhm",
+        "p_height",
     }
-    with pytest.raises(ValueError, match="Unknown model parameters"):
+    with pytest.raises(ValueError, match="Cannot override model-owned"):
         peak.make_params(p_height=1)
 
 
@@ -356,6 +359,8 @@ def test_covariance_source_exclusion_is_preserved():
     assert fit.result.covariance_reason == "active_bounds"
     assert fit.result.params["p_gaussian_fwhm"].stderr is None
     assert fit.result.params["p_gaussian_fwhm"].source_reason == "active_bounds"
+    assert fit.result.params["p_height"].stderr is None
+    assert fit.result.params["p_height"].source_reason == "active_bounds"
 
 
 @pytest.mark.parametrize("width", ["sigma", "gamma"])

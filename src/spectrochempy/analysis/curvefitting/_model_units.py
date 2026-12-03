@@ -156,7 +156,12 @@ def _prepare_model_backend(model, params, names, spec):
     for record in conversion.backend_layout.parameters:
         parameter = _parameter(definition, record.identifier)
         parameter.value, parameter.bounds = record.value, record.bounds
-    configuration = _prepare_unit_backend_configuration(definition, backend, references)
+    configuration = _prepare_unit_backend_configuration(
+        definition,
+        backend,
+        references,
+        expression_functions=getattr(model, "_expression_functions", ()),
+    )
     factors = tuple(
         (name, _factor(p.backend_unit, p.unit)) for name, p in params.items()
     )

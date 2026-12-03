@@ -1492,7 +1492,15 @@ class Optimize(DecompositionAnalysis):
 
         reference_context = None
         if unit_configuration is None:
-            self._parameter_plan = _compile_parameter_plan(self._model_spec)
+            configuration = self._python_model_configuration
+            self._parameter_plan = _compile_parameter_plan(
+                self._model_spec,
+                expression_functions=(
+                    getattr(configuration[0], "_expression_functions", ())
+                    if configuration is not None
+                    else ()
+                ),
+            )
         else:
             self._parameter_plan, reference_context = unit_configuration.prepare(
                 self._model_spec
