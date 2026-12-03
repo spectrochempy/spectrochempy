@@ -530,6 +530,9 @@ html_context = {
     "current_whatsnew_doc": current_whatsnew_doc,
     "current_version": docs_context,
     "docs_context": docs_context,
+    "documentation_search_projects": json.loads(
+        (DOCS_CONFDIR / "documentation-search.json").read_text(encoding="utf-8")
+    ),
     "rtd_pull_request": os.environ.get("READTHEDOCS_VERSION_TYPE") == "external",
     "docs_build_version": release,
     "docs_preview_name": preview_name,

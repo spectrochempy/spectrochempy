@@ -197,24 +197,25 @@ def test_two_linked_gaussian_peaks_and_background_from_zero_amplitudes():
         coordset=[scp.Coord(x, rounding=False)],
     )
     model = (
-        scp.GaussianModel(prefix="p1_")
-        + scp.GaussianModel(prefix="p2_")
+        scp.GaussianModel(area=1, fwhm=0.7, prefix="p1_")
+        + scp.GaussianModel(area=0.5, fwhm=0.7, prefix="p2_")
         + scp.LinearModel(prefix="bg_")
     )
-    params = model.make_params(p1_center=-1, p2_center=1.2, p1_width=0.7)
-    params["p1_amplitude"].set(value=0, min=0)
-    params["p2_amplitude"].set(value=0, min=0)
+    params = model.make_params(p1_center=-1, p2_center=1.2, p1_fwhm=0.7)
+    params["p1_fwhm"].set(min=0.1)
+    params["p1_area"].set(value=0, min=0)
+    params["p2_area"].set(value=0, min=0)
     params["p1_center"].set(vary=False)
     params["p2_center"].set(vary=False)
-    params["p2_width"].set(expr="p1_width")
+    params["p2_fwhm"].set(expr="p1_fwhm")
     fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(source)
     result = fit.result
     assert result.diagnostics["success"]
-    assert result.fitted_parameters["p1_width"] == pytest.approx(0.6, abs=1e-4)
-    assert result.fitted_parameters["p2_width"] == result.fitted_parameters["p1_width"]
+    assert result.fitted_parameters["p1_fwhm"] == pytest.approx(0.6, abs=1e-4)
+    assert result.fitted_parameters["p2_fwhm"] == result.fitted_parameters["p1_fwhm"]
     assert result.rss < 1e-4
-    assert params["p1_amplitude"].value == 0
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert params["p1_area"].value == 0
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
 
 
 def test_native_rank_deficiency_does_not_invent_uncertainty():
@@ -233,8 +234,8 @@ def test_native_rank_deficiency_does_not_invent_uncertainty():
 
 
 def test_gaussian_domain_stays_strictly_positive_and_constraints_are_rejected():
-    model = scp.GaussianModel()
-    params = model.make_params(width=scp.Parameter(0, min=0))
+    model = scp.GaussianModel(area=1, center=0, fwhm=1)
+    params = model.make_params(fwhm=scp.Parameter(0, min=0))
     with pytest.raises(ValueError, match="strictly positive"):
         scp.Optimize(model=model, params=params, bounds_mode="native")
     with pytest.raises(ValueError, match="legacy constraints"):

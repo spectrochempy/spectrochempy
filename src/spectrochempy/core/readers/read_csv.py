@@ -149,9 +149,9 @@ def read_csv(*paths, **kwargs):
     ``scp.csv.read(...)`` or :func:`spectrochempy.read_csv` when the CSV format
     is already known.
 
-    Only the first data column is read: for a file with an x column followed by
-    several data columns, the extra columns are ignored and a warning reports
-    their number.
+    By default, only the first data column is read: extra data columns are
+    ignored with a warning. Use ``layout="columns"`` to read all data columns
+    sharing the first column as their x coordinate.
 
     Non-merged multi-file reads may return a list-like `ScpObjectList`
     exposing helper methods for dataset selection. See
@@ -174,6 +174,16 @@ def read_csv(*paths, **kwargs):
         except if ``merge`` is set to ``False``.
     csv_delimiter : `str`, optional, default: `~spectrochempy.preferences.csv_delimiter`
         Set the column delimiter in CSV file.
+    layout : {"xy", "columns"}, optional, default: "xy"
+        ``"xy"`` keeps the historical single-series behavior. ``"columns"``
+        reads a rectangular numeric table with an x column and one or more
+        data columns into a dataset of shape (number of series, number of
+        points). A non-numeric first row supplies series labels from its
+        cells after the first; numeric rows are always data. Without a header,
+        series are numbered from zero. The x values are retained without
+        coordinate rounding. All series share the dataset's units; arbitrary
+        per-column units are not inferred. This layout supports generic CSV
+        only: omit ``origin``. Rows and long/tidy layouts are not supported.
     **kwargs : keyword parameters, optional
         See Other Parameters.
 
@@ -260,6 +270,17 @@ def read_csv(*paths, **kwargs):
     >>> scp.csv.read({'spectrum.csv': b'1,2\n2,3\n3,4\n'})
     NDDataset: [float64] unitless (shape: (y:1, x:3))
 
+    Reading two signals sharing a time coordinate
+
+    >>> signals = scp.read_csv(
+    ...     {'signals.csv': b'time,reactor cell,gas cell\n0,1,2\n1,3,4\n'},
+    ...     layout="columns",
+    ... )
+    >>> signals.shape
+    (2, 2)
+    >>> signals.x.title = "time"
+    >>> signals.x.units = "s"
+
     """
     kwargs["filetypes"] = ["CSV files (*.csv)"]
     kwargs["protocol"] = ["csv"]
@@ -274,6 +295,11 @@ def read_csv(*paths, **kwargs):
 def _read_csv(*args, **kwargs):
     # read csv file
     dataset, filename = args
+    layout = kwargs.get("layout", "xy")
+    if layout not in ("xy", "columns"):
+        raise ValueError("CSV layout must be 'xy' or 'columns'")
+    if layout == "columns" and kwargs.get("origin", ""):
+        raise ValueError("CSV layout='columns' requires generic CSV: omit origin")
     delimiter = kwargs.get("csv_delimiter", prefs.csv_delimiter)
 
     fid, kwargs = _openfid(filename, mode="r", **kwargs)
@@ -290,6 +316,7 @@ def _read_csv(*args, **kwargs):
 
     d = list(csv.reader(lines, delimiter=delimiter))
     header_metadata = {}
+    header = None
 
     # Skip header row if present (non-numeric first row from write_csv)
     def _is_numeric_row(row):
@@ -302,13 +329,30 @@ def _read_csv(*args, **kwargs):
         return True
 
     if d and not _is_numeric_row(d[0]):
+        header = d[0]
         header_metadata = _parse_spectrochempy_csv_header(d[0])
         d = d[1:]
+
+    if layout == "columns":
+        if not d or len(d[0]) < 2:
+            raise ValueError("CSV layout='columns' requires an x column and data")
+        n_columns = len(d[0])
+        if any(len(row) != n_columns for row in d) or (
+            header is not None and len(header) != n_columns
+        ):
+            raise ValueError("CSV layout='columns' requires a rectangular table")
 
     d = np.array(d, dtype=float).T
 
     # Handle both single-column (data only) and multi-column (x + data) CSV files
-    if d.shape[0] == 1:
+    if layout == "columns":
+        coordx = Coord(rounding=False)
+        coordx._set_data(d[0])
+        data = d[1:]
+        coordy = Coord(np.arange(data.shape[0]))
+        if header is not None:
+            coordy.labels = [cell.strip() for cell in header[1:]]
+    elif d.shape[0] == 1:
         # Single column: data only, create synthetic x coordinates
         data = d[0].reshape((1, d.shape[1]))
         coordx = Coord(np.arange(d.shape[1]))
@@ -325,8 +369,8 @@ def _read_csv(*args, **kwargs):
                 stacklevel=2,
             )
 
-    # Create a second coordinate for dimension y of size 1
-    coordy = Coord([0])
+    if layout == "xy":
+        coordy = Coord([0])
 
     # try:
     #     d = np.loadtxt(fid, unpack=True, delimiter=delimiter)

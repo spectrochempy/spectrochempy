@@ -229,6 +229,29 @@ class FitResult(ResultBase):
         self._confidence_level = confidence_level
 
     @property
+    def params(self):
+        """
+        Read-only named estimates for a fitted Python 1D Model.
+
+        Each estimate exposes ``value``, ``unit``, ``kind`` (free, fixed or
+        linked), ``stderr``, ``uncertainty_status`` and ``source_reason``.
+        Values and errors are magnitudes in declared units; ``unit=None``
+        means no explicit unit contract. Free errors match :attr:`stderr`.
+        Qualified linked errors are local first-order approximations, not
+        confidence intervals. Unavailable errors are ``None``, with a status
+        and, for an unavailable source, a reason.
+
+        The owned snapshot is independent of the initial configuration,
+        mutable legacy output mappings and subsequent fits. This property is
+        absent for COMMON, ND and other results without this named view.
+        ``parameters`` continues to describe the estimator configuration.
+        """
+        snapshot = self.__dict__.get("_parameter_snapshot")
+        if snapshot is None:
+            raise AttributeError("This result has no named parameter estimates")
+        return snapshot.params
+
+    @property
     def covariance(self):
         """
         Approximate covariance matrix of the fitted varying parameters.

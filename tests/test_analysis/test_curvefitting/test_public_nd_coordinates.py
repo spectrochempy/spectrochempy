@@ -233,7 +233,12 @@ def test_incompatible_callback_options(problem, extra):
 
 
 @pytest.mark.parametrize(
-    "model", [None, "exponential_decay", scp.GaussianModel(prefix="p_")]
+    "model",
+    [
+        None,
+        "exponential_decay",
+        scp.GaussianModel(area=1, fwhm=1, center=0, prefix="p_"),
+    ],
 )
 def test_other_routes_reject_coordinates(model):
     with pytest.raises(ValueError, match="grid callback"):

@@ -18,6 +18,8 @@ import re
 import sys
 from dataclasses import dataclass
 from dataclasses import field
+from graphlib import CycleError
+from graphlib import TopologicalSorter
 from typing import Any
 
 import numpy as np
@@ -421,7 +423,7 @@ def _resolve_expression(expr: str, lookup: dict[str, Any]) -> float:
             if kw in lookup:
                 resolved = resolved.replace(kw, str(lookup[kw]))
             elif kw in np.__dict__:
-                resolved = resolved.replace(kw, f"np.{kw}")
+                resolved = re.sub(rf"\b(?<!np\.){kw}\b", f"np.{kw}", resolved)
         if resolved == current:
             break
         current = resolved
@@ -449,6 +451,19 @@ def prepare_model(spec: _FitModelSpec) -> _FitModelSpec:
     """
     result = copy.deepcopy(spec)
     lookup = _build_flat_lookup(result)
+    dependencies = {
+        name: [
+            token
+            for token in _RE_KEYWORD.findall(ps.reference or "")
+            if token in result.common_params
+        ]
+        for name, ps in result.common_params.items()
+    }
+    try:
+        TopologicalSorter(dependencies).prepare()
+    except CycleError as error:
+        cycle = " -> ".join(error.args[1])
+        raise ValueError(f"Circular COMMON parameter references: {cycle}") from None
 
     # Resolve COMMON references first so component references can
     # depend on them.

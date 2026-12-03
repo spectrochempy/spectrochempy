@@ -196,6 +196,13 @@ class _ALSState:
     converged: bool = False
     convergence_reason: str | None = None
 
+    # iteration with the lowest reconstruction error (lack of fit), returned
+    # when the optimization stops without convergence
+    best_niter: int = 0
+    best_error: float = np.inf
+    best_snapshot: dict | None = None
+    returned_niter: int = 0
+
     # Augmented data structure (None for simple 2D)
     augmentation: _AugmentedStructure | None = None
 
@@ -863,6 +870,7 @@ class MCRALS(DecompositionAnalysis):
     With ``log_level="INFO"``, these three diagnostics are printed using the
     same relative, dimensionless convention as their tolerances. The final
     message identifies the stopping diagnostic, its value, and its tolerance.
+    When an earlier iteration is returned, a last message gives it.
 
     Two further diagnostics compare the fit with the truncated (uncentered)
     SVD of ``X`` with ``n_components`` components; they are informative only
@@ -894,6 +902,17 @@ class MCRALS(DecompositionAnalysis):
     final message) and the resolved profiles. If needed, decrease
     ``tol_residual_change``, or set it to ``None`` and use
     ``tol_profile_change``, with a sufficient ``max_iter``.
+
+    When the optimization stops without convergence (``maxdiv`` successive
+    non-improving iterations, or ``max_iter`` reached), the factors, the
+    extra outputs and the diagnostics of the iteration with the lowest
+    ``reconstruction_error`` (lack of fit) are returned, not those of the last
+    iteration. ``result.diagnostics["returned_iteration"]`` gives this
+    iteration, and ``result.diagnostics["n_iter"]`` the number of iterations
+    performed. Iteration histories (``C_constrained_list``...) still contain
+    all iterations. The arguments of a ``ModelProfile`` constraint, and any
+    object its model modifies (for instance the rate constants of an
+    ``ActionMassKinetics`` object), keep the state of the last iteration.
 
     The default constraints (``constraints=None``) are the non-negativity of
     ``C`` and ``St`` and the unimodality of all concentration profiles (legacy
@@ -982,7 +1001,11 @@ class MCRALS(DecompositionAnalysis):
 
     maxdiv = tr.Integer(
         5,
-        help="Maximum number of successive non-converging iterations.",
+        help=(
+            "Maximum number of successive non-converging iterations. When the "
+            "optimization stops without convergence, the iteration with the "
+            "lowest reconstruction error is returned."
+        ),
     ).tag(config=True)
 
     solverConc = tr.Enum(
@@ -2179,6 +2202,7 @@ and `St`.
             self._store_iteration(state)
             self._update_convergence(state)
 
+        self._restore_best_iteration(state)
         self._finalize_fit(state)
         return self._build_fit_result(state)
 
@@ -2728,6 +2752,23 @@ and `St`.
         state.previous_C = state.C.copy()
         state.previous_St = state.St.copy()
 
+        if state.reconstruction_error < state.best_error:
+            state.best_error = state.reconstruction_error
+            state.best_niter = state.niter
+            state.best_snapshot = {
+                "C": state.C.copy(),
+                "St": state.St.copy(),
+                "C_constrained": state.C_constrained.copy(),
+                "C_ls": None if state.C_ls is None else state.C_ls.copy(),
+                "St_ls": None if state.St_ls is None else state.St_ls.copy(),
+                "extra_output_conc": state.extra_output_conc,
+                "extra_output_spec": state.extra_output_spec,
+                "stdev": stdev2,
+                "residual_change": state.residual_change,
+                "reconstruction_error": state.reconstruction_error,
+                "profile_change": state.profile_change,
+            }
+
         if signed_change < 0.0:
             trend = "down"
         elif signed_change > 0.0:
@@ -2837,11 +2878,33 @@ and `St`.
 
     # -- finalization ----------------------------------------------------------
 
+    def _restore_best_iteration(self, state):
+        """
+        Return the best iteration when the optimization did not converge.
+
+        When the loop stops on ``maxdiv`` or ``max_iter`` without meeting a
+        tolerance, the last iteration can be worse than an earlier one. The
+        factors, snapshots and diagnostics of the iteration with the lowest
+        reconstruction error (lack of fit) are then restored.
+        """
+        state.returned_niter = state.niter
+        snapshot = state.best_snapshot
+        if state.converged or snapshot is None or state.best_niter == state.niter:
+            return
+        for name, value in snapshot.items():
+            setattr(state, name, value)
+        state.returned_niter = state.best_niter
+        info_(
+            f"Not converged: returning iteration {state.best_niter} "
+            f"(lowest reconstruction error), not the last iteration {state.niter}.",
+        )
+
     def _finalize_fit(self, state):
         """Persist ALS diagnostics and set the fitted spectral components."""
         # capture ALS diagnostics for the result property
         self._fit_meta = {
             "n_iter": state.niter,
+            "returned_iteration": state.returned_niter,
             "residual_change": state.residual_change,
             "reconstruction_error": state.reconstruction_error,
             "profile_change": state.profile_change,
@@ -3812,7 +3875,8 @@ and `St`.
         """
         The final accepted concentration profiles.
 
-        ``C`` is the factor accepted in the last ALS iteration after applying
+        ``C`` is the factor accepted in the returned ALS iteration (the last
+        one, or the best one without convergence, see Notes) after applying
         the configured concentration constraint pipeline and joint spectral
         normalization. If no configured operation changes the least-squares
         estimate, it is accepted unchanged. Together with ``St`` it satisfies
@@ -3852,7 +3916,8 @@ and `St`.
         """
         The final accepted spectral profiles.
 
-        ``St`` is the factor accepted in the last ALS iteration after applying
+        ``St`` is the factor accepted in the returned ALS iteration (the last
+        one, or the best one without convergence, see Notes) after applying
         the configured spectral constraint pipeline and normalization. If no
         configured operation changes the least-squares estimate, it is
         accepted unchanged. Together with ``C`` it satisfies ``C @ St ≈ X``
@@ -3902,7 +3967,7 @@ and `St`.
     @_wrap_ndarray_output_to_nddataset(units=None, title=None, typey="components")
     def St_ls(self):
         r"""
-        The last spectral profiles obtained by least-square optimization, before constraints.
+        Least-squares spectral profiles of the returned iteration, before constraints.
 
         Spectra obtained after solving :math:`C_{\textrm{constrained}} \cdot St = X`
         for :math:`St`.
