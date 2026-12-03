@@ -19,6 +19,14 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``correlation_spectroscopy`` accepts unevenly spaced perturbation values
+  (pressure steps of an isotherm, variable temperature steps, kinetics with a
+  short first interval) instead of raising ``ValueError``. Synchronous and
+  asynchronous maps are then computed with trapezoidal weights following
+  Noda (2003), so that interpolation onto a regular grid is no longer needed.
+  Results for equally spaced perturbation values are unchanged.
+  (:pr:`2080`, :issue:`2079`)
+
 - Composable continuous ``GaussianModel``, ``LorentzianModel``,
   ``PseudoVoigtModel`` and ``VoigtModel`` use explicit area/height and width
   parameterizations, optional complete units and protected computed quantities
