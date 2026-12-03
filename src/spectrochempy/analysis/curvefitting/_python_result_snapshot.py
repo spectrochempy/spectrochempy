@@ -43,8 +43,12 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
             "Result values must match the configured Python parameter names"
         )
     unit_maps = _parameter_unit_maps(model, initial, public)
+    expression_functions = getattr(model, "_expression_functions", ())
     expressions, dependencies = _expression_plan(
-        initial, public, typed=unit_maps is not None
+        initial,
+        public,
+        typed=unit_maps is not None,
+        expression_functions=expression_functions,
     )
     spec = deepcopy(fitted_spec)
     for name, key in public.items():
@@ -69,7 +73,7 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
         spec.common_params[key].value = values[name]
         spec.common_params[key].bounds = (initial[name].min, initial[name].max)
     if unit_maps is None:
-        plan = _compile_parameter_plan(spec)
+        plan = _compile_parameter_plan(spec, expression_functions=expression_functions)
         units = dict.fromkeys(
             [("common", key) for key in spec.common_params]
             + [
@@ -80,7 +84,12 @@ def _prepare_python_result_snapshot(configuration, fitted_spec, result):
         )
     else:
         units = unit_maps[0]
-        plan = _compile_unit_parameter_plan(spec, units, validate_values=False)
+        plan = _compile_unit_parameter_plan(
+            spec,
+            units,
+            validate_values=False,
+            expression_functions=expression_functions,
+        )
     base = getattr(plan, "plan", plan)
     free = tuple(p.identifier for p in base.parameters if not p.fixed)
     if tuple(names[n] for n in result.parameter_names) != free:

@@ -22,6 +22,7 @@ from spectrochempy.analysis.curvefitting._model_units import _parameter_unit_map
 from spectrochempy.analysis.curvefitting._models import gaussianmodel
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
 from spectrochempy.analysis.curvefitting._modelspec import prepare_model
+from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import (
     _compile_unit_parameter_plan,
 )
@@ -455,7 +456,12 @@ class LinearModel(Model):
         super().__init__(_linear, prefix=prefix)
 
 
-def _expression_plan(params, names, *, typed=False):
+def _expression_plan(params, names, *, typed=False, expression_functions=()):
+    functions = {
+        f.name: f for f in (*(_FUNCTIONS if typed else ()), *expression_functions)
+    }
+    if set(params) & {f.name for f in expression_functions}:
+        raise ValueError("Private function names collide with parameter names")
     trees, dependencies = {}, {}
     for name, param in params.items():
         param._validate()
@@ -482,17 +488,13 @@ def _expression_plan(params, names, *, typed=False):
                     if isinstance(node.value, int):
                         return f"({node.value})"
                 return f"({_real(node.value, 'Expression constant')!r})"
-            if (
-                typed
-                and isinstance(node, ast.Call)
-                and (
-                    isinstance(node.func, ast.Name)
-                    and node.func.id in {function.name for function in _FUNCTIONS}
-                    and len(node.args) == 1
-                    and not node.keywords
-                )
+            if isinstance(node, ast.Call) and (
+                isinstance(node.func, ast.Name)
+                and node.func.id in functions
+                and len(node.args) == functions[node.func.id].arity
+                and not node.keywords
             ):
-                return f"{node.func.id}({render(node.args[0])})"
+                return f"{node.func.id}({','.join(render(arg) for arg in node.args)})"
             if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
                 return f"({render(node.left)} {_OPERATORS[type(node.op)][0]} {render(node.right)})"
             if isinstance(node, ast.UnaryOp) and isinstance(
@@ -549,7 +551,10 @@ def _prepare_public_model(model, params):
         names[name] = "param" + "".join(reversed(digits))
     typed = getattr(model, "_unit_contracts", None) is not None
     unit_maps = _parameter_unit_maps(model, params, names)
-    expressions, dependencies = _expression_plan(params, names, typed=typed)
+    expression_functions = getattr(model, "_expression_functions", ())
+    expressions, dependencies = _expression_plan(
+        params, names, typed=typed, expression_functions=expression_functions
+    )
     used = set(model._names())
     pending = list(used)
     while pending:
@@ -597,9 +602,17 @@ def _prepare_public_model(model, params):
     spec, registry = _callable_models_spec(functions, definitions, common_params=common)
     try:
         resolved = (
-            prepare_model(spec)
+            (
+                _compile_parameter_plan(
+                    spec, expression_functions=expression_functions
+                ).resolve(spec)
+                if expression_functions
+                else prepare_model(spec)
+            )
             if unit_maps is None
-            else _compile_unit_parameter_plan(spec, unit_maps[0]).resolve(spec)
+            else _compile_unit_parameter_plan(
+                spec, unit_maps[0], expression_functions=expression_functions
+            ).resolve(spec)
         )
         for name, p in resolved.common_params.items():
             _real(p.value, f"Initial expression {name}")
