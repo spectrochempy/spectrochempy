@@ -1,5 +1,5 @@
 """
-Private qualification of model-owned, result-only scalar expressions.
+Private qualification of model-owned scalar expressions and explicit dependent inputs.
 
 Declarations use complete prefixed names and the canonical expression language.
 Explicit private function contexts are copied with the model; they do not extend
@@ -9,9 +9,10 @@ signatures and the free covariance remain unchanged. The existing result and
 M3 snapshot supply values, units and eligible local errors; there is no second
 post-fit calculation dictionary.
 
-Computed declarations cannot be overridden, fed back into a callable input, or
-used to admit otherwise unused generic auxiliaries. Composition preserves these
-roles and rejects name collisions. This module does not expose a public factory,
+Computed declarations cannot be overridden. They may feed callable inputs through
+explicit acyclic links in the canonical graph; generic auxiliaries must still
+reach an actual callable input. Composition preserves owned definitions and
+rejects name collisions. This module does not expose a public factory,
 choose profile defaults, or change historical profile normalization. Inclusion
 of these declarations in initial_params is an internal qualification choice,
 not a contract for a future public profile constructor.
@@ -40,7 +41,7 @@ def _closure(roots, dependencies):
 
 
 class _ComputedModel(Model):
-    """Internal wrapper; computed declarations cannot become model inputs."""
+    """Internal wrapper with protected computed nodes in the canonical graph."""
 
     def __init__(self, source, quantities, *, expression_functions=()):
         if not isinstance(source, Model):
@@ -99,11 +100,6 @@ class _ComputedModel(Model):
             expression_functions=self._expression_functions,
         )
         used = _closure(Model._names(self), dependencies)
-        incoming = used & set(self._computed_quantities)
-        if incoming:
-            raise ValueError(
-                f"Result-only quantities cannot feed model inputs: {sorted(incoming)}"
-            )
         unused = set(params) - used - set(self._computed_quantities)
         if unused:
             raise ValueError(f"Unused auxiliary parameters: {sorted(unused)}")

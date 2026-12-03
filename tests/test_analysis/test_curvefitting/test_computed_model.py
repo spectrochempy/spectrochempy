@@ -166,7 +166,7 @@ def test_composition_chains_links_and_independent_estimators(position):
 
 
 @pytest.mark.parametrize(
-    "change", ["expr", "free", "value", "missing", "feedback", "unused"]
+    "change", ["expr", "free", "value", "missing", "cycle", "unused"]
 )
 def test_invalid_configurations_fail_before_fitting(change):
     model, _ = profile()
@@ -179,12 +179,12 @@ def test_invalid_configurations_fail_before_fitting(change):
         params["p_area"].set(value=5)
     elif change == "missing":
         del params["p_area"]
-    elif change == "feedback":
-        params["p_center"].set(expr="p_area")
+    elif change == "cycle":
+        params["p_height"].set(expr="p_area")
     else:
         params.add("extra", 2)
     with pytest.raises(
-        ValueError, match="model-owned|Missing model|Result-only|Unused auxiliary"
+        ValueError, match="model-owned|Missing model|Cyclic|Unused auxiliary"
     ):
         scp.Optimize(model=model, params=params)
 
