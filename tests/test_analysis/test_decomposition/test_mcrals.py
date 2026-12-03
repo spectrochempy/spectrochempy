@@ -2758,9 +2758,15 @@ def test_docstring_each_modern_param_once():
 # === Returned iteration when the optimization does not converge =================
 
 
-def _diverging_fit(max_iter=50, maxdiv=5):
-    """Two-component fit whose concentration model drifts away at each call,
-    so that the residual grows after the first iteration."""
+def _diverging_fit(max_iter=50, maxdiv=5, drift=True, tol_residual_change=1e-12):
+    """Two-component fit whose concentration model moves the first profile
+    away after the first iteration, so that the residual grows.
+
+    With ``drift=True`` the offset grows at each call and the fit does not
+    converge. With ``drift=False`` the offset stays constant and the fit can
+    converge, on an iteration worse than the first one. Noise keeps the lack
+    of fit well above rounding, so that iterations compare the same way on
+    every platform."""
     from spectrochempy.analysis import constraints as ct
 
     t = np.linspace(0.0, 10.0, 30)
@@ -2769,11 +2775,13 @@ def _diverging_fit(max_iter=50, maxdiv=5):
     St_true = np.array(
         [np.exp(-(((x - 0.3) / 0.1) ** 2)), np.exp(-(((x - 0.7) / 0.1) ** 2))]
     )
-    X = NDDataset(C_true @ St_true)
+    noise = 1.0e-3 * np.random.default_rng(0).standard_normal((len(t), len(x)))
+    X = NDDataset(C_true @ St_true + noise)
 
     def drifting_model(C, ncall):
         profiles = np.asarray(C.data, dtype=float).copy()
-        profiles[:, 0] += 0.05 * ncall * np.linspace(0.0, 1.0, len(t))
+        scale = ncall if drift else min(ncall, 1)
+        profiles[:, 0] += 0.05 * scale * np.linspace(0.0, 1.0, len(t))
         return profiles, (ncall + 1,), {"call": ncall}
 
     mcr = MCRALS(
@@ -2784,7 +2792,7 @@ def _diverging_fit(max_iter=50, maxdiv=5):
         ],
         max_iter=max_iter,
         maxdiv=maxdiv,
-        tol_residual_change=1e-12,
+        tol_residual_change=tol_residual_change,
         storeIterations=True,
     )
     mcr.fit(X, NDDataset(C_true))
@@ -2834,16 +2842,16 @@ def test_not_converged_returns_best_iteration():
 
 
 def test_converged_returns_last_iteration():
-    # converges at iteration 3, although iteration 2 had a lower lack of fit
-    mcr = _pr4_fit(tol=1.0e-3, max_iter=50, guess="St", storeIterations=True)
+    # converges at iteration 3, although iteration 1 had a lower lack of fit
+    mcr, X = _diverging_fit(drift=False, tol_residual_change=1.0e-2)
     diagnostics = mcr.result.diagnostics
     assert diagnostics["converged"]
     assert diagnostics["n_iter"] == 3
     assert diagnostics["returned_iteration"] == 3
-    X = np.asarray(_PR4_X.data)
     errors = [
-        np.linalg.norm(X - C @ St)
+        np.linalg.norm(X.data - C @ St)
         for C, St in zip(mcr.C_constrained_list, mcr.St_constrained_list)
     ]
-    assert int(np.argmin(errors)) + 1 == 2
+    assert int(np.argmin(errors)) + 1 == 1
+    assert errors[-1] > 2 * errors[0]
     np.testing.assert_allclose(mcr.C_constrained.data, mcr.C_constrained_list[-1])
