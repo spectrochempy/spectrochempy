@@ -56,7 +56,7 @@ def test_public_log_fit_covariance_copies_and_repeated_fit(scale):
         first.jacobian / [expected[0], 1], -design, rtol=2e-6, atol=1e-9
     )
     assert result.fitted_parameters["c"] == result.fitted_parameters["b"]
-    assert result.diagnostics["derived_uncertainty_status"] == "not_propagated"
+    assert result.diagnostics["derived_uncertainty_status"] == "available"
     assert result.parameters["parameter_coordinates"]["a"] == {
         "scale": "log",
         "log_reference": 1 / scale,
@@ -183,24 +183,24 @@ def test_two_linked_peaks_and_background_match_linear_native_fit():
     data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
     data[[2, 48, 100]] = scp.MASKED
     model = (
-        scp.GaussianModel(prefix="p1_")
-        + scp.GaussianModel(prefix="p2_")
+        scp.GaussianModel(area=1, fwhm=0.7, prefix="p1_")
+        + scp.GaussianModel(area=0.5, fwhm=0.7, prefix="p2_")
         + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(
         p1_center=-1,
         p2_center=1.2,
-        p1_width=0.7,
-        p2_amplitude=0.5,
+        p1_fwhm=0.7,
+        p2_area=0.5,
         bg_slope=0.001,
         bg_intercept=0.02,
     )
     for name in ("p1_center", "p2_center"):
         params[name].set(vary=False)
-    for name in ("p1_amplitude", "p2_amplitude"):
+    for name in ("p1_area", "p2_area"):
         params[name].set(min=0.001, max=5, scale="log", log_reference=1)
-    params["p1_width"].set(min=0.1, max=2, scale="log", log_reference=1)
-    params["p2_width"].set(expr="p1_width")
+    params["p1_fwhm"].set(min=0.1, max=2, scale="log", log_reference=1)
+    params["p2_fwhm"].set(expr="p1_fwhm")
     linear = params.copy()
     for parameter in linear.values():
         parameter.set(scale="lin")
@@ -208,8 +208,8 @@ def test_two_linked_peaks_and_background_match_linear_native_fit():
     reference = scp.Optimize(model=model, params=linear, bounds_mode="native").fit(data)
     assert fit.result.n_varying_parameters == 5
     assert (
-        fit.result.fitted_parameters["p1_width"]
-        == fit.result.fitted_parameters["p2_width"]
+        fit.result.fitted_parameters["p1_fwhm"]
+        == fit.result.fitted_parameters["p2_fwhm"]
     )
     np.testing.assert_allclose(
         fit.result.fitted.data, reference.result.fitted.data, atol=1e-7

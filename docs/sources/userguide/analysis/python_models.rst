@@ -7,11 +7,11 @@ This entry point is for scalar-parameter, real 1D functions; the existing
 ``peaks=...`` and full-grid ``model=callback, parameters=...`` entries retain
 their separate ND contracts.
 
-``GaussianModel`` and ``LinearModel`` construct composable fitting models.
-The lowercase ``scp.gaussian(...)`` evaluates profile values on supplied
-coordinates; it retains its published interface. The model and profile
-calculation reuse the same Gaussian formula, with the conventions below.
-``Model(function, prefix=...)`` still wraps a personal function.
+``GaussianModel``, ``LorentzianModel``, ``PseudoVoigtModel`` and ``VoigtModel``
+construct continuous peak models; ``LinearModel`` adds a background.
+``Model(function, prefix=...)`` wraps a personal function. Lowercase profile
+functions and COMMON retain their published conventions; see the migration
+boundary below.
 
 Two linked peaks and a background
 ---------------------------------
@@ -19,31 +19,94 @@ Two linked peaks and a background
 .. code-block:: python
 
     model = (
-        scp.GaussianModel(prefix="p1_")
-        + scp.GaussianModel(prefix="p2_")
+        scp.GaussianModel(prefix="p1_", height=3, center=1600, fwhm=10)
+        + scp.GaussianModel(prefix="p2_", area=12, center=1630, sigma=4)
         + scp.LinearModel(prefix="bg_")
     )
-    params = model.make_params(p1_center=1600, p2_center=1630)
-    params["p1_width"].set(value=10, min=1, max=30)
-    params["p2_width"].set(expr="p1_width")
+    params = model.make_params()
+    params["p1_fwhm"].set(min=1, max=30)
+    params["p2_sigma"].set(expr="p1_sigma")
     params["p1_center"].set(vary=False)
-    opt = scp.Optimize(model=model, params=params, method="least_squares").fit(ds)
+    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     print(opt.report())
-    print(opt.result.fitted_parameters)
+    print(opt.result.params["p1_area"].value)
 
-``GaussianModel`` uses public names ``amplitude``, ``center`` and ``width``. They
-map to the existing ``gaussianmodel`` parameters ``ampl``, ``pos`` and ``width``.
-Its numerical formula is exactly the existing normalized ``scp.gaussian``:
-sigma is ``width / 2.3548`` and the Gaussian density is multiplied by the
-absolute difference between the first two coordinate samples. On a sufficiently
-extended uniform grid the sample sum approximates ``amplitude``. This parameter
-is neither peak height nor a grid-independent integral. Changing grid spacing
-changes the profile values at a fixed amplitude. No new normalization is implied.
-Width is FWHM in coordinate magnitudes; a varying width requires a strictly
-positive lower bound (default ``1e-12``). A fixed or linked width must also
-remain positive. Center uses coordinate magnitudes. The existing 1D coordinate
-handling, including its precision conventions, is preserved.
+Continuous profile conventions
+------------------------------
+
+Choose exactly one explicit initial value in each alternative group. Supply
+``center`` at construction or in ``make_params`` before fitting. There are no
+physical defaults, guessed centers, default mixtures or implicit width bounds.
+A ``Parameter`` can supply a fixed or linked input instead of a scalar.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Explicit inputs, plus center
+     - Protected computed quantities
+   * - ``GaussianModel``
+     - ``area`` or ``height``; ``fwhm`` or ``sigma``
+     - Other intensity and width
+   * - ``LorentzianModel``
+     - ``area`` or ``height``; ``fwhm`` or ``gamma``
+     - Other intensity and width
+   * - ``PseudoVoigtModel``
+     - ``area`` or ``height``; ``fwhm``; ``gaussian_fraction``
+     - Other intensity
+   * - ``VoigtModel``
+     - ``area`` or ``height``; ``sigma``; ``gamma``
+     - Other intensity, ``gaussian_fwhm``, ``lorentzian_fwhm``
+
+``area`` is the signed integral over the real axis; ``height`` is the signed
+value at the center. Gaussian ``fwhm = sqrt(8*ln(2))*sigma`` is exact, and
+Lorentzian ``fwhm = 2*gamma`` with gamma the HWHM. Values at a coordinate do
+not depend on the sampling step or sampled maximum. Pseudo-Voigt mixes
+unit-area profiles with a common FWHM; ``gaussian_fraction`` is a Gaussian
+**area** fraction, including in height mode. No pseudo-Voigt sigma is defined.
+Voigt convolves Gaussian sigma and Lorentzian gamma; there is no mixture
+fraction or total FWHM output.
+
+A free width requires an explicitly chosen ``min > 0``; a free mixture requires
+explicit bounds within ``[0, 1]``. Fixed or linked zero Voigt widths admit a pure
+profile, but both zero is invalid. All values and intermediate conversions must
+be representable in float64. Voigt also requires representable positive interior
+densities; underflow/overflow is refused rather than rescued by a different kernel.
+The existing coordinate precision and mask handling remain in effect.
+
+Computed nodes are usable in explicit acyclic links, such as ``q_sigma`` linked
+to ``p_sigma`` when the first peak is defined in FWHM. Their definitions are
+owned by the model: overriding their value, expression, bounds, unit or free
+status is rejected during validation. Select a different constructor mode to
+change independent variables. ``initial_params`` remains an independent mutable
+copy; fitted values and eligible local errors use ``result.params``. Cycles,
+unknown references, invalid domains/units and unused auxiliaries are errors.
+No free covariance dimension is added for a computed quantity.
+
+For typed profiles, supply both ``axis_unit`` and ``signal_unit``. Width and
+center use the axis unit, height the signal unit and area their product; the
+fraction is dimensionless. Scalars are magnitudes in kernel units. A typed
+``Parameter`` needs an explicit compatible unit, every typed input its explicit
+``backend_unit``, and every free input its positive ``diagnostic_reference``.
+These are the existing :ref:`M4 rules <python_model_units>`; no units or physical
+scales are inferred from data. A typed background can be an explicitly typed
+personal ``Model`` function.
+
+Published functions and COMMON
+------------------------------
+
+These models replace the development-only ``GaussianModel(amplitude/width)``
+interface before its first release. No alias reinterprets those keywords.
+The published ``scp.gaussian``, ``scp.lorentzian``, ``scp.pseudovoigt``,
+``scp.voigt`` helpers and COMMON shapes keep their historical conventions.
+In particular, normalized Gaussian ``ampl`` includes ``abs(dx)`` and uses
+``sigma=width/2.3548``; it is not the continuous ``area``. On a uniform grid,
+converting values requires ``area=ampl*abs(dx)`` and the exact FWHM implied by
+that sigma. Pseudo-Voigt's historical mixture and sampled Voigt normalization
+also require their own migration qualification. Do not copy amplitudes, widths,
+bounds or links between conventions without that qualification. Published
+migration is separate; existing scripts are not silently converted.
 
 ``LinearModel`` is ``slope*x + intercept`` on absolute coordinates: intercept has
 intensity magnitudes, slope intensity per coordinate magnitude. Unlike the
@@ -68,8 +131,10 @@ scalar arguments. It must return a finite real vector on that grid and should
 be deterministic, without mutating external state. There is no implicit peak
 normalization. Scalar defaults supply initial values; required arguments need
 ``make_params`` overrides. Variadic and keyword-only arguments are rejected.
-Input values are finite real magnitudes; this facade does not convert Pint
-quantities or validate dimensions of expressions.
+Without an explicit input/output unit contract, values are finite real
+magnitudes: quantities are not converted and expressions are not dimensionally
+validated. The opt-in :ref:`explicit unit contract <python_model_units>` below
+adds these checks for personal functions.
 
 Names, parameters and links
 ---------------------------
@@ -99,14 +164,15 @@ values may equal a bound. If a transform-mode fit ends exactly on a bound,
 create another estimator with an interior start or select native mode before
 refitting.
 
-``set(expr="p1_width")`` explicitly links a parameter. Expressions accept full
+``set(expr="p1_fwhm")`` explicitly links a parameter. Expressions accept full
 names, finite numerical literals, parentheses, unary signs, and ``+ - * / **``.
 They may reference free, fixed or other linked parameters, including forward
-references. Unknown names, cycles, calls, attributes, indexing and nonfinite or
-undefined initial expressions are rejected before fitting. A trial expression
+references. Without a typed contract, unknown names, cycles, calls, attributes,
+indexing and nonfinite or undefined initial expressions are rejected before fitting. A trial expression
 or model outside its domain fails rather than being clipped silently.
-Math functions are intentionally not part of this first expression language;
-this restriction applies only to the new Python facade, not the historical DSL.
+The numerical-only Python interface keeps this arithmetic language. The typed
+unit contract additionally qualifies ``exp``, ``log`` and ``sqrt``; it does not
+broaden the historical DSL or the numerical-only Python language.
 
 A link replaces the target's independent bounds and makes it nonvarying.
 Bounds on a linked parameter are not supported: bound its source instead.
@@ -171,11 +237,68 @@ uncertainty qualification, not a test of physical stationarity. Historical
 solver success alone can still include an erroneous stop at a bound; the
 strictly interior starting-value requirement remains in place in transform mode.
 
-Propagation to linked/derived parameters is not implemented;
-``diagnostics['derived_uncertainty_status']`` explicitly reports
-``'not_propagated'``. Fixed or linked parameters receive no invented stderr.
-``report()`` returns text based on these outputs; ``plot()`` forwards to the
-existing ``plot_merit()`` view. Neither introduces a second result object.
+.. _python_parameter_estimates:
+
+Named fitted estimates
+~~~~~~~~~~~~~~~~~~~~~~
+
+For a Python 1D ``Model``, ``result.params[name]`` is an owned, read-only view
+of the fitted parameters, in initial declaration order. It is separate from
+``opt.initial_params`` and ``result.parameters`` (initial configuration).
+Retaining a result keeps its estimates independent of later fits or changes to
+legacy result dictionaries. For example, after the two-peak fit above:
+
+.. code-block:: python
+
+    result = opt.result
+    width = result.params["p2_sigma"]
+    print(width.value, width.stderr, width.uncertainty_status)
+    print(width.unit, width.kind, width.source_reason)
+
+Each record exposes:
+
+* ``value``: exactly the canonical ``fitted_parameters[name]`` magnitude.
+* ``unit``: the declared unit for a typed model; ``None`` for an untyped model
+  means unknown, not dimensionless. No units are inferred from parameter names.
+* ``kind``: ``'free'``, ``'fixed'`` or ``'linked'``.
+* ``stderr``: the existing free standard error, or a qualified local
+  first-order linked standard error in the same declared unit as ``value``.
+  ``None`` means unavailable, never zero uncertainty.
+* ``uncertainty_status`` and ``source_reason``: availability and, when the
+  source is unavailable, its exclusion reason.
+
+Linked propagation uses the already eligible physical free covariance once,
+with the expression differential in declared units. It is admitted for the
+qualified positive-definite or exactly zero source bank, without repairing,
+reweighting or enlarging that matrix. A free error remains exactly the
+corresponding ``result.stderr`` entry, including when the source lies outside
+this additional propagation bank.
+
+The statuses are ``'available'`` for a free error, ``'available_first_order'``
+for a qualified linked error, ``'fixed'`` or ``'constant_relation'`` for
+nonvarying quantities, and ``'first_order_flat'`` for a structurally active
+relation with zero local differential. The last three carry ``stderr=None``;
+flat first-order behavior does not establish zero experimental uncertainty.
+``'source_unavailable'`` carries ``source_reason`` from the existing covariance
+exclusion or ``'source_outside_bank'`` / ``'numeric_range'``. Individual
+relations can instead report ``'unsupported_relation'``,
+``'nonregular_relation'`` or ``'numeric_range'``. A refusal for one relation
+does not hide another qualified linked error.
+
+``diagnostics['derived_uncertainty_status']`` summarizes active linked targets:
+``'available'``, ``'partial'``, ``'unavailable'`` or ``'not_applicable'`` when
+there are none. Constants are excluded from that summary. These are local
+linear approximations, sensitive to nonlinearity, domains and conditioning;
+they do not establish global identifiability. Joint linked covariance matrices
+and linked confidence intervals are not exposed. The existing covariance,
+correlation and Student confidence-interval arrays keep their **free-only**
+order and contract. COMMON and ND do not acquire this named view or linked
+propagation.
+
+``report()`` displays the same named estimates, statuses and source reasons;
+``plot()`` forwards to the existing ``plot_merit()`` view. Neither introduces a
+second result object. See :doc:`../../reference/fit_result` for the returned
+result interface.
 
 Physical stationarity qualification
 -----------------------------------
@@ -236,8 +359,9 @@ For positive parameters spanning several decades, the Python facade accepts
 ``q = ln(p / log_reference)``; the reference has the same magnitude unit as p
 and is not inferred from the initial value. ``min`` must be strictly positive,
 the initial value must be positive and feasible, and ``max`` may be omitted.
-No unit conversion is performed; quantities must be converted to compatible
-numerical magnitudes before constructing parameters.
+Without a typed contract, no unit conversion is performed: quantities must be
+converted to numerical magnitudes before constructing parameters. Typed
+parameters below also accept a compatible quantity for ``log_reference``.
 
 For a personal function ``decay(x, amplitude, rate, offset)`` and a dataset
 whose coordinate magnitudes are in seconds:
@@ -286,8 +410,9 @@ public parameter names. Fitted values, covariance, stderr and local intervals
 still describe physical free parameters in ``result.parameter_names`` order.
 ``opt.jacobian`` retains the raw mixed-coordinate Jacobian, labelled
 ``jacobian_coordinates="solver"``. Its log columns include ``dp/dq = p``;
-the existing covariance machinery applies this derivative once. Uncertainty
-exclusions and the absence of linked-parameter uncertainty remain unchanged.
+the existing covariance machinery applies this derivative once. Free-uncertainty
+exclusions remain unchanged; named linked estimates follow
+:ref:`python_parameter_estimates`.
 
 COMMON keeps its historical syntax; the rendered script lists physical values
 but does not encode the Python log declaration. Preserve the Python parameters
@@ -361,17 +486,173 @@ already physical, labelled ``jacobian_coordinates='physical'``; covariance
 uses the identity coordinate transform and the existing physical free order.
 The default engine retains its raw optimizer-coordinate Jacobian. Neither
 mode changes the existing exclusions for unavailable uncertainty, including
-near-bound solutions. Linked uncertainty propagation remains unavailable.
+near-bound solutions. Python linked estimates follow :ref:`python_parameter_estimates`; COMMON
+retains its existing uncertainty contract.
 
 Native mode rejects simplex, basinhopping, legacy ``constraints``, ND peaks,
 full-grid callbacks and named recovery/decay laws. Those routes keep their
 existing policies. The existing ``solver_options`` mapping belongs to grid
 callbacks and is not a native 1D options surface. Width positivity remains a
 model-domain requirement, including ``min > 0`` for varying Gaussian widths.
-This increment adds no open/closed-bound syntax, logarithmic coordinates or
-unit-aware expressions. A new estimator is still needed to change topology;
+Selecting native bounds alone adds no open/closed-bound syntax or unit-aware
+expressions. Those dimensional checks require the explicit contract below. A new estimator is still needed to change topology;
 initial/fitted ownership and the restrictions on historical automatic options
 for composed Python models remain unchanged.
+
+.. _python_model_units:
+
+Models with explicit multiplicative units
+-----------------------------------------
+
+``Model(function, input_units=..., output_unit=...)`` declares the meaning of
+**every original argument**, including the axis, and of the returned numerical
+vector. The function still receives arrays and scalar magnitudes, with numeric
+scalar defaults in its declared units. Its physical law is the author's
+responsibility. Units, quantities and masks belong at the model/data boundary,
+not inside the returned array. Numerical NumPy operations inside such a
+callable are deliberate array interoperability; keep data preparation and
+plotting on SCP datasets.
+
+For example, for ``ds`` with coordinates in ms and observations in mV:
+
+.. code-block:: python
+
+    def ramp(time, gain=2.0, offset=0.5):
+        return gain*time + offset
+
+    model = scp.Model(
+        ramp, prefix="signal_",
+        input_units={"time": "s", "gain": "V/s", "offset": "V"},
+        output_unit="V",
+    )
+    params = model.make_params(
+        signal_gain=scp.Parameter(
+            1500, min=500, max=5000,
+            unit="mV/s", backend_unit="V/s",
+            diagnostic_reference=2*scp.ur.V/scp.ur.s,
+        ),
+        signal_offset=scp.Parameter(
+            0.4*scp.ur.V, min=0, max=1000,
+            unit="mV", backend_unit="V",
+            diagnostic_reference=0.5*scp.ur.V,
+        ),
+    )
+    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
+    print(opt.result.fitted_parameters)
+    print(opt.result.parameter_names, opt.result.parameter_units)
+    print(opt.report())
+    _ = opt.plot()
+
+The offset starts at **400 mV**. Function arguments, configured magnitudes and
+calculation magnitudes have distinct explicit units:
+
+* ``input_units`` and ``output_unit`` describe the numerical function. Each
+  component converts its axis and parameters to those units, and its output to
+  observation units before addition. Mapping keys are original argument names,
+  without prefixes.
+* ``Parameter.unit`` describes values, bounds and reported magnitudes. It is
+  read-only: replace the complete declaration to change it. Compatible scalar
+  SCP quantities are converted on entry; numerical values use this unit.
+* ``backend_unit`` is the explicit compatible calculation unit. It is required
+  for every typed parameter, including fixed, linked and auxiliary parameters.
+  ``set(backend_unit=...)`` changes the calculation choice without reinterpreting
+  the declared values. No SI unit or conditioning policy is inferred.
+* ``diagnostic_reference`` is an explicit positive scalar SCP quantity for each
+  free parameter, including a dimensionless quantity for dimensionless
+  parameters. Fixed and linked parameters have no independent reference.
+
+``make_params`` creates units from the explicit function contract. Scalar
+initial overrides use those function units; a ``Parameter`` override replaces
+its complete declaration and must state its own unit. Complete its backend
+unit and, when free, physical reference before constructing Optimize. For
+example, an existing typed declaration can be configured atomically with
+``params["signal_gain"].set(backend_unit="V/s", diagnostic_reference=2*scp.ur.V/scp.ur.s)``.
+Fixing or linking removes an old diagnostic reference unless a contradictory
+reference is explicitly supplied.
+
+This mode requires explicit ``bounds_mode="native"`` and one of its qualified
+least-squares methods. It keeps that solver's stopping rules and the existing
+M2 lin/log coordinates. ``diagnostic_reference`` is distinct from
+``log_reference``: the latter defines ``ln(p/log_reference)`` for estimation;
+the former defines ``p/diagnostic_reference`` for diagnostic probes and the
+conservative covariance neighborhood. ``log_reference`` may be a compatible
+quantity or a magnitude in ``unit``. Initial values and finite bounds must
+remain distinct and representable after conversion.
+
+The physical reference is not inferred from the initial value, bounds or units.
+A positive but unsuitable reference can still leave probes unresolved. A
+near-bound covariance remains unavailable, including for a strictly interior
+point inside the conservative neighborhood. The existing neighborhood rule
+is applied in the reference coordinates: with one finite bound it depends on
+the reference and absolute magnitudes; with two finite bounds the reference
+cancels from the interval-width rule. This is not a test of exact bound activity
+or a change to the stopping policy. It does not guarantee a global optimum,
+identifiability or numerical invariance for every choice of units and range.
+
+Typed links, copies and results
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Prefixes, collisions and explicit ``expr`` sharing follow the same rules as
+above. Typed and untyped components cannot be mixed. All model arguments,
+outputs and used parameters need complete multiplicative units; ``None`` means
+unknown, distinct from ``"dimensionless"``. Units must belong to the SCP
+registry. Affine/logarithmic units and contextual dimension changes are refused.
+Observations require an ``NDDataset`` with explicit compatible observation and
+last-axis coordinate units. The existing real-component selection is retained.
+Masks, coordinate order and the supplied data are preserved.
+
+``exp``, ``log`` and ``sqrt`` accept one argument in typed expressions.
+``exp`` and ``log`` require a dimensionless argument, ``log`` a positive one;
+``sqrt`` accepts a nonnegative argument with compatible output dimensions.
+Dimensioned powers require a literal integer exponent. Every numerical literal
+is dimensionless, **including zero**: a duration plus ``0`` is invalid. Add a
+fixed auxiliary with explicit units using ``params.add(..., unit=...,
+backend_unit=..., vary=False)`` for a dimensioned constant, then reference it
+in ``expr``. Invalid initial expressions are refused before fitting; invalid
+trial expressions fail rather than being clipped. Linked uncertainty follows
+the qualified local approximation described in :ref:`python_parameter_estimates`.
+
+The numerical boundary is float64. Unsafe integer magnitudes, precision that
+cannot be retained, nonfinite magnitudes and unrepresentable conversions are
+refused. Functions must return finite unmasked numerical vectors, not quantities
+or datasets. This first mode covers personal functions and their additive
+composition. The continuous peak constructors above provide specialized
+``axis_unit``/``signal_unit`` declarations; ``LinearModel`` keeps its numerical
+constructor, with typed backgrounds available through ``Model``. Points/affine units,
+ND contracts and global multispectrum fitting keep their separate scope.
+
+Optimize copies configuration on entry. ``initial_params`` and
+``result.parameters["initial_params"]`` retain the original declared
+configuration; ``result.parameters["model_units"]`` records the function
+contracts. Repeated fitting follows the existing last-solution starting
+behavior described above. Changing caller configuration or a returned snapshot
+does not change an estimator or another fit. The rendered script contains
+internal backend magnitudes and is not a serialization of a typed model.
+
+``result.fitted_parameters`` reports **declared** magnitudes for free, fixed and
+linked values. ``result.parameter_units`` follows the free
+``result.parameter_names`` order. Covariance, stderr and confidence intervals
+also use declared magnitudes, including mixed-unit cross terms, with a single
+residual-variance factor. They remain the existing local ``FitResult`` outputs.
+An unrepresentable covariance transport gives ``None`` and
+``covariance_reason="numeric_range"`` while preserving the fitted model.
+All-fixed models evaluate without solver coordinates, references or invented
+uncertainty.
+
+The retained ``opt.jacobian`` stays in its solver space. Typed native linear
+fits label it ``jacobian_coordinates="backend_physical"``: columns use the
+explicit ``backend_unit`` of each free parameter. Log fits retain the mixed
+``"solver"`` coordinates. Read backend units from the corresponding original
+configuration; they need not equal ``result.parameter_units``. Only covariance
+and fitted values are transported to declared units. Fitted/component/residual
+datasets keep observation units; residual statistics retain their existing raw
+magnitude convention, without absolute measurement weights or a second
+normalization.
+
+See the complete executable
+:ref:`sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_python_model_units.py`
+for data generation, masked fitting, composition with a fixed dimensional link,
+logarithmic estimation, reports and plots.
 
 Historical options and scope
 ----------------------------
@@ -397,8 +678,7 @@ serialized by a rendered script.
 an explicit positive ``log_reference`` and positive physical bounds. It is
 rejected under the historical transform policy. ND ``parameter_coordinates``
 has its separate contract in :doc:`nd_log_parameters`; it does not change the
-1D declaration syntax. Dimensional expressions and derived uncertainty
-propagation still require separate work. The reusable parameter facade does
+1D declaration syntax. Dimensional expressions require the explicit typed contract above. Linked uncertainty follows the qualified 1D result contract above. The reusable parameter facade does
 not specify a kinetics model, multi-experiment input or a change to MCRALS.
 
 See the executable :ref:`sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_python_models.py`

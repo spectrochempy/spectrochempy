@@ -28,24 +28,18 @@ synchronous and asynchronous maps with ``correlation_spectroscopy``.
 import spectrochempy as scp
 
 # %%
-# Regularize the perturbation coordinate
-# --------------------------------------
-# The series has one missing acquisition. The discrete Hilbert–Noda transform
-# requires equally spaced perturbation points: merely relabeling the time axis
-# would not supply the missing spectrum. Linear interpolation estimates it on
-# a uniform grid, without creating a new independent measurement. This choice
-# can affect the correlations and should be reported in a real analysis.
-# ``Coord`` keeps its standard 0.1 percent linearization tolerance.
+# Read the series
+# ---------------
+# Spectra were recorded every 10 minutes, but one acquisition is missing, so
+# one interval along time is twice as long as the others.
+# ``correlation_spectroscopy`` accepts such unevenly spaced perturbation
+# values: each spectrum is weighted by the time interval it represents
+# (I. Noda, *Two-Dimensional Correlation Analysis of Unevenly Spaced Spectral
+# Data*, Applied Spectroscopy **57**, 1049–1051 (2003),
+# `doi:10.1366/000370203322259039 <https://doi.org/10.1366/000370203322259039>`_).
+# The data therefore do not need to be interpolated onto a regular time grid.
 spectra = scp.read("irdata/nh4y-activation.spg")
 spectra.y.title = "acquisition time"
-uniform_times = scp.Coord.linspace(
-    float(spectra.y.data[0]),
-    float(spectra.y.data[-1]),
-    spectra.shape[0] + 1,
-    title=spectra.y.title,
-    units=spectra.y.units,
-)
-spectra = spectra.interpolate(dim="y", coord=uniform_times, method="linear")
 
 # %%
 # Exclude saturation and estimate the baseline
@@ -96,7 +90,10 @@ _ = scp.multiplot(
 # opposite-direction variations. Its diagonal contains the spectral variances.
 #
 # The asynchronous map uses A.T @ N @ A / (n - 1), where N is the discrete
-# Hilbert–Noda matrix. It is antisymmetric with a zero diagonal and can reveal
+# Hilbert–Noda matrix. With unevenly spaced times, as here, the mean spectrum,
+# the sums and N include the time interval of each spectrum; for equal
+# intervals these weighted expressions reduce to the formulas above. The
+# asynchronous map is antisymmetric with a zero diagonal and can reveal
 # differences in the evolution of overlapping bands. Proportional variations
 # give no asynchronous signal. Reversing the perturbation order reverses its
 # sign while leaving the synchronous map unchanged.

@@ -15,6 +15,47 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``correlation_spectroscopy`` accepts unevenly spaced perturbation values
+  (pressure steps of an isotherm, variable temperature steps, kinetics with a
+  short first interval) instead of raising ``ValueError``. Synchronous and
+  asynchronous maps are then computed with trapezoidal weights following
+  Noda (2003), so that interpolation onto a regular grid is no longer needed.
+  Results for equally spaced perturbation values are unchanged.
+  (:pr:`2080`, :issue:`2079`)
+
+- Composable continuous ``GaussianModel``, ``LorentzianModel``,
+  ``PseudoVoigtModel`` and ``VoigtModel`` use explicit area/height and width
+  parameterizations, optional complete units and protected computed quantities
+  usable in acyclic links. The unpublished Gaussian model interface is replaced;
+  published profile functions and COMMON retain their conventions
+  (:pr:`2077`, :issue:`1989`).
+
+- The documentation Search button includes registered external plugin documentation
+  alongside Core by default, with optional project filters and explicit version
+  mappings. The separate Core + NMR search menu entry is removed. (:pr:`2067`)
+
+- ``read_csv(layout="columns")`` reads all signals sharing the first numeric
+  column as their coordinate. Text headers provide series labels and the
+  coordinate is preserved without rounding, including through dataset copies
+  and file merging. The default single-series CSV behavior and warning about
+  ignored columns are unchanged. (:pr:`2066`)
+
+- Python 1D fitting results expose read-only ``result.params[name]`` estimates
+  with values, units, kinds, standard errors and availability reasons. Qualified
+  linked errors use local first-order propagation of the existing physical free
+  covariance; free arrays, COMMON and ND retain their contracts
+  (:pr:`2065`, :issue:`1989`).
+
+- The documentation navigation provides a combined Core and NMR search,
+  with explicit documentation versions and separate project filters. (:pr:`2062`)
+
+- Personal 1D ``Model`` functions and additive compositions accept explicit
+  multiplicative input/output units. ``Parameter`` declarations select declared
+  and calculation units, with positive physical references for diagnostic and
+  covariance probes. Native least-squares fitting returns values and uncertainty
+  in declared units, supports dimensional links, and preserves numerical-only
+  models, COMMON and ND behavior (:pr:`2060`, :issue:`1989`).
+
 - Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
   projection, accept named
   ``parameter_coordinates`` declarations with explicit positive log references
@@ -102,6 +143,17 @@ New Features
 
 Bug Fixes
 ~~~~~~~~~
+
+- Circular COMMON parameter references, including cycles through NumPy calls,
+  now fail promptly in ``Optimize.fit()`` with the names involved instead of
+  hanging during legacy expression expansion. Valid aliases and nested NumPy
+  expressions retain their historical behavior. (:pr:`2049`)
+
+- COMMON parameter expressions using NumPy names such as ``sqrt(source)`` or
+  ``np.sqrt(source)`` no longer loop due to repeated ``np.`` prefixes. NumPy names
+  are qualified only once, including mixed and nested calls. Historical
+  parameter substitution and evaluation conventions are retained; the Python
+  model facade still accepts arithmetic expressions only. (:pr:`2044`)
 
 - Native Voigt simulation and fitting accept extended-precision scalar widths
   and mixing fractions at the float64 SciPy kernel boundary, while retaining

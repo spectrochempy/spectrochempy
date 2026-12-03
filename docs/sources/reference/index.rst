@@ -721,6 +721,9 @@ Linear regression
 Non-linear optimization and curve fit
 =====================================
 
+For complete callable unit contracts and parameter metadata, see
+:ref:`python_model_units`.
+
 .. autosummary::
     :nosignatures:
     :toctree: generated/
@@ -728,9 +731,20 @@ Non-linear optimization and curve fit
     Optimize
     Model
     GaussianModel
+    LorentzianModel
+    PseudoVoigtModel
+    VoigtModel
     LinearModel
     Parameter
     Parameters
+
+The returned fit result and its named Python 1D estimates are documented in
+:doc:`fit_result`.
+
+.. toctree::
+    :hidden:
+
+    fit_result
 
 Partial Least Square regression
 ===============================
@@ -781,11 +795,14 @@ Two-dimensional correlation spectroscopy
 
 ``correlation_spectroscopy`` calculates synchronous and asynchronous maps from a
 two-dimensional spectral series. The perturbation coordinate must be real and
-classified as linear by ``Coord``; its ``sigdigits`` and ``linearize_below``
-settings determine how near-linear source coordinates are normalized. A
-default ``Coord`` uses ``linearize_below=0.1``; set a stricter value when source
-deviations must remain visible to validation. Interpolate missing acquisitions
-before calculation. The asynchronous sign follows the perturbation order.
+strictly monotonic. Unevenly spaced perturbation values, such as a missing
+acquisition or variable pressure or temperature steps, are handled with the
+trapezoidal weights of Noda (2003), without interpolation. A coordinate
+classified as linear by ``Coord`` is treated as equally spaced; its
+``sigdigits`` and ``linearize_below`` settings determine how near-linear source
+coordinates are normalized. A default ``Coord`` uses ``linearize_below=0.1``;
+set a stricter value when source deviations must be taken into account. The
+asynchronous sign follows the perturbation order.
 
 .. autosummary::
     :nosignatures:

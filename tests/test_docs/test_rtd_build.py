@@ -39,7 +39,7 @@ def test_profile_and_model_api_names_have_distinct_gallery_labels(
     (examples / "plot_models.py").write_text(
         '"""Gaussian models\n===============\n"""\n'
         "import spectrochempy as scp\n"
-        "model = scp.GaussianModel()\n"
+        "model = scp.GaussianModel(area=1, fwhm=1, center=0)\n"
         "legacy = scp.gaussianmodel()\n"
         "values = scp.gaussian([0., 1., 2.], pos=1., width=1.)\n"
     )
