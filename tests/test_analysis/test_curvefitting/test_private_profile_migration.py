@@ -6,9 +6,12 @@ import numpy as np
 import pytest
 
 import spectrochempy as scp
+from spectrochempy.analysis.curvefitting._modelspec import prepare_model
 from spectrochempy.analysis.curvefitting._profile_migration import (
     _migrate_gauss_lorentz,
 )
+from spectrochempy.analysis.curvefitting.optimize import _parse_script_to_modelspec
+from spectrochempy.analysis.curvefitting.optimize import getmodel
 
 SCRIPT = """# original full precision is retained
 COMMON:
@@ -164,12 +167,17 @@ shape: gaussianmodel
     x = np.linspace(-3, 3, 31)
     p = migrate(script, x)
     fit = scp.Optimize(model=p.model, params=p.params).fit(ds(x, np.zeros(x.size)))
-    old = scp.Optimize(script=script, amplitude_mode="area").fit(
-        ds(x, np.zeros(x.size))
+    spec, errors = _parse_script_to_modelspec(script)
+    assert not errors
+    old = getmodel(
+        x,
+        modelname="peak",
+        par=prepare_model(spec).component_view("peak"),
+        amplitude_mode="area",
     )
     assert fit.result.params["p0_ampl"].value == -3
     np.testing.assert_allclose(
-        fit.result.fitted.data, old.result.fitted.data, rtol=1e-13, atol=1e-14
+        fit.result.fitted.data.ravel(), old, rtol=1e-13, atol=1e-14
     )
 
 
