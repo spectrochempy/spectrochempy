@@ -731,6 +731,9 @@ For complete callable unit contracts and parameter metadata, see
     Optimize
     Model
     GaussianModel
+    LorentzianModel
+    PseudoVoigtModel
+    VoigtModel
     LinearModel
     Parameter
     Parameters

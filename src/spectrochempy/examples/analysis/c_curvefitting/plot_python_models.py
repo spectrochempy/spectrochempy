@@ -4,7 +4,7 @@ Compose Python models with an explicitly shared width
 =====================================================
 
 Fit two Gaussian components and an additive linear background. Gaussian
-amplitudes follow the existing sample-normalized profile, not peak heights.
+height and area are continuous physical quantities, independent of sampling.
 The DSL remains available for the same canonical fitting infrastructure.
 """
 
@@ -13,31 +13,32 @@ import numpy as np
 import spectrochempy as scp
 
 x = scp.Coord.linspace(1560, 1680, 481, units="cm^-1")
-observed = scp.gaussian(x, ampl=3, pos=1600, width=10)
-observed += scp.gaussian(x, ampl=2, pos=1630, width=10)
-observed += scp.NDDataset(0.00003 * x.data - 0.04, coordset=[x])
-observed += scp.normal(scale=0.0002, size=observed.shape, seed=42, coordset=[x])
+grid = scp.linspace(1560, 1680, 481, coordset=[x])
+observed = 3 * scp.exp(-4 * np.log(2) * ((grid - 1600) / 10) ** 2)
+observed += 2 * scp.exp(-4 * np.log(2) * ((grid - 1630) / 10) ** 2)
+observed += 0.00003 * grid - 0.04
+observed += scp.normal(scale=0.002, size=observed.shape, seed=42, coordset=[x])
 observed.title = "intensity"
 
 model = (
-    scp.GaussianModel(prefix="p1_")
-    + scp.GaussianModel(prefix="p2_")
+    scp.GaussianModel(prefix="p1_", height=2.5, center=1600, fwhm=12)
+    + scp.GaussianModel(prefix="p2_", area=18, center=1630, sigma=5)
     + scp.LinearModel(prefix="bg_")
 )
-params = model.make_params(p1_center=1600, p2_center=1630)
-params["p1_width"].set(value=12, min=1, max=30)
-params["p2_width"].set(expr="p1_width")
+params = model.make_params()
+params["p1_fwhm"].set(min=1, max=30)
+params["p2_sigma"].set(expr="p1_sigma")
 params["p1_center"].set(vary=False)
 params["p2_center"].set(vary=False)
-params["p1_amplitude"].set(min=0, max=10)
-params["p2_amplitude"].set(min=0, max=10)
+params["p1_height"].set(min=0, max=10)
+params["p2_area"].set(min=0, max=100)
 
-opt = scp.Optimize(model=model, params=params, method="least_squares").fit(observed)
+opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(observed)
 print(opt.report())
-print("Initial width:", opt.initial_params["p1_width"].value)
+print("Initial FWHM:", opt.initial_params["p1_fwhm"].value)
 result = opt.result
-width = result.params["p2_width"]
-print("Linked width:", width.value, "+/-", width.stderr)
+width = result.params["p2_sigma"]
+print("Linked sigma:", width.value, "+/-", width.stderr)
 print("Availability:", width.uncertainty_status, width.source_reason)
 print("Local first-order linked error; confidence intervals remain free-only.")
 _ = opt.plot()
