@@ -1,5 +1,5 @@
 """
-Private continuous Gaussian/Lorentzian/pseudo-Voigt models, independent of sampling.
+Private continuous peak models, independent of sampling.
 
 Intensity and width modes are explicit, with no initial values or width bound
 chosen by this factory. Area is signed over R; height is signed at the center.
@@ -18,11 +18,13 @@ declared units. These internal choices do not freeze a public constructor.
 
 No historical function, COMMON shape, ND route or public Model class is replaced.
 
-The separate Voigt area prototype uses Gaussian sigma and Lorentzian gamma as
+The separate Voigt prototypes use Gaussian sigma and Lorentzian gamma as
 independent convolution widths, not a mixture fraction or total FWHM. Fixed or
 linked zero widths admit a pure profile, but both zero is refused. Free widths
-require explicit positive lower bounds. Only the two component FWHMs are owned
-outputs: height and total FWHM require separate special-function qualification.
+require explicit positive lower bounds. Area/height are explicit input modes,
+with the other intensity and the two component FWHMs as owned outputs. Total
+FWHM remains unqualified. Center-density, area and grid-density intermediates
+must be representable; no extended-range rescue is attempted.
 For an interior Voigt, the intermediate density must be finite and positive;
 zero from underflow or an internal special-function overflow is refused, even
 if the final multiplication could restore a representable value.
@@ -318,13 +320,35 @@ class _VoigtAreaPeak:
             raise ValueError("Voigt sigma and gamma must not both be zero")
 
 
-def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
-    """
-    Qualify area-normalized Voigt with owned height, without total FWHM.
+@dataclass(frozen=True)
+class _VoigtHeightPeak(_VoigtAreaPeak):
+    """Use explicit signed center height, retaining the area kernel's range bank."""
 
-    Function names encode the complete prefix to keep composed private contexts
-    distinct. This is not a public function-registration or height-input API.
-    """
+    def __call__(self, x, height, center, sigma, gamma):
+        x = _vector(x, 1.0)
+        height, center, sigma, gamma = (
+            _scalar(value, 1.0) for value in (height, center, sigma, gamma)
+        )
+        density = _VoigtCenterDensity()(sigma, gamma)
+        area = height / density
+        if not math.isfinite(area) or (height != 0 and area == 0):
+            raise ValueError(
+                "Voigt height-to-area conversion outside qualified numerical range"
+            )
+        if sigma == 0 or gamma == 0:
+            family, width, value = (
+                ("lorentzian", "gamma", gamma)
+                if sigma == 0
+                else ("gaussian", "sigma", sigma)
+            )
+            return _ContinuousPeak(family, "height", width)(x, height, center, value)
+        return super().__call__(x, area, center, sigma, gamma)
+
+
+def _voigt_model(intensity, *, prefix, axis_unit, signal_unit):
+    """Build either private intensity coordinate with the same owned context."""
+    if intensity not in ("area", "height"):
+        raise ValueError("Voigt intensity must be area or height")
     options, units = {}, {}
     if axis_unit is not None or signal_unit is not None:
         if axis_unit is None or signal_unit is None:
@@ -336,15 +360,23 @@ def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
         options = {
             "input_units": {
                 "x": axis,
-                "area": signal * axis,
+                intensity: signal * axis if intensity == "area" else signal,
                 "center": axis,
                 "sigma": axis,
                 "gamma": axis,
             },
             "output_unit": signal,
         }
-    source = Model(_VoigtAreaPeak(), prefix=prefix, **options)
+    kernel = _VoigtAreaPeak() if intensity == "area" else _VoigtHeightPeak()
+    source = Model(kernel, prefix=prefix, **options)
     function_name = "voigtcenter" + prefix.encode().hex()
+    other = "height" if intensity == "area" else "area"
+    expr = (
+        f"{prefix}area*{function_name}({prefix}sigma,{prefix}gamma)"
+        if intensity == "area"
+        else f"{prefix}height/{function_name}({prefix}sigma,{prefix}gamma)"
+    )
+    other_unit = (signal if intensity == "area" else signal * axis) if options else None
     return _with_computed_quantities(
         source,
         {
@@ -352,12 +384,31 @@ def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
                 expr=f"{prefix}sigma*{_FWHM_PER_SIGMA!r}", **units
             ),
             prefix + "lorentzian_fwhm": Parameter(expr=f"2*{prefix}gamma", **units),
-            prefix + "height": Parameter(
-                expr=f"{prefix}area*{function_name}({prefix}sigma,{prefix}gamma)",
-                **({"unit": signal, "backend_unit": signal} if options else {}),
+            prefix + other: Parameter(
+                expr=expr,
+                **({"unit": other_unit, "backend_unit": other_unit} if options else {}),
             ),
         },
         expression_functions=(
             _PrivateExpressionFunction(function_name, 2, _VoigtCenterDensity()),
         ),
+    )
+
+
+def _voigt_area_model(*, prefix="", axis_unit=None, signal_unit=None):
+    """Qualify private area-normalized Voigt with owned height, no total FWHM."""
+    return _voigt_model(
+        "area", prefix=prefix, axis_unit=axis_unit, signal_unit=signal_unit
+    )
+
+
+def _voigt_height_model(*, prefix="", axis_unit=None, signal_unit=None):
+    """
+    Qualify private height-normalized Voigt with owned area, no total FWHM.
+
+    Names encode each complete prefix to keep composed contexts distinct.
+    No public constructor/default or extended-range numerical policy is implied.
+    """
+    return _voigt_model(
+        "height", prefix=prefix, axis_unit=axis_unit, signal_unit=signal_unit
     )
