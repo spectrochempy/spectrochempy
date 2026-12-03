@@ -168,6 +168,13 @@ Bug Fixes
   and mixing fractions at the float64 SciPy kernel boundary, while retaining
   centered coordinate subtraction. Component widths that overflow or underflow
   to zero during conversion are rejected explicitly. (:pr:`2042`)
+- ``MCRALS`` now returns the iteration with the lowest lack of fit
+  (``reconstruction_error``) when the optimization stops without convergence
+  (``maxdiv`` or ``max_iter``). Previously, the last iteration was returned,
+  even when the fit had degraded since an earlier iteration.
+  ``result.diagnostics["returned_iteration"]`` gives the returned iteration.
+  ``ModelProfile`` arguments keep the state of the last iteration. Converged
+  fits are unchanged. (:pr:`2043`)
 
 - ``sortbydate=False`` now preserves observation order in every assembled
   import group. Previously, the option was consumed by the first merged group,
