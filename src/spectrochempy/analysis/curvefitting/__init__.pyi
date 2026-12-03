@@ -44,6 +44,7 @@ __all__ = [
     "linearregression",
     "model",
     "optimize",
+    "peak_models",
     "simulation",
 ]
 
@@ -84,4 +85,5 @@ from . import _voigt_center
 from . import linearregression
 from . import model
 from . import optimize
+from . import peak_models
 from . import simulation

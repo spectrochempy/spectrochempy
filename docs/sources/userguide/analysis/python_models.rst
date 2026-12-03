@@ -7,11 +7,11 @@ This entry point is for scalar-parameter, real 1D functions; the existing
 ``peaks=...`` and full-grid ``model=callback, parameters=...`` entries retain
 their separate ND contracts.
 
-``GaussianModel`` and ``LinearModel`` construct composable fitting models.
-The lowercase ``scp.gaussian(...)`` evaluates profile values on supplied
-coordinates; it retains its published interface. The model and profile
-calculation reuse the same Gaussian formula, with the conventions below.
-``Model(function, prefix=...)`` still wraps a personal function.
+``GaussianModel``, ``LorentzianModel``, ``PseudoVoigtModel`` and ``VoigtModel``
+construct continuous peak models; ``LinearModel`` adds a background.
+``Model(function, prefix=...)`` wraps a personal function. Lowercase profile
+functions and COMMON retain their published conventions; see the migration
+boundary below.
 
 Two linked peaks and a background
 ---------------------------------
@@ -19,31 +19,94 @@ Two linked peaks and a background
 .. code-block:: python
 
     model = (
-        scp.GaussianModel(prefix="p1_")
-        + scp.GaussianModel(prefix="p2_")
+        scp.GaussianModel(prefix="p1_", height=3, center=1600, fwhm=10)
+        + scp.GaussianModel(prefix="p2_", area=12, center=1630, sigma=4)
         + scp.LinearModel(prefix="bg_")
     )
-    params = model.make_params(p1_center=1600, p2_center=1630)
-    params["p1_width"].set(value=10, min=1, max=30)
-    params["p2_width"].set(expr="p1_width")
+    params = model.make_params()
+    params["p1_fwhm"].set(min=1, max=30)
+    params["p2_sigma"].set(expr="p1_sigma")
     params["p1_center"].set(vary=False)
-    opt = scp.Optimize(model=model, params=params, method="least_squares").fit(ds)
+    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     print(opt.report())
-    print(opt.result.fitted_parameters)
+    print(opt.result.params["p1_area"].value)
 
-``GaussianModel`` uses public names ``amplitude``, ``center`` and ``width``. They
-map to the existing ``gaussianmodel`` parameters ``ampl``, ``pos`` and ``width``.
-Its numerical formula is exactly the existing normalized ``scp.gaussian``:
-sigma is ``width / 2.3548`` and the Gaussian density is multiplied by the
-absolute difference between the first two coordinate samples. On a sufficiently
-extended uniform grid the sample sum approximates ``amplitude``. This parameter
-is neither peak height nor a grid-independent integral. Changing grid spacing
-changes the profile values at a fixed amplitude. No new normalization is implied.
-Width is FWHM in coordinate magnitudes; a varying width requires a strictly
-positive lower bound (default ``1e-12``). A fixed or linked width must also
-remain positive. Center uses coordinate magnitudes. The existing 1D coordinate
-handling, including its precision conventions, is preserved.
+Continuous profile conventions
+------------------------------
+
+Choose exactly one explicit initial value in each alternative group. Supply
+``center`` at construction or in ``make_params`` before fitting. There are no
+physical defaults, guessed centers, default mixtures or implicit width bounds.
+A ``Parameter`` can supply a fixed or linked input instead of a scalar.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Explicit inputs, plus center
+     - Protected computed quantities
+   * - ``GaussianModel``
+     - ``area`` or ``height``; ``fwhm`` or ``sigma``
+     - Other intensity and width
+   * - ``LorentzianModel``
+     - ``area`` or ``height``; ``fwhm`` or ``gamma``
+     - Other intensity and width
+   * - ``PseudoVoigtModel``
+     - ``area`` or ``height``; ``fwhm``; ``gaussian_fraction``
+     - Other intensity
+   * - ``VoigtModel``
+     - ``area`` or ``height``; ``sigma``; ``gamma``
+     - Other intensity, ``gaussian_fwhm``, ``lorentzian_fwhm``
+
+``area`` is the signed integral over the real axis; ``height`` is the signed
+value at the center. Gaussian ``fwhm = sqrt(8*ln(2))*sigma`` is exact, and
+Lorentzian ``fwhm = 2*gamma`` with gamma the HWHM. Values at a coordinate do
+not depend on the sampling step or sampled maximum. Pseudo-Voigt mixes
+unit-area profiles with a common FWHM; ``gaussian_fraction`` is a Gaussian
+**area** fraction, including in height mode. No pseudo-Voigt sigma is defined.
+Voigt convolves Gaussian sigma and Lorentzian gamma; there is no mixture
+fraction or total FWHM output.
+
+A free width requires an explicitly chosen ``min > 0``; a free mixture requires
+explicit bounds within ``[0, 1]``. Fixed or linked zero Voigt widths admit a pure
+profile, but both zero is invalid. All values and intermediate conversions must
+be representable in float64. Voigt also requires representable positive interior
+densities; underflow/overflow is refused rather than rescued by a different kernel.
+The existing coordinate precision and mask handling remain in effect.
+
+Computed nodes are usable in explicit acyclic links, such as ``q_sigma`` linked
+to ``p_sigma`` when the first peak is defined in FWHM. Their definitions are
+owned by the model: overriding their value, expression, bounds, unit or free
+status is rejected during validation. Select a different constructor mode to
+change independent variables. ``initial_params`` remains an independent mutable
+copy; fitted values and eligible local errors use ``result.params``. Cycles,
+unknown references, invalid domains/units and unused auxiliaries are errors.
+No free covariance dimension is added for a computed quantity.
+
+For typed profiles, supply both ``axis_unit`` and ``signal_unit``. Width and
+center use the axis unit, height the signal unit and area their product; the
+fraction is dimensionless. Scalars are magnitudes in kernel units. A typed
+``Parameter`` needs an explicit compatible unit, every typed input its explicit
+``backend_unit``, and every free input its positive ``diagnostic_reference``.
+These are the existing :ref:`M4 rules <python_model_units>`; no units or physical
+scales are inferred from data. A typed background can be an explicitly typed
+personal ``Model`` function.
+
+Published functions and COMMON
+------------------------------
+
+These models replace the development-only ``GaussianModel(amplitude/width)``
+interface before its first release. No alias reinterprets those keywords.
+The published ``scp.gaussian``, ``scp.lorentzian``, ``scp.pseudovoigt``,
+``scp.voigt`` helpers and COMMON shapes keep their historical conventions.
+In particular, normalized Gaussian ``ampl`` includes ``abs(dx)`` and uses
+``sigma=width/2.3548``; it is not the continuous ``area``. On a uniform grid,
+converting values requires ``area=ampl*abs(dx)`` and the exact FWHM implied by
+that sigma. Pseudo-Voigt's historical mixture and sampled Voigt normalization
+also require their own migration qualification. Do not copy amplitudes, widths,
+bounds or links between conventions without that qualification. Published
+migration is separate; existing scripts are not silently converted.
 
 ``LinearModel`` is ``slope*x + intercept`` on absolute coordinates: intercept has
 intensity magnitudes, slope intensity per coordinate magnitude. Unlike the
@@ -101,7 +164,7 @@ values may equal a bound. If a transform-mode fit ends exactly on a bound,
 create another estimator with an interior start or select native mode before
 refitting.
 
-``set(expr="p1_width")`` explicitly links a parameter. Expressions accept full
+``set(expr="p1_fwhm")`` explicitly links a parameter. Expressions accept full
 names, finite numerical literals, parentheses, unary signs, and ``+ - * / **``.
 They may reference free, fixed or other linked parameters, including forward
 references. Without a typed contract, unknown names, cycles, calls, attributes,
@@ -188,7 +251,7 @@ legacy result dictionaries. For example, after the two-peak fit above:
 .. code-block:: python
 
     result = opt.result
-    width = result.params["p2_width"]
+    width = result.params["p2_sigma"]
     print(width.value, width.stderr, width.uncertainty_status)
     print(width.unit, width.kind, width.source_reason)
 
@@ -553,8 +616,9 @@ The numerical boundary is float64. Unsafe integer magnitudes, precision that
 cannot be retained, nonfinite magnitudes and unrepresentable conversions are
 refused. Functions must return finite unmasked numerical vectors, not quantities
 or datasets. This first mode covers personal functions and their additive
-composition; it does not change native ``GaussianModel``/``LinearModel`` profile
-conventions or add unit keywords to those constructors. Points/affine units,
+composition. The continuous peak constructors above provide specialized
+``axis_unit``/``signal_unit`` declarations; ``LinearModel`` keeps its numerical
+constructor, with typed backgrounds available through ``Model``. Points/affine units,
 ND contracts and global multispectrum fitting keep their separate scope.
 
 Optimize copies configuration on entry. ``initial_params`` and

@@ -20,7 +20,10 @@ SpectroChemPy API.
 
 _LAZY_IMPORTS = {
     "Model": "spectrochempy.analysis.curvefitting.model",
-    "GaussianModel": "spectrochempy.analysis.curvefitting.model",
+    "GaussianModel": "spectrochempy.analysis.curvefitting.peak_models",
+    "LorentzianModel": "spectrochempy.analysis.curvefitting.peak_models",
+    "PseudoVoigtModel": "spectrochempy.analysis.curvefitting.peak_models",
+    "VoigtModel": "spectrochempy.analysis.curvefitting.peak_models",
     "LinearModel": "spectrochempy.analysis.curvefitting.model",
     "Parameter": "spectrochempy.analysis.curvefitting.model",
     "Parameters": "spectrochempy.analysis.curvefitting.model",

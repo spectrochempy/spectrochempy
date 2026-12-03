@@ -12,7 +12,9 @@ def dataset(x, values, mask=None):
 
 
 def test_model_names_are_explicit_without_unpublished_aliases():
-    assert scp.GaussianModel is model_module.GaussianModel
+    from spectrochempy.analysis.curvefitting import peak_models
+
+    assert scp.GaussianModel is peak_models.GaussianModel
     assert scp.LinearModel is model_module.LinearModel
     for name in ("Gaussian", "Linear"):
         assert name not in dir(scp)
@@ -102,8 +104,8 @@ def test_two_linked_peaks_and_linear_background_match_common(descending, masked)
         mask[[2, 48, 100]] = True
     data = dataset(x, y, mask)
     model = (
-        scp.GaussianModel(prefix="p1_")
-        + scp.GaussianModel(prefix="p2_")
+        scp.Model(model_module._gaussian, prefix="p1_")
+        + scp.Model(model_module._gaussian, prefix="p2_")
         + scp.LinearModel(prefix="bg_")
     )
     params = model.make_params(
@@ -166,14 +168,16 @@ def test_two_linked_peaks_and_linear_background_match_common(descending, masked)
 
 
 def test_parameter_identity_never_implies_sharing_and_prefix_collisions_fail():
-    model = scp.GaussianModel(prefix="one_") + scp.GaussianModel(prefix="two_")
+    model = scp.GaussianModel(
+        area=1, fwhm=1, center=0, prefix="one_"
+    ) + scp.GaussianModel(area=1, fwhm=1, center=0, prefix="two_")
     shared = scp.Parameter(value=2)
-    params = model.make_params(one_amplitude=shared, two_amplitude=shared)
-    params["one_amplitude"].set(value=3)
-    assert params["two_amplitude"].value == 2
+    params = model.make_params(one_area=shared, two_area=shared)
+    params["one_area"].set(value=3)
+    assert params["two_area"].value == 2
     assert shared.value == 2
     with pytest.raises(ValueError, match="prefix"):
-        _ = scp.GaussianModel() + scp.GaussianModel()
+        _ = scp.GaussianModel(area=1, sigma=1) + scp.GaussianModel(area=1, sigma=1)
     with pytest.raises(ValueError, match="prefix"):
         _ = model + scp.LinearModel(prefix="one_")
 
@@ -308,7 +312,8 @@ def test_invalid_parameter_configuration_and_capabilities():
         scp.Model(lambda x, a: a * x).make_params()
     with pytest.raises(ValueError):
         scp.Optimize(
-            model=scp.GaussianModel(), params=scp.GaussianModel().make_params(width=-1)
+            model=scp.GaussianModel(area=1, center=0, fwhm=1),
+            params=scp.GaussianModel(area=1, center=0, fwhm=1).make_params(fwhm=-1),
         )
 
 

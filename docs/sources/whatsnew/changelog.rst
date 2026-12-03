@@ -19,6 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Composable continuous ``GaussianModel``, ``LorentzianModel``,
+  ``PseudoVoigtModel`` and ``VoigtModel`` use explicit area/height and width
+  parameterizations, optional complete units and protected computed quantities
+  usable in acyclic links. The unpublished Gaussian model interface is replaced;
+  published profile functions and COMMON retain their conventions (:issue:`1989`).
+
 - The documentation Search button includes registered external plugin documentation
   alongside Core by default, with optional project filters and explicit version
   mappings. The separate Core + NMR search menu entry is removed. (:pr:`2067`)
