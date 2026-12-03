@@ -206,6 +206,14 @@ class _ALSState:
     # Augmented data structure (None for simple 2D)
     augmentation: _AugmentedStructure | None = None
 
+    # truncated SVD of X with n_components triplets, kept as its two factors
+    # (scores ``U_k * s_k`` and loadings ``Vt_k``), and the relative error of
+    # this reconstruction (lowest-error bilinear model with n_components
+    # components); None / NaN if the SVD could not be computed
+    svd_scores: np.ndarray | None = None
+    svd_loadings: np.ndarray | None = None
+    svd_reconstruction_error: float = np.nan
+
     # per-iteration snapshots, refreshed at every ALS step
     C_constrained: np.ndarray | None = None
     C_ls: np.ndarray | None = None
@@ -863,6 +871,29 @@ class MCRALS(DecompositionAnalysis):
     same relative, dimensionless convention as their tolerances. The final
     message identifies the stopping diagnostic, its value, and its tolerance.
     When an earlier iteration is returned, a last message gives it.
+
+    Two further diagnostics compare the fit with the truncated (uncentered)
+    SVD of ``X`` with ``n_components`` components; they are informative only
+    and never stop the optimization.
+    ``result.diagnostics["svd_reconstruction_error"]`` is the relative
+    reconstruction error of this SVD, ``||X - X_svd|| / ||X||``. No bilinear
+    model with this number of components, constrained or not, reconstructs
+    ``X`` better, so it is a lower bound of ``reconstruction_error`` (up to
+    rounding). When ``n_components`` is much smaller than the dimensions of
+    ``X``, a ``reconstruction_error`` far above this bound means that the
+    optimization stopped early or in a local minimum, or that the
+    constraints or the initial guess do not suit the data. With nearly as
+    many components as rows or columns, the SVD also fits the noise and the
+    bound tends to zero, so the comparison is no longer informative.
+    ``result.diagnostics["svd_distance"]`` is the relative distance between
+    the MCR-ALS and SVD reconstructions, ``||C @ St - X_svd|| / ||X_svd||``
+    (the "PCA" lack of fit of MCR-ALS 2.0, here as a fraction, not a
+    percentage). It is small when the model reproduces the part of ``X`` kept
+    by the SVD; it is less informative when the last kept singular values are
+    close to the next ones (number of components too large), because
+    ``X_svd`` is then poorly determined. Both values are printed in the INFO
+    log, ``svd_distance`` at each iteration.
+    For augmented data, the SVD is that of the whole augmented matrix.
 
     The appropriate tolerance depends on the problem (noise, initial guess,
     constraints): no value is right for all data sets. As the residual can
@@ -2180,17 +2211,28 @@ and `St`.
         Build the transient ``_ALSState`` for a fit and emit the log header.
 
         Pre-positions the convergence counters so the first iteration is
-        executed. The log columns use the same relative quantities as the
-        three public stopping tolerances.
+        executed. The ``reconstruction_error``, ``residual_change`` and
+        ``profile_change`` log columns use the same relative quantities as the
+        three public stopping tolerances; ``svd_distance`` is informative only.
         """
         C, St = Y
         n_components = self._n_components
+        svd_scores, svd_loadings = self._truncated_svd(X, n_components)
+        if svd_scores is None:
+            svd_error = np.nan
+        else:
+            svd_error = self._relative_error(X, svd_scores @ svd_loadings)
 
         info_(
-            "***                         ALS optimisation log                         ***"
+            f"Truncated SVD reconstruction error with {n_components} components "
+            f"(lower bound of reconstruction_error): {svd_error:.6e}"
         )
-        info_("#iter  reconstruction_error  residual_change  profile_change  trend")
-        info_("-----------------------------------------------------------------------")
+        info_(f"{'***  ALS optimisation log  ***':^81s}")
+        info_(
+            "#iter  reconstruction_error  svd_distance  residual_change  "
+            "profile_change  trend"
+        )
+        info_("-" * 81)
 
         return _ALSState(
             X=X,
@@ -2204,7 +2246,69 @@ and `St`.
             previous_C=C.copy(),
             previous_St=St.copy(),
             augmentation=getattr(self, "_augmented_structure", None),
+            svd_scores=svd_scores,
+            svd_loadings=svd_loadings,
+            svd_reconstruction_error=svd_error,
         )
+
+    @staticmethod
+    def _relative_error(reference, approximation):
+        """Return ``||approximation - reference||_F / ||reference||_F``."""
+        reference_norm = np.linalg.norm(reference, "fro")
+        residual_norm = np.linalg.norm(approximation - reference, "fro")
+        if reference_norm <= np.finfo(float).eps:
+            return 0.0 if residual_norm <= np.finfo(float).eps else np.inf
+        return float(residual_norm / reference_norm)
+
+    @staticmethod
+    def _truncated_svd(X, n_components):
+        """
+        Return the scores and loadings of the truncated SVD of ``X``.
+
+        The uncentered truncated SVD with ``n_components`` triplets is the
+        bilinear model with the lowest reconstruction error for this number
+        of components (Eckart-Young), with or without constraints. Large
+        matrices with few components use ARPACK (``scipy.sparse.linalg.svds``)
+        with a fixed starting vector, for a deterministic result; the others
+        use the full LAPACK SVD. Returns ``(None, None)`` if the decomposition
+        fails.
+        """
+        X = np.asarray(X, dtype=float)
+        n_small = min(X.shape)
+        k = min(n_components, n_small)
+        if not np.any(X):
+            return np.zeros((X.shape[0], k)), np.zeros((k, X.shape[1]))
+        try:
+            if X.size >= 1_000_000 and 10 * k <= n_small:
+                U, s, Vt = scipy.sparse.linalg.svds(
+                    X, k=k, v0=np.ones(n_small) / np.sqrt(n_small)
+                )
+                order = np.argsort(s)[::-1]
+                U, s, Vt = U[:, order], s[order], Vt[order]
+            else:
+                U, s, Vt = np.linalg.svd(X, full_matrices=False)
+                U, s, Vt = U[:, :k], s[:k], Vt[:k].copy()
+        except (np.linalg.LinAlgError, scipy.sparse.linalg.ArpackError):
+            return None, None
+        return U * s, Vt
+
+    @staticmethod
+    def _distance_to_svd(C, St, scores, loadings):
+        """
+        Return ``||C @ St - X_svd|| / ||X_svd||``, or NaN without SVD.
+
+        ``X_svd = scores @ loadings`` and ``C @ St`` are subtracted through a
+        single product of stacked factors, without forming both matrices.
+        ``||X_svd||`` equals ``||scores||`` (orthonormal loadings).
+        """
+        if scores is None:
+            return np.nan
+        difference = np.hstack([C, -scores]) @ np.vstack([St, loadings])
+        svd_norm = np.linalg.norm(scores, "fro")
+        difference_norm = np.linalg.norm(difference, "fro")
+        if svd_norm <= np.finfo(float).eps:
+            return 0.0 if difference_norm <= np.finfo(float).eps else np.inf
+        return float(difference_norm / svd_norm)
 
     # -- constraint pipeline ---------------------------------------------------
     #
@@ -2671,8 +2775,12 @@ and `St`.
             trend = "up"
         else:
             trend = "flat"
+        svd_distance = self._distance_to_svd(
+            state.C, state.St, state.svd_scores, state.svd_loadings
+        )
         info_(
             f"{state.niter:5d}  {state.reconstruction_error:20.6e}  "
+            f"{svd_distance:12.6e}  "
             f"{state.residual_change:15.6e}  {state.profile_change:14.6e}  "
             f"{trend:>5s}",
         )
@@ -2803,6 +2911,10 @@ and `St`.
             "residual_std": state.stdev,
             "converged": state.converged,
             "convergence_reason": state.convergence_reason,
+            "svd_reconstruction_error": state.svd_reconstruction_error,
+            "svd_distance": self._distance_to_svd(
+                state.C, state.St, state.svd_scores, state.svd_loadings
+            ),
         }
 
         # Constraint diagnostics: distance from each raw, unconstrained LS
