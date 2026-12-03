@@ -8,16 +8,14 @@ height and area are continuous physical quantities, independent of sampling.
 The DSL remains available for the same canonical fitting infrastructure.
 """
 
-import math
-
 import numpy as np
 
 import spectrochempy as scp
 
 x = scp.Coord.linspace(1560, 1680, 481, units="cm^-1")
 grid = scp.linspace(1560, 1680, 481, coordset=[x])
-observed = 3 * scp.exp(-4 * math.log(2) * ((grid - 1600) / 10) ** 2)
-observed += 2 * scp.exp(-4 * math.log(2) * ((grid - 1630) / 10) ** 2)
+observed = 3 * scp.exp(-4 * np.log(2) * ((grid - 1600) / 10) ** 2)
+observed += 2 * scp.exp(-4 * np.log(2) * ((grid - 1630) / 10) ** 2)
 observed += 0.00003 * grid - 0.04
 observed += scp.normal(scale=0.002, size=observed.shape, seed=42, coordset=[x])
 observed.title = "intensity"
