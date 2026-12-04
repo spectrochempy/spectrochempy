@@ -8,7 +8,6 @@ An unmarked COMMON script keeps its historical conventions. The continuous
 script is numerical 1D; it does not infer a unit contract from the data.
 """
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import spectrochempy as scp
@@ -52,7 +51,7 @@ _ = opt.plot()
 print("Initial text preserved:", opt.initial_script == script)
 print(opt.script)
 with TemporaryDirectory() as folder:
-    target = Path(folder) / "definition.txt"
+    target = scp.pathclean(folder) / "definition.txt"
     _ = target.write_text(opt.script, encoding="utf-8")
     restored = scp.Optimize(
         script=target.read_text(encoding="utf-8"), bounds_mode="native", dry=True

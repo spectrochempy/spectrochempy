@@ -1,8 +1,7 @@
 {
   "schema": 1,
   "data_repository": "spectrochempy/spectrochempy_data",
-  "data_base_commit": "bd9b61453c68e630935acd4f578ae45bae445aaf",
-  "data_local_addition": "ramandata/hoyer_hess_2024 (unchanged Zenodo bytes)",
+  "data_base_commit": "98b76457610cb706f02995a4f4841535c1b765d8",
   "files": {
     "galacticdata/BENZENE.SPC": {
       "bytes": 7912,
@@ -191,6 +190,14 @@
     "ramandata/labspec/subdir/LiNbWO6-90-V.txt": {
       "bytes": 16848,
       "sha256": "6d13c878d4bdbd1eefaae6d2404f10861da6b019955035874b914be43b44c261"
+    },
+    "ramandata/openspecy/README.md": {
+      "bytes": 996,
+      "sha256": "13c408978063f689e5ab2bafd431ff6aef3a6f22d7abaf38ddf03b380a0d69cf"
+    },
+    "ramandata/openspecy/raman_hdpe.dx": {
+      "bytes": 11425,
+      "sha256": "fc626c5e4e7522b6e4cc21ed2e346347e0b213edf2e6ba5b8e59bcabb30525b2"
     },
     "ramandata/wire/depth.wdf": {
       "bytes": 236302,

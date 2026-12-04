@@ -233,11 +233,10 @@ _ = ax.set_title(r"Beer-Lambert: $A = \epsilon c l$")
 # before the display step, so combining `output` with `show=True` is safe.
 
 # %%
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 with TemporaryDirectory() as tmpdir:
-    png_path = Path(tmpdir) / "spectrum.png"
+    png_path = scp.pathclean(tmpdir) / "spectrum.png"
     _ = ds1.plot_pen(output=png_path, show=False)
     print(f"wrote {png_path.name}: {png_path.stat().st_size} bytes")
 
@@ -254,7 +253,7 @@ with TemporaryDirectory() as tmpdir:
         projections="x",
         projection_data={"x": references},
         projection_kwargs={"x": reference_options},
-        output=Path(tmpdir) / "complete_panels.png",
+        output=scp.pathclean(tmpdir) / "complete_panels.png",
         show=False,
     )
 
@@ -264,9 +263,9 @@ with TemporaryDirectory() as tmpdir:
 
 # %%
 with TemporaryDirectory() as tmpdir:
-    _ = ds1.plot(output=Path(tmpdir) / "spectrum.svg", show=False)
-    _ = ds1.plot(output=Path(tmpdir) / "spectrum.pdf", show=False)
-    print(sorted(p.name for p in Path(tmpdir).iterdir()))
+    _ = ds1.plot(output=scp.pathclean(tmpdir) / "spectrum.svg", show=False)
+    _ = ds1.plot(output=scp.pathclean(tmpdir) / "spectrum.pdf", show=False)
+    print(sorted(p.name for p in scp.pathclean(tmpdir).iterdir()))
 
 # %% [markdown]
 # The resolution, background, and bounding box of the written files come from
@@ -282,7 +281,7 @@ print("savefig transparent:", prefs.savefig_transparent)
 # %%
 prefs.savefig_dpi = 150
 with TemporaryDirectory() as tmpdir:
-    _ = ds1.plot(output=Path(tmpdir) / "high_resolution.png", show=False)
+    _ = ds1.plot(output=scp.pathclean(tmpdir) / "high_resolution.png", show=False)
 prefs.savefig_dpi = 300  # restore the default
 
 # %% [markdown]
@@ -292,7 +291,7 @@ prefs.savefig_dpi = 300  # restore the default
 # %%
 with TemporaryDirectory() as tmpdir:
     ax = ds1.plot(show=False)
-    ax.figure.savefig(Path(tmpdir) / "manual.pdf", bbox_inches="tight")
+    ax.figure.savefig(scp.pathclean(tmpdir) / "manual.pdf", bbox_inches="tight")
 
 # %% [markdown]
 # ## Reproducibility

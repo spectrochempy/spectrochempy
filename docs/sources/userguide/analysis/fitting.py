@@ -35,7 +35,6 @@
 
 # %%
 import spectrochempy as scp
-from spectrochempy import ur
 
 # %% [markdown]
 # ## Solving a linear equation using the least square method (LSTSQ)
@@ -56,8 +55,8 @@ def func(t, v, var):
 time = scp.Coord.linspace(0, 10, 20, title="time", units="hour")
 d = scp.fromfunction(
     func,
-    v=100.0 * ur("km/hr"),
-    var=60.0 * ur("km"),
+    v=100.0 * scp.ur("km/hr"),
+    var=60.0 * scp.ur("km"),
     # extra arguments passed to the function v, var
     coordset=scp.CoordSet(t=time),
     name="mydataset",
@@ -139,8 +138,8 @@ def func(t, a, var):
 time = scp.Coord.linspace(0, 10, 20, title="time", units="hour")
 d2 = scp.NDDataset.fromfunction(
     func,
-    a=100.0 * ur("km/hr^2"),
-    var=60.0 * ur("km"),
+    a=100.0 * scp.ur("km/hr^2"),
+    var=60.0 * scp.ur("km"),
     # extra arguments passed to the function v, var
     coordset=scp.CoordSet(t=time),
     name="mydataset",

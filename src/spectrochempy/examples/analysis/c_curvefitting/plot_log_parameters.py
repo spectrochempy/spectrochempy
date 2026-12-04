@@ -10,13 +10,11 @@ magnitudes; the observations, masks and plotting use SpectroChemPy datasets.
 This is a curve-fitting example, not a kinetic-mechanism engine.
 """
 
-import numpy as np
-
 import spectrochempy as scp
 
 
 def decay(x, amplitude=2.0, rate=0.1, offset=0.0):
-    return amplitude * np.exp(-rate * x) + offset
+    return amplitude * scp.exp(-rate * x) + offset
 
 
 time = scp.linspace(

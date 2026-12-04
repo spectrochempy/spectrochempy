@@ -56,7 +56,6 @@ _ = scp.plot_multiple(method="scatter", datasets=datasets, labels=labels, legend
 # figure, legend included, written before any display step. ``str`` and
 # ``pathlib.Path`` are both accepted, and the format follows the extension.
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 with TemporaryDirectory() as tmpdir:
@@ -65,7 +64,7 @@ with TemporaryDirectory() as tmpdir:
         datasets=datasets,
         labels=labels,
         legend="best",
-        output=Path(tmpdir) / "overlay.png",
+        output=scp.pathclean(tmpdir) / "overlay.png",
         show=False,
     )
     # `output` also works on `dataset.plot` and on `multiplot`.

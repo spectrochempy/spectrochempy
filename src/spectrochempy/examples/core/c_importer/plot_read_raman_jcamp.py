@@ -11,15 +11,10 @@ The `OpenSpecy JSON
 was converted to JCAMP-DX without changing its measured pairs.
 """
 
-from importlib.resources import as_file
-from importlib.resources import files
-
 import spectrochempy as scp
 
 # %%
 # Read the explicit Raman shifts and intensities on the measured grid.
-reference = files("spectrochempy.data").joinpath("gallery", "raman_hdpe.dx")
-with as_file(reference) as filename:
-    spectrum = scp.read_jcamp(filename)
+spectrum = scp.read_jcamp("ramandata/openspecy/raman_hdpe.dx")
 
 _ = spectrum.plot()

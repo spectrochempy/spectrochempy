@@ -31,9 +31,7 @@ import spectrochempy as scp
 ds = scp.read("irdata/nh4y-activation.spg")
 
 # List style files in the stylesheets directory
-from pathlib import Path
-
-styles_dir = Path(scp.preferences.stylesheets)
+styles_dir = scp.pathclean(scp.preferences.stylesheets)
 print("Available styles:")
 for f in sorted(styles_dir.glob("*.mplstyle")):
     print(f"  - {f.stem}")

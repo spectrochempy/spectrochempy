@@ -27,14 +27,9 @@
 # For 1D and 2D datasets, you can adjust how lines appear:
 
 # %%
-import os
-from pathlib import Path
-
 import spectrochempy as scp
 
-TEST_FILE = Path(os.environ.get("TEST_FILE", "irdata/nh4y-activation.spg"))
-
-ds = scp.read(TEST_FILE)
+ds = scp.read("irdata/nh4y-activation.spg")
 
 # %% [markdown]
 # ### Color

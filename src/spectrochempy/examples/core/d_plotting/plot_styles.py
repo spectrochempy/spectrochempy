@@ -12,8 +12,6 @@ This example shows how to switch between built-in plotting styles for a single
 dataset without changing the plotting code itself.
 """
 
-from pathlib import Path
-
 import spectrochempy as scp
 
 # %%
@@ -21,7 +19,7 @@ import spectrochempy as scp
 # -------------------------
 dataset = scp.read("irdata/nh4y-activation.spg")[0]
 
-styles_dir = Path(scp.preferences.stylesheets)
+styles_dir = scp.pathclean(scp.preferences.stylesheets)
 available_styles = sorted(f.stem for f in styles_dir.glob("*.mplstyle"))
 print(available_styles[:8])
 

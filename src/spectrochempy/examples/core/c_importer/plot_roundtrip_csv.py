@@ -10,7 +10,6 @@ in the same order. To keep the exported file for Excel, pass a path in your
 working directory to ``write_csv``.
 """
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import spectrochempy as scp
@@ -18,17 +17,16 @@ import spectrochempy as scp
 # %%
 # Create a spectrum with one coordinate and one value per row in the CSV file.
 x = scp.Coord.linspace(1800.0, 1400.0, 101, title="wavenumber", units="cm^-1")
-spectrum = scp.NDDataset(
-    scp.gaussian(x.data, pos=1650.0, width=35.0, normalized=False),
-    coordset=[x],
-    title="absorbance",
-    units="absorbance",
-)
+spectrum = scp.gaussian(x, pos=1650.0, width=35.0, normalized=False)
+spectrum.title = "absorbance"
+spectrum.units = "absorbance"
 
 # %%
 # Use an explicit delimiter for both export and import.
 with TemporaryDirectory() as directory:
-    filename = spectrum.write_csv(Path(directory) / "spectrum.csv", delimiter=",")
+    filename = spectrum.write_csv(
+        scp.pathclean(directory) / "spectrum.csv", delimiter=","
+    )
     restored = scp.read_csv(filename, csv_delimiter=",")
 
 # %%

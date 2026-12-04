@@ -41,7 +41,6 @@
 # bridge between detection and fitting.
 
 # %%
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import spectrochempy as scp
@@ -133,7 +132,7 @@ table.columns
 
 # %%
 with TemporaryDirectory() as tmpdir:
-    csv_path = Path(tmpdir) / "nh4y-oh-peaks.csv"
+    csv_path = scp.pathclean(tmpdir) / "nh4y-oh-peaks.csv"
     _ = table.to_csv(csv_path)
     preview = "\n".join(csv_path.read_text(encoding="utf-8").splitlines()[:4])
 
