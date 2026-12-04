@@ -10,8 +10,8 @@ their separate ND contracts.
 ``GaussianModel``, ``LorentzianModel``, ``PseudoVoigtModel`` and ``VoigtModel``
 construct continuous peak models; ``LinearModel`` adds a background.
 ``Model(function, prefix=...)`` wraps a personal function. Lowercase profile
-functions and COMMON retain their published conventions; see the migration
-boundary below.
+functions also evaluate these continuous kernels directly; their legacy calls
+remain available during deprecation. COMMON retains its published conventions.
 
 Two linked peaks and a background
 ---------------------------------
@@ -98,15 +98,56 @@ Published functions and COMMON
 
 These models replace the development-only ``GaussianModel(amplitude/width)``
 interface before its first release. No alias reinterprets those keywords.
-The published ``scp.gaussian``, ``scp.lorentzian``, ``scp.pseudovoigt``,
-``scp.voigt`` helpers and COMMON shapes keep their historical conventions.
-In particular, normalized Gaussian ``ampl`` includes ``abs(dx)`` and uses
-``sigma=width/2.3548``; it is not the continuous ``area``. On a uniform grid,
-converting values requires ``area=ampl*abs(dx)`` and the exact FWHM implied by
-that sigma. Pseudo-Voigt's historical mixture and sampled Voigt normalization
-also require their own migration qualification. Do not copy amplitudes, widths,
-bounds or links between conventions without that qualification. Published
-migration is separate; existing scripts are not silently converted.
+The ``scp.gaussian``, ``scp.lorentzian``, ``scp.pseudovoigt`` and ``scp.voigt``
+helpers evaluate the same continuous kernels directly, without constructing an
+estimator. Supply ``center``, exactly one of ``height``/``area``, and the same
+explicit width/fraction choices as the corresponding model above. Voigt uses
+both ``sigma`` and ``gamma``, with either zero allowed but not both; there is no
+total Voigt FWHM. Pseudo-Voigt uses a Gaussian **area** fraction and a common
+exact FWHM, also in height mode.
+
+.. code-block:: python
+
+    x = scp.Coord.linspace(1560, 1680, 481, units="cm^-1")
+    peak = scp.gaussian(
+        x, center=1600, height=1.0, sigma=12.0,
+        axis_unit="cm^-1", signal_unit="dimensionless",
+    )
+    _ = peak.plot()
+
+Bare numerical vectors need no units in untyped mode. For quantities or
+unit-bearing coordinates/datasets, declare both ``axis_unit`` and
+``signal_unit`` explicitly. They specify computation units; area has units
+signal times axis. Compatible quantities are converted on copies. Unknown
+units and affine units are refused in this first continuous function contract.
+``Coord`` and one-dimensional ``NDDataset`` inputs return independent datasets,
+retaining abscissa coordinates, units and masks. A dataset uses its coordinate
+when present, otherwise its data as abscissae. Numerical vectors return arrays,
+or quantities when explicit units are supplied. The entire coordinate vector
+must be finite, including masked positions. Changing grid spacing does not
+rescale a continuous area or height.
+
+Historical positional calls, omitted historical defaults and the old keywords
+``ampl``, ``pos``, ``width``, ``ratio`` and ``normalized`` remain available with
+``DeprecationWarning``. No removal version is scheduled. These calls retain
+their historical numerical kernel and return contract; classes such as
+``gaussianmodel`` and COMMON are unchanged. Any mix of historical and continuous
+parameters is rejected, including a historical positional value with a new
+keyword. For example, ``height=1, width=2`` and ``ampl=1, sigma=2`` are errors.
+Both ``height`` and ``area``, or both alternative widths, are errors even if
+consistent. Unknown keywords are errors in either convention; they are no
+longer silently ignored.
+
+In particular, normalized historical Gaussian ``ampl`` includes
+``abs(x[1]-x[0])`` and uses ``sigma=width/2.3548``; it is not continuous
+``area`` or the exact new ``fwhm``. Reproducing fixed values requires the
+actual first grid step (also on irregular/inverted grids), not a quadrature
+rule. Historical pseudo-Voigt uses distinct exact Gaussian/Lorentzian widths;
+its fraction does not automatically transfer to the continuous area fraction.
+Voigt's old ``ratio`` partitions convolution widths, and its non-normalized
+height depends on the sampled maximum. Do not copy amplitudes, widths, bounds
+or links between conventions without the corresponding qualification. Existing
+scripts are not silently converted by this function transition.
 
 ``LinearModel`` is ``slope*x + intercept`` on absolute coordinates: intercept has
 intensity magnitudes, slope intensity per coordinate magnitude. Unlike the

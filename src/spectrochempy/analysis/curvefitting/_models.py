@@ -162,154 +162,376 @@ def polynomial(x, offset=0.0, slope=0.0, ampl=1.0, **kwargs):
     return result + linear
 
 
-def gaussian(x, ampl=1.0, pos=0.0, width=1.0, normalized=True, **kwargs):
+class _ProfileUnspecified:
+    def __repr__(self):
+        return "unspecified"
+
+
+_PROFILE_UNSPECIFIED = _ProfileUnspecified()
+
+
+def _profile_function(family, model, x, legacy, continuous, unknown):
+    if unknown:
+        raise TypeError(f"Unexpected {family} parameters: {', '.join(sorted(unknown))}")
+    old = {k: v for k, v in legacy.items() if v is not _PROFILE_UNSPECIFIED}
+    new = {k: v for k, v in continuous.items() if v is not _PROFILE_UNSPECIFIED}
+    if old and new:
+        raise TypeError("Do not mix legacy and continuous profile parameters")
+    if new:
+        if "center" not in new:
+            raise TypeError("Continuous profiles require an explicit center")
+        groups = [("height", "area")]
+        if family == "gaussian":
+            groups.append(("sigma", "fwhm"))
+        elif family == "lorentzian":
+            groups.append(("gamma", "fwhm"))
+        else:
+            for name in (
+                ("fwhm", "gaussian_fraction")
+                if family == "pseudovoigt"
+                else ("sigma", "gamma")
+            ):
+                if name not in new:
+                    raise TypeError(f"Continuous {family} requires an explicit {name}")
+        for group in groups:
+            if sum(name in new for name in group) != 1:
+                raise TypeError(f"Supply exactly one of {' or '.join(group)}")
+        from spectrochempy.analysis.curvefitting import _profile_functions
+
+        return getattr(_profile_functions, "_" + family)(x, **new)
+    from spectrochempy.utils.decorators import warn_deprecated
+
+    warn_deprecated(
+        family,
+        subject=f"The legacy parameter convention of `scp.{family}`",
+        kind="",
+        policy=True,
+        extra_msg="Use explicit center, height or area, and the continuous profile widths. "
+        "No removal version is scheduled; legacy ampl/width/normalized are not physical aliases.",
+        stacklevel=4,
+    )
+    defaults = {"ampl": 1.0, "pos": 0.0, "width": 1.0, "normalized": True}
+    if "ratio" in legacy:
+        defaults["ratio"] = 0.5
+    return _evaluate_model(model, x, name=family, **{**defaults, **old})
+
+
+def gaussian(
+    x,
+    ampl=_PROFILE_UNSPECIFIED,
+    pos=_PROFILE_UNSPECIFIED,
+    width=_PROFILE_UNSPECIFIED,
+    normalized=_PROFILE_UNSPECIFIED,
+    *,
+    center=_PROFILE_UNSPECIFIED,
+    height=_PROFILE_UNSPECIFIED,
+    area=_PROFILE_UNSPECIFIED,
+    sigma=_PROFILE_UNSPECIFIED,
+    fwhm=_PROFILE_UNSPECIFIED,
+    axis_unit=_PROFILE_UNSPECIFIED,
+    signal_unit=_PROFILE_UNSPECIFIED,
+    **kwargs,
+):
     """
-    Return a Gaussian profile.
+    Return a Gaussian profile with explicit continuous conventions.
 
     Parameters
     ----------
-    x : array-like or Coord
-        Abscissa values.
-    ampl : float, optional
-        Amplitude. When *normalized* is ``True`` (default) this scales the
-        area under the curve. When *normalized* is ``False`` this is the peak
-        height.
-    pos : float, optional
-        Position of the peak centre.
-    width : float, optional
-        Full width at half maximum (FWHM).
-    normalized : bool, optional
-        If ``True`` (default) the profile is normalized so that its integral
-        is approximately *ampl*. If ``False`` the peak value is exactly
-        *ampl*.
+    x : array-like, Coord or NDDataset
+        One-dimensional abscissae. A dataset uses its coordinate when present,
+        otherwise its data. Continuous SCP inputs retain coordinates and masks.
+    center : float or Quantity
+        Explicit peak center in the axis unit.
+    height, area : float or Quantity, optional
+        Supply exactly one signed intensity: height at center or continuous
+        integral over the real line. No sampling-step normalization is applied.
+    sigma, fwhm : float or Quantity, optional
+        Supply exactly one: sigma (standard deviation) or exact fwhm.
+        Physical values are explicit and use the same kernels as fitting models.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require this complete
+        multiplicative contract; unknown and affine units are refused.
+    ampl, pos, width, normalized : optional
+        Deprecated historical convention. Positional calls and omitted legacy
+        defaults retain their historical results with DeprecationWarning.
+        Do not combine any historical parameter with continuous keywords.
+        Legacy Gaussian sigma is width/2.3548; normalized=True includes the
+        first grid step and ampl is not an alias for continuous area.
     **kwargs
-        Additional keyword arguments forwarded to the model evaluator.
+        Unknown parameters are rejected in both conventions.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Continuous numerical inputs return arrays (quantities in typed mode);
+        Coord and dataset inputs return an independent dataset. Historical
+        calls retain their historical return contract.
+
+    Notes
+    -----
+    Legacy parameters remain supported during deprecation; no removal version
+    is scheduled. Historical COMMON shapes and Optimize options are unchanged.
+    See the Python models guide for the conventions and migration examples.
     """
-    return _evaluate_model(
+    return _profile_function(
+        "gaussian",
         gaussianmodel,
         x,
-        name="gaussian",
-        ampl=ampl,
-        pos=pos,
-        width=width,
-        normalized=normalized,
-        **kwargs,
+        {"ampl": ampl, "pos": pos, "width": width, "normalized": normalized},
+        {
+            "center": center,
+            "height": height,
+            "area": area,
+            "sigma": sigma,
+            "fwhm": fwhm,
+            "axis_unit": axis_unit,
+            "signal_unit": signal_unit,
+        },
+        kwargs,
     )
 
 
-def lorentzian(x, ampl=1.0, pos=0.0, width=1.0, normalized=True, **kwargs):
+def lorentzian(
+    x,
+    ampl=_PROFILE_UNSPECIFIED,
+    pos=_PROFILE_UNSPECIFIED,
+    width=_PROFILE_UNSPECIFIED,
+    normalized=_PROFILE_UNSPECIFIED,
+    *,
+    center=_PROFILE_UNSPECIFIED,
+    height=_PROFILE_UNSPECIFIED,
+    area=_PROFILE_UNSPECIFIED,
+    gamma=_PROFILE_UNSPECIFIED,
+    fwhm=_PROFILE_UNSPECIFIED,
+    axis_unit=_PROFILE_UNSPECIFIED,
+    signal_unit=_PROFILE_UNSPECIFIED,
+    **kwargs,
+):
     """
-    Return a Lorentzian profile.
+    Return a Lorentzian profile with explicit continuous conventions.
 
     Parameters
     ----------
-    x : array-like or Coord
-        Abscissa values.
-    ampl : float, optional
-        Amplitude. When *normalized* is ``True`` (default) this scales the
-        area under the curve. When *normalized* is ``False`` this is the peak
-        height.
-    pos : float, optional
-        Position of the peak centre.
-    width : float, optional
-        Full width at half maximum (FWHM).
-    normalized : bool, optional
-        If ``True`` (default) the profile is normalized so that its integral
-        is approximately *ampl*. If ``False`` the peak value is exactly
-        *ampl*.
+    x : array-like, Coord or NDDataset
+        One-dimensional abscissae. A dataset uses its coordinate when present,
+        otherwise its data. Continuous SCP inputs retain coordinates and masks.
+    center : float or Quantity
+        Explicit peak center in the axis unit.
+    height, area : float or Quantity, optional
+        Supply exactly one signed intensity: height at center or continuous
+        integral over the real line. No sampling-step normalization is applied.
+    gamma, fwhm : float or Quantity, optional
+        Supply exactly one: gamma (HWHM) or exact fwhm.
+        Physical values are explicit and use the same kernels as fitting models.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require this complete
+        multiplicative contract; unknown and affine units are refused.
+    ampl, pos, width, normalized : optional
+        Deprecated historical convention. Positional calls and omitted legacy
+        defaults retain their historical results with DeprecationWarning.
+        Do not combine any historical parameter with continuous keywords.
+        Legacy Gaussian sigma is width/2.3548; normalized=True includes the
+        first grid step and ampl is not an alias for continuous area.
     **kwargs
-        Additional keyword arguments forwarded to the model evaluator.
+        Unknown parameters are rejected in both conventions.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Continuous numerical inputs return arrays (quantities in typed mode);
+        Coord and dataset inputs return an independent dataset. Historical
+        calls retain their historical return contract.
+
+    Notes
+    -----
+    Legacy parameters remain supported during deprecation; no removal version
+    is scheduled. Historical COMMON shapes and Optimize options are unchanged.
+    See the Python models guide for the conventions and migration examples.
     """
-    return _evaluate_model(
+    return _profile_function(
+        "lorentzian",
         lorentzianmodel,
         x,
-        name="lorentzian",
-        ampl=ampl,
-        pos=pos,
-        width=width,
-        normalized=normalized,
-        **kwargs,
+        {"ampl": ampl, "pos": pos, "width": width, "normalized": normalized},
+        {
+            "center": center,
+            "height": height,
+            "area": area,
+            "gamma": gamma,
+            "fwhm": fwhm,
+            "axis_unit": axis_unit,
+            "signal_unit": signal_unit,
+        },
+        kwargs,
     )
 
 
-def pseudovoigt(x, ampl=1.0, pos=0.0, width=1.0, ratio=0.5, normalized=True, **kwargs):
+def pseudovoigt(
+    x,
+    ampl=_PROFILE_UNSPECIFIED,
+    pos=_PROFILE_UNSPECIFIED,
+    width=_PROFILE_UNSPECIFIED,
+    ratio=_PROFILE_UNSPECIFIED,
+    normalized=_PROFILE_UNSPECIFIED,
+    *,
+    center=_PROFILE_UNSPECIFIED,
+    height=_PROFILE_UNSPECIFIED,
+    area=_PROFILE_UNSPECIFIED,
+    fwhm=_PROFILE_UNSPECIFIED,
+    gaussian_fraction=_PROFILE_UNSPECIFIED,
+    axis_unit=_PROFILE_UNSPECIFIED,
+    signal_unit=_PROFILE_UNSPECIFIED,
+    **kwargs,
+):
     """
-    Return a pseudo-Voigt profile.
-
-    The pseudo-Voigt profile is a linear combination of Lorentzian and
-    Gaussian profiles sharing the same centre and FWHM.
+    Return a pseudo-Voigt profile with explicit continuous conventions.
 
     Parameters
     ----------
-    x : array-like or Coord
-        Abscissa values.
-    ampl : float, optional
-        Amplitude. When *normalized* is ``True`` (default) this scales the
-        area under the curve. When *normalized* is ``False`` this is the peak
-        height.
-    pos : float, optional
-        Position of the peak centre.
-    width : float, optional
-        Full width at half maximum (FWHM).
-    ratio : float, optional
-        Ratio of Gaussian to Lorentzian character (0 = pure Lorentzian,
-        1 = pure Gaussian).
-    normalized : bool, optional
-        If ``True`` (default) the profile is normalized so that its integral
-        is approximately *ampl*. If ``False`` the peak value is exactly
-        *ampl*.
+    x : array-like, Coord or NDDataset
+        One-dimensional abscissae. A dataset uses its coordinate when present,
+        otherwise its data. Continuous SCP inputs retain coordinates and masks.
+    center : float or Quantity
+        Explicit peak center in the axis unit.
+    height, area : float or Quantity, optional
+        Supply exactly one signed intensity: height at center or continuous
+        integral over the real line. No sampling-step normalization is applied.
+    fwhm, gaussian_fraction : float or Quantity, optional
+        Supply one exact common fwhm and a Gaussian area fraction in [0, 1].
+        Physical values are explicit and use the same kernels as fitting models.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require this complete
+        multiplicative contract; unknown and affine units are refused.
+    ampl, pos, width, ratio, normalized : optional
+        Deprecated historical convention. Positional calls and omitted legacy
+        defaults retain their historical results with DeprecationWarning.
+        Do not combine any historical parameter with continuous keywords.
+        Legacy Gaussian sigma is width/2.3548; normalized=True includes the
+        first grid step and ampl is not an alias for continuous area.
     **kwargs
-        Additional keyword arguments forwarded to the model evaluator.
+        Unknown parameters are rejected in both conventions.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Continuous numerical inputs return arrays (quantities in typed mode);
+        Coord and dataset inputs return an independent dataset. Historical
+        calls retain their historical return contract.
+
+    Notes
+    -----
+    Legacy parameters remain supported during deprecation; no removal version
+    is scheduled. Historical COMMON shapes and Optimize options are unchanged.
+    See the Python models guide for the conventions and migration examples.
     """
-    return _evaluate_model(
+    return _profile_function(
+        "pseudovoigt",
         pseudovoigtmodel,
         x,
-        name="pseudovoigt",
-        ampl=ampl,
-        pos=pos,
-        width=width,
-        ratio=ratio,
-        normalized=normalized,
-        **kwargs,
+        {
+            "ampl": ampl,
+            "pos": pos,
+            "width": width,
+            "ratio": ratio,
+            "normalized": normalized,
+        },
+        {
+            "center": center,
+            "height": height,
+            "area": area,
+            "fwhm": fwhm,
+            "gaussian_fraction": gaussian_fraction,
+            "axis_unit": axis_unit,
+            "signal_unit": signal_unit,
+        },
+        kwargs,
     )
 
 
-def voigt(x, ampl=1.0, pos=0.0, width=1.0, ratio=0.5, normalized=True, **kwargs):
+def voigt(
+    x,
+    ampl=_PROFILE_UNSPECIFIED,
+    pos=_PROFILE_UNSPECIFIED,
+    width=_PROFILE_UNSPECIFIED,
+    ratio=_PROFILE_UNSPECIFIED,
+    normalized=_PROFILE_UNSPECIFIED,
+    *,
+    center=_PROFILE_UNSPECIFIED,
+    height=_PROFILE_UNSPECIFIED,
+    area=_PROFILE_UNSPECIFIED,
+    sigma=_PROFILE_UNSPECIFIED,
+    gamma=_PROFILE_UNSPECIFIED,
+    axis_unit=_PROFILE_UNSPECIFIED,
+    signal_unit=_PROFILE_UNSPECIFIED,
+    **kwargs,
+):
     """
-    Return a Voigt profile.
+    Return a Voigt profile with explicit continuous conventions.
 
     Parameters
     ----------
-    x : array-like or Coord
-        Abscissa values.
-    ampl : float, optional
-        Amplitude. When *normalized* is ``True`` (default) this scales the
-        area under the curve. When *normalized* is ``False`` this is the peak
-        height.
-    pos : float, optional
-        Position of the peak centre.
-    width : float, optional
-        Full width at half maximum (FWHM).
-    ratio : float, optional
-        Ratio of Gaussian to Lorentzian character (0 = pure Lorentzian,
-        1 = pure Gaussian).
-    normalized : bool, optional
-        If ``True`` (default) the profile is normalized so that its integral
-        is approximately *ampl*. If ``False`` the peak value is exactly
-        *ampl*.
+    x : array-like, Coord or NDDataset
+        One-dimensional abscissae. A dataset uses its coordinate when present,
+        otherwise its data. Continuous SCP inputs retain coordinates and masks.
+    center : float or Quantity
+        Explicit peak center in the axis unit.
+    height, area : float or Quantity, optional
+        Supply exactly one signed intensity: height at center or continuous
+        integral over the real line. No sampling-step normalization is applied.
+    sigma, gamma : float or Quantity, optional
+        Supply both Gaussian sigma and Lorentzian gamma of convolution. Either
+        may be zero, but not both; no total Voigt FWHM is defined.
+        Physical values are explicit and use the same kernels as fitting models.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require this complete
+        multiplicative contract; unknown and affine units are refused.
+    ampl, pos, width, ratio, normalized : optional
+        Deprecated historical convention. Positional calls and omitted legacy
+        defaults retain their historical results with DeprecationWarning.
+        Do not combine any historical parameter with continuous keywords.
+        Legacy Gaussian sigma is width/2.3548; normalized=True includes the
+        first grid step and ampl is not an alias for continuous area.
     **kwargs
-        Additional keyword arguments forwarded to the model evaluator.
+        Unknown parameters are rejected in both conventions.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Continuous numerical inputs return arrays (quantities in typed mode);
+        Coord and dataset inputs return an independent dataset. Historical
+        calls retain their historical return contract.
+
+    Notes
+    -----
+    Legacy parameters remain supported during deprecation; no removal version
+    is scheduled. Historical COMMON shapes and Optimize options are unchanged.
+    See the Python models guide for the conventions and migration examples.
     """
-    return _evaluate_model(
+    return _profile_function(
+        "voigt",
         voigtmodel,
         x,
-        name="voigt",
-        ampl=ampl,
-        pos=pos,
-        width=width,
-        ratio=ratio,
-        normalized=normalized,
-        **kwargs,
+        {
+            "ampl": ampl,
+            "pos": pos,
+            "width": width,
+            "ratio": ratio,
+            "normalized": normalized,
+        },
+        {
+            "center": center,
+            "height": height,
+            "area": area,
+            "sigma": sigma,
+            "gamma": gamma,
+            "axis_unit": axis_unit,
+            "signal_unit": signal_unit,
+        },
+        kwargs,
     )
 
 

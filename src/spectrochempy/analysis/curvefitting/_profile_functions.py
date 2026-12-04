@@ -1,7 +1,7 @@
 """
-Private continuous-function boundary; published helpers remain unchanged.
+Continuous-function boundary shared by public helpers and private qualifications.
 
-This prototype reuses the model kernels without constructing an estimator.
+This boundary reuses the model kernels without constructing an estimator.
 Intensity modes and Gaussian/Lorentzian width alternatives are exclusive.
 All physical values are explicit. Bare magnitudes
 use the declared axis/signal units in typed mode; quantities are converted on
@@ -14,7 +14,8 @@ Coord/dataset inputs return a new dataset with copied abscissae and masks.
 Fallback abscissae are stored directly in a non-rounding coordinate, bypassing
 Coord's approximate linearization as well as display rounding.
 Numerical vectors return arrays, or quantities when explicit units are supplied.
-No public signature, transition policy or continuous DSL dialect is activated.
+Public helper dispatch keeps legacy calculations separate during deprecation.
+No continuous DSL dialect is activated by this boundary.
 Pseudo-Voigt takes an explicit Gaussian area fraction and one common FWHM.
 Voigt takes Gaussian sigma and Lorentzian gamma, including either pure limit;
 both zero is refused. No total Voigt FWHM or historical ratio is inferred.

@@ -15,6 +15,12 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``gaussian``, ``lorentzian``, ``pseudovoigt`` and ``voigt`` evaluate the fitting
+  models' continuous kernels with explicit ``center``, ``height`` or ``area``
+  and physical widths, including a complete optional unit contract. Historical
+  calls keep their results with ``DeprecationWarning``; mixed conventions and
+  unknown keywords are rejected. No removal version is scheduled.
+
 - ``NDDataset.to_coord()`` converts one-dimensional values (including singleton
   dimensions) to an independent coordinate without rounding or linearization,
   with optional title and unit conversion. Multidimensional datasets and masked
