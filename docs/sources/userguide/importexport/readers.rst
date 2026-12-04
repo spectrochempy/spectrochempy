@@ -84,6 +84,37 @@ are outside this mode. The default ``layout="xy"`` retains the first signal
 only and warns about extra data columns, preserving existing workflows.
 Multidimensional CSV writing is unchanged.
 
+Selecting a column from a mixed CSV table
+--------------------------------------------------
+
+Use ``column="pressure_torr"`` to extract a numeric column by its header name
+even when the other columns contain spectrum titles, dates or notes:
+
+.. code-block:: python
+
+   values = scp.read_csv(
+       scp.preferences.datadir / "irdata/CO@Mo_Al2O3_pressures.csv",
+       column="pressure_torr",
+       units="torr",
+   )
+   pressure = values.to_coord(title="pressure", units="torr")
+
+The result is a single-series ``NDDataset`` with shape ``(1, n_rows)`` and
+an integer ``x`` coordinate, preserving file order. Its title defaults to
+the selected header name. Names are matched after stripping surrounding
+whitespace. The header must be non-numeric and the selected name unique;
+the table must be rectangular and contain data. Missing or non-numeric values
+in the selected column raise an error. Other columns are not converted.
+Units must be supplied explicitly; units and physical coordinates are not
+inferred from other columns. Use the default ``layout="xy"`` and omit
+``origin`` with this option.
+
+``to_coord()`` converts the dataset values into an independent coordinate,
+without rounding or regularizing their spacing. Units are retained or converted
+to the requested units. Singleton dimensions are removed; genuinely
+multidimensional datasets and masked values are rejected. The dataset's existing
+axis coordinates are not used as the new coordinate values.
+
 Automatic merging
 -----------------
 
