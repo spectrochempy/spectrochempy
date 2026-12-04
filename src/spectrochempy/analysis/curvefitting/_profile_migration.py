@@ -1,5 +1,5 @@
 """
-Private numerical Gauss/Lorentz migration drafts, never automatic dispatch.
+Private numerical profile migration drafts, never automatic dispatch.
 
 The original independent variables, bounds and qualified M1 expression semantics
 are retained. Continuous area/width quantities are owned canonical expressions.
@@ -11,6 +11,13 @@ diagnostic probes. Initial agreement is not a proof over a whole feasible domain
 Changing a returned configuration defines another problem; the per-call guard
 still applies. Units, sampled-height mode, automatic options, other profiles and
 serialization/dialect migration remain outside this private increment.
+
+The separate pseudo-Voigt entry recomposes historical Gaussian and Lorentzian
+terms with their distinct exact widths. It retains ampl/pos/width/ratio as source
+coordinates, rather than approximating the curve by a common-FWHM model.
+Ratio domains must be declared in [0, 1], directly or through COMMON aliases.
+Numerical reproduction is guarded on the sum at each evaluation. This does not
+qualify arbitrary ratio expressions, units, other historical modes or Voigt.
 """
 
 import ast
@@ -31,6 +38,7 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import (
 )
 from spectrochempy.analysis.curvefitting._models import gaussianmodel
 from spectrochempy.analysis.curvefitting._models import lorentzianmodel
+from spectrochempy.analysis.curvefitting._models import pseudovoigtmodel
 from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
@@ -48,24 +56,15 @@ class _MigrationKernel:
     rtol: float
     atol: float
 
-    def __call__(self, x, ampl, pos, width):
+    def _grid(self, x):
         x = _vector(x, 1.0)
         if not np.array_equal(x, self.grid):
             raise ValueError("Migration requires the original full evaluation grid")
-        ampl, pos, width = (_scalar(v, 1.0) for v in (ampl, pos, width))
-        if width <= 0:
-            raise ValueError("Migration width must be strictly positive")
-        delta = float(abs(x[1] - x[0]))
-        factor = _GAUSSIAN_SCALE if self.family == "gaussian" else 2.0
-        area, size = ampl * delta, width / factor
-        if not math.isfinite(area) or (ampl != 0 and area == 0) or size <= 0:
-            raise ValueError("Migration conversion outside qualified numerical range")
-        target = _ContinuousPeak(
-            self.family, "area", "sigma" if self.family == "gaussian" else "gamma"
-        )(x, area, pos, size)
-        source = (gaussianmodel if self.family == "gaussian" else lorentzianmodel)()
+        return x
+
+    def _checked(self, x, target, source, args):
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            old = source.f(x, ampl, pos, width)
+            old = source.f(x, *args)
             error = np.abs(target - old)
             budget = self.atol + self.rtol * np.abs(old)
         if not np.all(np.isfinite(old)) or not np.all(np.isfinite(budget)):
@@ -77,8 +76,75 @@ class _MigrationKernel:
             )
         return target
 
+    def __call__(self, x, ampl, pos, width):
+        x = self._grid(x)
+        ampl, pos, width = (_scalar(v, 1.0) for v in (ampl, pos, width))
+        if width <= 0:
+            raise ValueError("Migration width must be strictly positive")
+        delta = float(abs(x[1] - x[0]))
+        factor = _GAUSSIAN_SCALE if self.family == "gaussian" else 2.0
+        area, size = ampl * delta, width / factor
+        if not math.isfinite(area) or (ampl != 0 and area == 0) or size <= 0:
+            raise ValueError("Migration conversion outside qualified numerical range")
+        target = _ContinuousPeak(
+            self.family, "area", "sigma" if self.family == "gaussian" else "gamma"
+        )(x, area, pos, size)
+        return self._checked(
+            x,
+            target,
+            (gaussianmodel if self.family == "gaussian" else lorentzianmodel)(),
+            (ampl, pos, width),
+        )
+
     def _validate_profile_parameters(self, configured, initial, prefix):
         _validate_profile_width(configured, initial, prefix, "width")
+
+
+@dataclass(frozen=True)
+class _MigrationPseudoVoigtKernel(_MigrationKernel):
+    def __call__(self, x, ampl, pos, width, ratio):
+        x = self._grid(x)
+        ampl, pos, width, ratio = (_scalar(v, 1.0) for v in (ampl, pos, width, ratio))
+        if width <= 0 or not 0 <= ratio <= 1:
+            raise ValueError("Migration requires width > 0 and ratio in [0, 1]")
+        area = ampl * float(abs(x[1] - x[0]))
+        gaussian_area, lorentzian_area = area * ratio, area * (1 - ratio)
+        if (
+            not all(math.isfinite(v) for v in (area, gaussian_area, lorentzian_area))
+            or (ampl != 0 and area == 0)
+            or (
+                area != 0
+                and (
+                    (ratio != 0 and gaussian_area == 0)
+                    or (ratio != 1 and lorentzian_area == 0)
+                )
+            )
+        ):
+            raise ValueError("Migration conversion outside qualified numerical range")
+        gaussian = _ContinuousPeak("gaussian", "area", "sigma")(
+            x, gaussian_area, pos, width / _GAUSSIAN_SCALE
+        )
+        lorentzian = _ContinuousPeak("lorentzian", "area", "gamma")(
+            x, lorentzian_area, pos, width / 2
+        )
+        with np.errstate(over="ignore", invalid="ignore"):
+            target = _vector(gaussian + lorentzian, 1.0)
+        return self._checked(x, target, pseudovoigtmodel(), (ampl, pos, width, ratio))
+
+    def _validate_profile_parameters(self, configured, initial, prefix):
+        super()._validate_profile_parameters(configured, initial, prefix)
+        parameter = configured["ratio"]
+        if "ratio" in initial and not 0 <= initial["ratio"] <= 1:
+            raise ValueError(f"Migration ratio {prefix + 'ratio'!r} must lie in [0, 1]")
+        if parameter.vary and (
+            parameter.min is None
+            or parameter.max is None
+            or parameter.min < 0
+            or parameter.max > 1
+        ):
+            raise ValueError(
+                "A varying migration ratio requires explicit bounds within [0, 1]"
+            )
 
 
 @dataclass(frozen=True)
@@ -102,23 +168,47 @@ class _MigrationDraft:
         return self._params.copy()
 
 
-def _positive_width(parameter, common):
+def _alias_terminal(parameter, common, message):
     active = set()
     while parameter.reference is not None:
         name = parameter.reference.strip()
         if name not in common or name in active:
-            raise ValueError(
-                "Migration width links require a positive COMMON alias chain"
-            )
+            raise ValueError(message)
         active.add(name)
         parameter = common[name]
+    return parameter
+
+
+def _positive_width(parameter, common):
+    parameter = _alias_terminal(
+        parameter, common, "Migration width links require a positive COMMON alias chain"
+    )
     value = _scalar(parameter.value, 1.0)
     lower = parameter.bounds[0]
     if value <= 0 or (parameter.vary and (lower is None or lower <= 0)):
         raise ValueError("Migration requires a strictly positive width domain")
 
 
-def _migrate_gauss_lorentz(
+def _bounded_ratio(parameter, common):
+    parameter = _alias_terminal(
+        parameter, common, "Migration ratio links require a bounded COMMON alias chain"
+    )
+    value = _scalar(parameter.value, 1.0)
+    lower, upper = parameter.bounds
+    if not 0 <= value <= 1 or (
+        parameter.vary
+        and (
+            lower is None
+            or upper is None
+            or _scalar(lower, 1.0) < 0
+            or _scalar(upper, 1.0) > 1
+        )
+    ):
+        raise ValueError("Migration requires a ratio domain within [0, 1]")
+
+
+def _migrate_profiles(
+    allow_pseudovoigt,
     script,
     grid,
     *,
@@ -158,10 +248,25 @@ def _migrate_gauss_lorentz(
     if not spec.components or spec.expvars or spec.expnumber != 1:
         raise ValueError("Migration requires scalar 1D components")
     for component in spec.components:
-        if component.model_name not in ("gaussianmodel", "lorentzianmodel"):
-            raise ValueError("Migration only accepts Gaussian/Lorentzian shapes")
-        if set(component.params) != {"ampl", "pos", "width"}:
-            raise ValueError("Migration shapes require exactly ampl, pos and width")
+        if component.model_name == "pseudovoigtmodel" and allow_pseudovoigt:
+            expected = {"ampl", "pos", "width", "ratio"}
+        elif component.model_name in ("gaussianmodel", "lorentzianmodel"):
+            expected = {"ampl", "pos", "width"}
+        else:
+            shapes = (
+                "Gaussian/Lorentzian/pseudo-Voigt"
+                if allow_pseudovoigt
+                else "Gaussian/Lorentzian"
+            )
+            raise ValueError(f"Migration only accepts {shapes} shapes")
+        if set(component.params) != expected:
+            raise ValueError(
+                f"Migration shape requires exactly {', '.join(sorted(expected))}"
+            )
+    if allow_pseudovoigt and not any(
+        c.model_name == "pseudovoigtmodel" for c in spec.components
+    ):
+        raise ValueError("Pseudo-Voigt migration requires a pseudo-Voigt component")
     plan = _compile_parameter_plan(spec)
     if plan.fallback:
         raise ValueError(
@@ -169,6 +274,8 @@ def _migrate_gauss_lorentz(
         )
     for component in spec.components:
         _positive_width(component.params["width"], spec.common_params)
+        if component.model_name == "pseudovoigtmodel":
+            _bounded_ratio(component.params["ratio"], spec.common_params)
     names = {name: "common_" + name for name in spec.common_params}
     for index, component in enumerate(spec.components):
         for name in component.params:
@@ -209,6 +316,31 @@ def _migrate_gauss_lorentz(
     quantities = {}
     for index, component in enumerate(spec.components):
         prefix = f"p{index}_"
+        if component.model_name == "pseudovoigtmodel":
+            part = Model(
+                _MigrationPseudoVoigtKernel("pseudovoigt", tuple(x), rtol, atol),
+                prefix=prefix,
+            )
+            model = part if model is None else model + part
+            sigma, gamma = f"{prefix}width/{_GAUSSIAN_SCALE!r}", f"{prefix}width/2"
+            gn = _ContinuousPeak("gaussian", "area", "sigma")._normalization
+            ln = _ContinuousPeak("lorentzian", "area", "gamma")._normalization
+            expr = {
+                "area": f"{prefix}ampl*{delta!r}",
+                "center": f"{prefix}pos",
+                "gaussian_fraction": f"{prefix}ratio",
+                "gaussian_area": f"{prefix}area*{prefix}ratio",
+                "lorentzian_area": f"{prefix}area*(1-{prefix}ratio)",
+                "gaussian_sigma": sigma,
+                "lorentzian_gamma": gamma,
+                "gaussian_fwhm": f"({sigma})*{_FWHM_PER_SIGMA!r}",
+                "lorentzian_fwhm": f"{prefix}width",
+                "height": f"{prefix}gaussian_area*{gn!r}/({sigma})+{prefix}lorentzian_area*{ln!r}/({gamma})",
+            }
+            quantities.update(
+                {prefix + key: Parameter(expr=value) for key, value in expr.items()}
+            )
+            continue
         family = "gaussian" if component.model_name == "gaussianmodel" else "lorentzian"
         part = Model(_MigrationKernel(family, tuple(x), rtol, atol), prefix=prefix)
         model = part if model is None else model + part
@@ -266,4 +398,62 @@ def _migrate_gauss_lorentz(
         plan.free_names,
         model,
         params,
+    )
+
+
+def _migrate_gauss_lorentz(
+    script,
+    grid,
+    *,
+    source_version,
+    rtol,
+    atol,
+    amplitude_mode,
+    autobase,
+    autoampl,
+    constraints=None,
+    usermodels=None,
+):
+    """Keep the original private Gauss/Lorentz-only admission contract."""
+    return _migrate_profiles(
+        False,
+        script,
+        grid,
+        source_version=source_version,
+        rtol=rtol,
+        atol=atol,
+        amplitude_mode=amplitude_mode,
+        autobase=autobase,
+        autoampl=autoampl,
+        constraints=constraints,
+        usermodels=usermodels,
+    )
+
+
+def _migrate_pseudovoigt(
+    script,
+    grid,
+    *,
+    source_version,
+    rtol,
+    atol,
+    amplitude_mode,
+    autobase,
+    autoampl,
+    constraints=None,
+    usermodels=None,
+):
+    """Propose a guarded historical pseudo-Voigt recomposition, optionally with G/L."""
+    return _migrate_profiles(
+        True,
+        script,
+        grid,
+        source_version=source_version,
+        rtol=rtol,
+        atol=atol,
+        amplitude_mode=amplitude_mode,
+        autobase=autobase,
+        autoampl=autoampl,
+        constraints=constraints,
+        usermodels=usermodels,
     )
