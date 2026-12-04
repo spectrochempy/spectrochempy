@@ -14,6 +14,7 @@ __all__ = [
     "_computed_model",
     "_continuous_definition",
     "_continuous_profiles",
+    "_continuous_script",
     "_continuous_spec",
     "_coordinate_context",
     "_coordinate_declarations",
@@ -59,6 +60,7 @@ from . import _centered_coordinates
 from . import _computed_model
 from . import _continuous_definition
 from . import _continuous_profiles
+from . import _continuous_script
 from . import _continuous_spec
 from . import _coordinate_context
 from . import _coordinate_declarations

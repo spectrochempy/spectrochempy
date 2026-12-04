@@ -24,6 +24,16 @@ from spectrochempy.analysis.curvefitting import _fit_backend
 from spectrochempy.analysis.curvefitting import _models as models_
 from spectrochempy.analysis.curvefitting._callable_spec import _callable_model_spec
 from spectrochempy.analysis.curvefitting._callable_spec import _callable_models_spec
+from spectrochempy.analysis.curvefitting._continuous_script import (
+    _parse_continuous_script,
+)
+from spectrochempy.analysis.curvefitting._continuous_script import (
+    _render_continuous_script,
+)
+from spectrochempy.analysis.curvefitting._continuous_script import _script_conventions
+from spectrochempy.analysis.curvefitting._continuous_spec import (
+    _lower_continuous_profiles,
+)
 from spectrochempy.analysis.curvefitting._coordinate_declarations import (
     _prepare_callback_coordinates,
 )
@@ -458,6 +468,19 @@ def _parse_script_to_modelspec(script, usermodels=None):
     errors. This is the architectural parser entry point; compatibility helpers
     may derive ``FitParameters`` from the returned model spec when needed.
     """
+    try:
+        kind, body = _script_conventions(script)
+        if kind == "continuous-1":
+            return _parse_continuous_script(script), []
+        script = body
+    except ValueError as error:
+        return _FitModelSpec(), [
+            ScriptError(
+                getattr(error, "line", 1),
+                getattr(error, "text", script),
+                getattr(error, "message", str(error)),
+            )
+        ]
     spec = _FitModelSpec()
     errors = []
 
@@ -1165,6 +1188,25 @@ class Optimize(DecompositionAnalysis):
 
         # call the super class for initialisation of the configuration parameters
         # to do before anything else!
+        self._continuous_definition = None
+        self._initial_script = None
+        self._script_kind = None
+        continuous_source, initial_script = None, None
+        script_input = kwargs.get("script", "")
+        kind, _ = (
+            _script_conventions(script_input)
+            if isinstance(script_input, str)
+            else (None, script_input)
+        )
+        if kind == "continuous-1":
+            if model is not None or params is not None:
+                raise ValueError(
+                    "Continuous scripts cannot be combined with model or params"
+                )
+            initial_script = kwargs.pop("script")
+            continuous_source = _parse_continuous_script(initial_script)
+            draft = _lower_continuous_profiles(continuous_source)
+            model, params = draft.model, draft.params
         native_coordinates = (
             parameter_coordinates is not None
             and peaks is not None
@@ -1299,6 +1341,22 @@ class Optimize(DecompositionAnalysis):
                 self._python_units = unit_backend
                 self._unit_backend_configuration = unit_backend.configuration
         self._validate_bounds_mode()
+        if continuous_source is not None:
+            self._continuous_definition = deepcopy(continuous_source)
+            self._initial_script = initial_script
+            self._script_kind = "continuous-1"
+            self._set_rendered_script(initial_script, initial=True)
+
+    @property
+    def initial_script(self):
+        """
+        Original continuous-1 script text, or None for other fitting routes.
+
+        This read-only initial definition is independent of the adjusted script.
+        A refit uses the current prepared parameters; create a new Optimize from
+        this text to restart from the original declarations.
+        """
+        return getattr(self, "_initial_script", None)
 
     def _validate_bounds_mode(self):
         """Validate the selected policy without changing parameter declarations."""
@@ -1832,6 +1890,11 @@ class Optimize(DecompositionAnalysis):
             raise ValueError(
                 "Create another Optimize to replace a Python model with a script"
             )
+        kind, _ = _script_conventions(proposal.value)
+        if kind == "continuous-1":
+            raise ValueError(
+                "Create another Optimize to select continuous script conventions"
+            )
         spec, errors = _parse_script_to_modelspec(proposal.value, self.usermodels)
         if errors:
             err = errors[0]
@@ -1839,10 +1902,11 @@ class Optimize(DecompositionAnalysis):
         self._model_spec = spec
         self._parameter_plan = None
         self.fp = spec.to_fitparameters()
+        self._script_kind = kind
         return proposal.value
 
     # ----------------------------------------------------------------------------------
-    def _set_rendered_script(self, value):
+    def _set_rendered_script(self, value, *, initial=False):
         """
         Assign the ``script`` trait without re-parsing it into canonical state.
 
@@ -1853,6 +1917,15 @@ class Optimize(DecompositionAnalysis):
         but observers of ``script`` are still notified as for a normal
         assignment (see traitlets ``TraitType.set`` semantics).
         """
+        if not initial and getattr(self, "_continuous_definition", None) is not None:
+            names = self._python_model_configuration[2]
+            values = {
+                name: self._model_spec.common_params[internal].value
+                for name, internal in names.items()
+            }
+            value = _render_continuous_script(self._continuous_definition, values)
+        elif getattr(self, "_script_kind", None) == "legacy-1" and not initial:
+            value = "CONVENTIONS: legacy-1\n" + value
         old = self.script  # materialize the default value when needed
         self._trait_values["script"] = value
         if old != value:
@@ -1944,6 +2017,18 @@ class Optimize(DecompositionAnalysis):
         if script is None:
             script = self.script
 
+        try:
+            kind, _ = _script_conventions(script)
+        except ValueError as error:
+            return [ConstraintError(0, constraints, str(error))]
+        if kind == "continuous-1" and constraints not in (None, {}, []):
+            return [
+                ConstraintError(
+                    0,
+                    constraints,
+                    "Continuous scripts do not accept legacy constraints",
+                )
+            ]
         model_spec, script_errors = _parse_script_to_modelspec(script, self.usermodels)
         if script_errors:
             return [

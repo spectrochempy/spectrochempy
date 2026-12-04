@@ -19,6 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``Optimize`` accepts explicit ``CONVENTIONS: continuous-1`` scripts for the
+  continuous Python profiles and linear backgrounds, with shared parameter links,
+  full-precision adjusted text and an independent read-only ``initial_script``.
+  Unmarked scripts retain their historical behavior; ``legacy-1`` explicitly
+  marks that route.
+
 - ``ActionMassKinetics.integrate()`` accepts time coordinates directly,
   preserving their units, title and labels in the result. Coordinate values
   use the model's existing numerical time convention without implicit unit

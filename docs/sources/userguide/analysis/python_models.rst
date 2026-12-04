@@ -11,7 +11,8 @@ their separate ND contracts.
 construct continuous peak models; ``LinearModel`` adds a background.
 ``Model(function, prefix=...)`` wraps a personal function. Lowercase profile
 functions also evaluate these continuous kernels directly; their legacy calls
-remain available during deprecation. COMMON retains its published conventions.
+remain available during deprecation. Unmarked COMMON scripts retain their published conventions.
+The explicit ``continuous-1`` script entry described below uses the new models.
 
 Two linked peaks and a background
 ---------------------------------
@@ -31,6 +32,97 @@ Two linked peaks and a background
     _ = opt.plot()
     print(opt.report())
     print(opt.result.params["p1_area"].value)
+
+.. _continuous_script_models:
+
+Continuous model scripts
+-----------------------
+
+A script starting with ``CONVENTIONS: continuous-1`` selects the same continuous
+models and parameter graph as the Python entry. Without that header, scripts
+keep their historical conventions. ``CONVENTIONS: legacy-1`` explicitly selects
+the historical route and remains in its adjusted rendering. Unknown versions,
+repeated headers or a header after declarations are errors, never a fallback.
+Comments and blank lines can precede the header.
+
+.. code-block:: python
+
+    script = """CONVENTIONS: continuous-1
+    COMMON:
+        $ shared_sigma: 4, 1, 12
+    MODEL: p1
+    shape: GaussianModel
+        $ height: 3, 0, 10
+        * center: 1600
+        > sigma: shared_sigma
+    MODEL: p2
+    shape: GaussianModel
+        $ area: 18, 0, 100
+        * center: 1630
+        > sigma: p1_sigma
+    MODEL: bg
+    shape: LinearModel
+        * slope: 0
+        $ intercept: 0, -1, 1
+    """
+    opt = scp.Optimize(script=script, bounds_mode="native").fit(ds)
+    print(opt.report())
+    print(opt.result.params["p1_area"].value)
+    _ = opt.plot()
+
+The supported shapes are exactly ``GaussianModel``, ``LorentzianModel``,
+``PseudoVoigtModel``, ``VoigtModel`` and ``LinearModel``. Every physical input
+must be explicit, using the same exclusive groups and conventions in the table
+below. A linear background requires both slope and intercept; it uses absolute
+coordinates rather than the historical centered polynomial baseline.
+
+``$ name: value`` or ``$ name: value, min, max`` declares a free parameter;
+``*`` declares a fixed parameter with the same syntax. ``none`` denotes an absent
+bound. Values and bounds must be finite real literals, including scientific
+notation, within the qualified float64 precision. Expressions belong to
+``> name: expression``, without competing bounds or an initial value.
+Bounds required by a model domain remain explicit.
+
+Labels and COMMON names are lowercase Python identifiers starting with a letter.
+Each component input becomes ``label_name``; COMMON names remain raw. References
+use those complete names, including protected computed quantities. Equal local
+names never imply sharing. Expressions accept names, real numbers, parentheses
+and ``+ - * / **``. Calls, attributes and indexing are rejected. Duplicates,
+unknown names, cycles and attempts to redefine computed quantities are errors.
+
+This first script entry uses numerical magnitudes, without unit inference or
+conversion. Unit fields, logarithmic coordinates, user-defined shapes and
+additional expression functions are not supported here; use the Python entry
+for its qualified typed contracts. The continuous script cannot be combined
+with ``model``, ``params``, ND/grid configuration, legacy constraints,
+``usermodels`` or ``warm_start=True``. Like composable Models, it uses
+``amplitude_mode="area"``, ``autobase=False`` and ``autoampl=False`` when omitted
+and rejects incompatible explicit values. Here ``area`` means raw profile
+calculation; each shape still chooses height or area independently.
+The existing Model method, bounds and initial-domain rules apply: transform
+mode requires strictly interior starts, while native mode admits its qualified
+closed endpoints.
+
+``initial_script`` preserves the original continuous text, including comments
+and line endings. It is read-only and returns ``None`` for other fitting routes.
+``initial_params`` remains an independent initial configuration. After fitting,
+``script`` renders adjusted free values at full float64 precision, preserving
+version, order, bounds, fixed values and original expressions. Computed
+quantities are rebuilt, not written as redundant inputs. The result, reports,
+plots and named uncertainties come from the same ``FitResult`` as Python.
+
+Save ``initial_script`` to preserve the starting definition, or ``script`` to
+retain the adjusted values, as UTF-8 text. Read the text into a new Optimize;
+it does not include datasets, masks, units, solver options or uncertainty data.
+A fitted parameter may lie on a bound that is invalid as a new initial value:
+reloading then reports an error instead of moving the value or changing bounds.
+A refit on the same estimator uses its current prepared parameters, as for a
+Python Model; create another estimator from ``initial_script`` to restart.
+Replacing the script of an existing continuous estimator is refused. Unmarked
+historical scripts keep their assignment and rendering behavior.
+
+For an executable fit and text round trip, see
+:ref:`sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_continuous_script.py`.
 
 Continuous profile conventions
 ------------------------------
