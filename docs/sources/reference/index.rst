@@ -239,6 +239,7 @@ Export a NDDataset
     write_mat
     write_matlab
     to_array
+    NDDataset.to_coord
     NDDataset.to_markdown_report
     to_netcdf
     to_xarray

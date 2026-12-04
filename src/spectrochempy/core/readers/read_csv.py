@@ -184,6 +184,15 @@ def read_csv(*paths, **kwargs):
         coordinate rounding. All series share the dataset's units; arbitrary
         per-column units are not inferred. This layout supports generic CSV
         only: omit ``origin``. Rows and long/tidy layouts are not supported.
+    column : `str`, optional
+        Select one numeric column by its name in a non-numeric header row,
+        ignoring the contents of other columns (which may contain text).
+        Names are matched after stripping surrounding whitespace and must be
+        unique. Returns a single series with an integer x coordinate, in file
+        order. Its title defaults to the selected name; supply ``units``
+        explicitly. Requires a rectangular table with at least one data row,
+        ``layout="xy"`` and no ``origin``. Empty or non-numeric selected cells
+        raise an error; no units or physical coordinates are inferred.
     **kwargs : keyword parameters, optional
         See Other Parameters.
 
@@ -300,6 +309,13 @@ def _read_csv(*args, **kwargs):
         raise ValueError("CSV layout must be 'xy' or 'columns'")
     if layout == "columns" and kwargs.get("origin", ""):
         raise ValueError("CSV layout='columns' requires generic CSV: omit origin")
+    column = kwargs.get("column")
+    if column is not None:
+        if not isinstance(column, str) or not column.strip():
+            raise ValueError("CSV column must be a non-empty string")
+        column = column.strip()
+        if layout != "xy" or kwargs.get("origin", ""):
+            raise ValueError("CSV column requires layout='xy' and no origin")
     delimiter = kwargs.get("csv_delimiter", prefs.csv_delimiter)
 
     fid, kwargs = _openfid(filename, mode="r", **kwargs)
@@ -332,6 +348,22 @@ def _read_csv(*args, **kwargs):
         header = d[0]
         header_metadata = _parse_spectrochempy_csv_header(d[0])
         d = d[1:]
+
+    if column is not None:
+        if header is None:
+            raise ValueError("CSV column selection requires a non-numeric header")
+        names = [name.strip() for name in header]
+        if column not in names:
+            raise ValueError(f"CSV column {column!r} not found in header")
+        if names.count(column) != 1:
+            raise ValueError(f"CSV column {column!r} is ambiguous in header")
+        if not d or any(len(row) != len(header) for row in d):
+            raise ValueError(
+                "CSV column selection requires a non-empty rectangular table"
+            )
+        index = names.index(column)
+        d = [[row[index]] for row in d]
+        header_metadata = {}
 
     if layout == "columns":
         if not d or len(d[0]) < 2:
@@ -414,10 +446,12 @@ def _read_csv(*args, **kwargs):
     name = filename.stem
     dataset.filename = filename
     dataset.name = kwargs.get("name", name)
-    dataset.title = kwargs.get("title", None)
+    dataset.title = kwargs.get("title", column)
     dataset.units = kwargs.get("units", None)
     dataset.description = kwargs.get("description", '"name" ' + "read from .csv file")
     dataset.history = f"Imported CSV file {filename.name}"
+    if column is not None:
+        dataset.history = f"Selected CSV column {column!r}"
 
     if kwargs.get("title", None) is None and "dataset_title" in header_metadata:
         dataset.title = header_metadata["dataset_title"]
