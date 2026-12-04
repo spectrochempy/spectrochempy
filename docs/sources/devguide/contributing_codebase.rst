@@ -406,3 +406,67 @@ The sections are organised in two groups:
   - ``PERF:`` — performance improvements in internal or developer-facing paths
   - ``MAINT:`` — maintenance, refactoring, cleanup
   - ``REL:`` — release-process or release-engineering changes
+
+Private continuous fitting declarations
+--------------------------------------
+
+The private ``analysis.curvefitting._continuous_spec`` adapter accepts explicitly
+continuous, numerical ``_FitModelSpec`` objects. It lowers them into the existing
+Python ``Model``/``Parameters`` graph, including protected computed quantities,
+and uses the same ``Optimize`` infrastructure. It never parses script text or
+changes the historical ``Optimize._from_model_spec`` route.
+
+The qualified input groups are explicit:
+
+.. list-table:: Private declaration groups
+   :header-rows: 1
+
+   * - Component identifier
+     - Required local fields
+   * - ``gaussianmodel``
+     - ``center``, one of ``height``/``area``, one of ``sigma``/``fwhm``
+   * - ``lorentzianmodel``
+     - ``center``, one of ``height``/``area``, one of ``gamma``/``fwhm``
+   * - ``pseudovoigtmodel``
+     - ``center``, one of ``height``/``area``, ``fwhm``, ``gaussian_fraction``
+   * - ``voigtmodel``
+     - ``center``, one of ``height``/``area``, ``sigma``, ``gamma``
+   * - ``linearmodel``
+     - ``slope``, ``intercept``
+
+Each label becomes a unique ``label_`` prefix. COMMON names remain raw names;
+references use full prefixed names or COMMON names. Sharing requires an explicit
+relation. Factories enforce the existing Python model domains, bounds, protected
+quantities and expression rules. Pseudo-Voigt uses a Gaussian *area* fraction and
+an exact common FWHM; Voigt uses convolution widths, including qualified
+fixed/linked pure limits, without a total-FWHM parameter. The linear component is
+``slope*x + intercept`` on absolute coordinate magnitudes. It is an explicitly
+fitted additive component, distinct from the centered historical
+``polynomialbaseline`` and automatic ``autobase`` elimination.
+
+``_continuous_definition`` qualifies a detached initial-declaration snapshot:
+``_dump_continuous_definition`` writes finite JSON text and
+``_load_continuous_definition`` returns a fresh lowered draft plus inert JSON
+provenance. Component/parameter order, finite scalar values at float64 precision,
+bounds, vary flags and original reference strings survive the round trip.
+Computed quantities and private function contexts are rebuilt by the factories,
+not serialized as executable definitions. Returned model/parameter/source views
+are copied. Loading rejects unknown tags or fields, duplicate names or JSON
+fields, incompatible declarations and unsupported metadata instead of silently
+discarding them.
+
+The snapshot tag is internal qualification machinery, not a public file-format
+or DSL-version decision. Provenance can retain original text and source labels
+but does not cause that text to be interpreted. The snapshot contains the initial
+configuration, not fitted values, datasets, masks, solver options, a complete
+migration dossier or a persistent ``FitResult``. Numerical declarations do not
+acquire units, log coordinates or functions from provenance. Public script
+syntax, selection and persistence require a separate accepted contract.
+
+The regression bank is in ``test_continuous_spec.py``,
+``test_continuous_convolution_spec.py``, ``test_continuous_linear_spec.py`` and
+``test_continuous_definition.py`` under ``tests/test_analysis/test_curvefitting``.
+It compares direct Python fits on the same grids/masks, parameters, covariance
+and named errors, exercises independent copies/refits and invalid declarations,
+and checks full-precision snapshot round trips. Historical COMMON remains on its
+own compatibility route throughout.

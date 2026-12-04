@@ -1,5 +1,5 @@
 """
-Private lowering of explicitly continuous, numerical symmetric-profile declarations.
+Private lowering of explicitly continuous, numerical symmetric-profile and linear declarations.
 
 This entry accepts an existing canonical declaration object, never script text.
 Calling it explicitly selects continuous profile semantics; it neither detects a
@@ -10,6 +10,8 @@ canonical Python expression graph, not historical flat-name aliases or textual
 substitution. Duplicate prefixes and collisions with owned/input names are
 refused by the existing model contract. Public script markers, versions, parsing, rendering, loading,
 units, asymmetric shapes and automatic options remain outside this qualification.
+The explicit linear component uses slope*x + intercept on absolute coordinates;
+it does not reinterpret polynomialbaseline or Optimize autobase.
 Pseudo-Voigt uses a Gaussian area fraction and exact common FWHM; Voigt has
 independent convolution sigma/gamma (including fixed/linked pure limits), no
 mixture ratio or total FWHM. Owned center-density function contexts come from
@@ -26,6 +28,7 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import (
 from spectrochempy.analysis.curvefitting._continuous_profiles import _voigt_model
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
+from spectrochempy.analysis.curvefitting.model import LinearModel
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
 from spectrochempy.analysis.curvefitting.model import Parameters
@@ -79,53 +82,63 @@ def _lower_continuous_profiles(source):
         )
     model, inputs = None, {}
     for component in source.components:
-        families = {
-            "gaussianmodel": "gaussian",
-            "lorentzianmodel": "lorentzian",
-            "pseudovoigtmodel": "pseudovoigt",
-            "voigtmodel": "voigt",
-        }
-        if component.model_name not in families:
-            raise ValueError(
-                "Continuous lowering only accepts the four symmetric profiles"
-            )
         if not component.label:
             raise ValueError(
                 "Continuous profiles require explicit unique component labels"
             )
-        family = families[component.model_name]
-        intensities = set(component.params) & {"height", "area"}
-        widths = (
-            set(component.params)
-            & {
-                "gaussian": {"sigma", "fwhm"},
-                "lorentzian": {"gamma", "fwhm"},
-                "pseudovoigt": {"fwhm"},
-                "voigt": {"sigma", "gamma"},
-            }[family]
-        )
-        extras = {"gaussian_fraction"} if family == "pseudovoigt" else set()
-        if (
-            len(intensities) != 1
-            or len(widths) != (2 if family == "voigt" else 1)
-            or set(component.params) != {"center", *intensities, *widths, *extras}
-        ):
-            raise ValueError(
-                "Continuous profiles require center, exclusive intensity and complete width/fraction groups"
-            )
         prefix = component.label + "_"
-        part = (
-            _voigt_model(
-                next(iter(intensities)), prefix=prefix, axis_unit=None, signal_unit=None
+        if component.model_name == "linearmodel":
+            if set(component.params) != {"slope", "intercept"}:
+                raise ValueError(
+                    "Continuous linear declarations require explicit slope and intercept"
+                )
+            part = LinearModel(prefix=prefix)
+        else:
+            families = {
+                "gaussianmodel": "gaussian",
+                "lorentzianmodel": "lorentzian",
+                "pseudovoigtmodel": "pseudovoigt",
+                "voigtmodel": "voigt",
+            }
+            if component.model_name not in families:
+                raise ValueError(
+                    "Continuous lowering only accepts the four symmetric profiles"
+                )
+            family = families[component.model_name]
+            intensities = set(component.params) & {"height", "area"}
+            widths = (
+                set(component.params)
+                & {
+                    "gaussian": {"sigma", "fwhm"},
+                    "lorentzian": {"gamma", "fwhm"},
+                    "pseudovoigt": {"fwhm"},
+                    "voigt": {"sigma", "gamma"},
+                }[family]
             )
-            if family == "voigt"
-            else _continuous_peak_model(
-                family,
-                intensity=next(iter(intensities)),
-                width=next(iter(widths)),
-                prefix=prefix,
+            extras = {"gaussian_fraction"} if family == "pseudovoigt" else set()
+            if (
+                len(intensities) != 1
+                or len(widths) != (2 if family == "voigt" else 1)
+                or set(component.params) != {"center", *intensities, *widths, *extras}
+            ):
+                raise ValueError(
+                    "Continuous profiles require center, exclusive intensity and complete width/fraction groups"
+                )
+            part = (
+                _voigt_model(
+                    next(iter(intensities)),
+                    prefix=prefix,
+                    axis_unit=None,
+                    signal_unit=None,
+                )
+                if family == "voigt"
+                else _continuous_peak_model(
+                    family,
+                    intensity=next(iter(intensities)),
+                    width=next(iter(widths)),
+                    prefix=prefix,
+                )
             )
-        )
         model = part if model is None else model + part
         for name, parameter in component.params.items():
             inputs[prefix + name] = _declaration(name, parameter)
