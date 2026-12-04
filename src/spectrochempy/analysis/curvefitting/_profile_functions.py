@@ -2,7 +2,8 @@
 Private continuous-function boundary; published helpers remain unchanged.
 
 This prototype reuses the model kernels without constructing an estimator.
-Intensity and width values are explicit and mutually exclusive. Bare magnitudes
+Intensity modes and Gaussian/Lorentzian width alternatives are exclusive.
+All physical values are explicit. Bare magnitudes
 use the declared axis/signal units in typed mode; quantities are converted on
 copies. Unknown units are not dimensionless and affine units are excluded.
 
@@ -14,6 +15,9 @@ Fallback abscissae are stored directly in a non-rounding coordinate, bypassing
 Coord's approximate linearization as well as display rounding.
 Numerical vectors return arrays, or quantities when explicit units are supplied.
 No public signature, transition policy or continuous DSL dialect is activated.
+Pseudo-Voigt takes an explicit Gaussian area fraction and one common FWHM.
+Voigt takes Gaussian sigma and Lorentzian gamma, including either pure limit;
+both zero is refused. No total Voigt FWHM or historical ratio is inferred.
 """
 
 from copy import deepcopy
@@ -23,6 +27,9 @@ from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
 from spectrochempy.analysis.curvefitting._callable_units import _vector
 from spectrochempy.analysis.curvefitting._continuous_profiles import _ContinuousPeak
+from spectrochempy.analysis.curvefitting._continuous_profiles import _PseudoVoigtPeak
+from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtAreaPeak
+from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtHeightPeak
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity
@@ -38,15 +45,14 @@ def _magnitude(value, target, *, vector=False):
     return (_vector if vector else _scalar)(value, factor)
 
 
-def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_unit):
-    selected_intensity = [
-        (name, value) for name, value in intensities if value is not None
-    ]
-    selected_width = [(name, value) for name, value in widths if value is not None]
-    if len(selected_intensity) != 1 or len(selected_width) != 1:
-        raise ValueError("Supply exactly one intensity and exactly one width value")
-    intensity, value = selected_intensity[0]
-    width, size = selected_width[0]
+def _one_parameter(options, kind):
+    selected = [(name, value) for name, value in options if value is not None]
+    if len(selected) != 1:
+        raise ValueError(f"Supply exactly one {kind} value")
+    return selected[0]
+
+
+def _evaluate_profile(family, kernel, x, parameters, axis_unit, signal_unit):
     axis = signal = None
     if axis_unit is not None or signal_unit is not None:
         if axis_unit is None or signal_unit is None:
@@ -84,12 +90,19 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
         )
     else:
         values = _magnitude(x, axis, vector=True)
-    magnitude = _magnitude(
-        value,
-        None if signal is None else signal * axis if intensity == "area" else signal,
-    )
-    result = _ContinuousPeak(family, intensity, width)(
-        values, magnitude, _magnitude(center, axis), _magnitude(size, axis)
+    units = {
+        "height": signal,
+        "center": axis,
+        "fwhm": axis,
+        "sigma": axis,
+        "gamma": axis,
+    }
+    if any(name == "area" for name, _ in parameters):
+        units["area"] = None if signal is None else signal * axis
+    if any(name == "gaussian_fraction" for name, _ in parameters):
+        units["gaussian_fraction"] = None if axis is None else _unit("dimensionless")
+    result = kernel(
+        values, *(_magnitude(value, units[name]) for name, value in parameters)
     )
     if coord is not None:
         output = NDDataset(
@@ -109,6 +122,19 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
         result_coord._linearize_below = -1
         return output
     return result if signal is None else Quantity(result, signal)
+
+
+def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_unit):
+    intensity, value = _one_parameter(intensities, "intensity")
+    width, size = _one_parameter(widths, "width")
+    return _evaluate_profile(
+        family,
+        _ContinuousPeak(family, intensity, width),
+        x,
+        ((intensity, value), ("center", center), (width, size)),
+        axis_unit,
+        signal_unit,
+    )
 
 
 def _gaussian(
@@ -152,6 +178,58 @@ def _lorentzian(
         center,
         (("area", area), ("height", height)),
         (("fwhm", fwhm), ("gamma", gamma)),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _pseudovoigt(
+    x,
+    *,
+    center,
+    fwhm,
+    gaussian_fraction,
+    area=None,
+    height=None,
+    axis_unit=None,
+    signal_unit=None,
+):
+    """Evaluate the shared pseudo-Voigt with an explicit Gaussian area fraction."""
+    intensity, value = _one_parameter((("area", area), ("height", height)), "intensity")
+    return _evaluate_profile(
+        "pseudovoigt",
+        _PseudoVoigtPeak(intensity),
+        x,
+        (
+            (intensity, value),
+            ("center", center),
+            ("fwhm", fwhm),
+            ("gaussian_fraction", gaussian_fraction),
+        ),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _voigt(
+    x,
+    *,
+    center,
+    sigma,
+    gamma,
+    area=None,
+    height=None,
+    axis_unit=None,
+    signal_unit=None,
+):
+    """Evaluate the shared Voigt convolution with explicit native widths."""
+    intensity, value = _one_parameter((("area", area), ("height", height)), "intensity")
+    kernel = _VoigtAreaPeak() if intensity == "area" else _VoigtHeightPeak()
+    return _evaluate_profile(
+        "voigt",
+        kernel,
+        x,
+        ((intensity, value), ("center", center), ("sigma", sigma), ("gamma", gamma)),
         axis_unit,
         signal_unit,
     )
