@@ -65,7 +65,10 @@ def _number(text):
     if re.fullmatch(r"[+-]?[0-9]+", text):
         _scalar(int(text), 1.0)
         return float(text)
-    return _scalar(float(text), 1.0)
+    value = float(text)
+    if value == 0 and any(digit in "123456789" for digit in re.split("[eE]", text)[0]):
+        raise ValueError("Literal underflows the qualified float64 range")
+    return _scalar(value, 1.0)
 
 
 def _script_expression(text, owner):
@@ -73,7 +76,7 @@ def _script_expression(text, owner):
         raise ValueError(f"Expression for {owner!r} is too long")
     try:
         tree = ast.parse(text, mode="eval")
-    except SyntaxError as error:
+    except (SyntaxError, RecursionError) as error:
         raise ValueError(f"Invalid expression for {owner!r}") from error
     allowed = (
         ast.Expression,
@@ -94,6 +97,12 @@ def _script_expression(text, owner):
         raise ValueError(
             f"Expression for {owner!r} accepts arithmetic only; calls, attributes and indexing are not permitted"
         )
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant):
+            try:
+                _number(ast.get_source_segment(text, node))
+            except ValueError as error:
+                raise ValueError(f"Expression for {owner!r}: {error}") from error
 
 
 def _parse_continuous_script(text):

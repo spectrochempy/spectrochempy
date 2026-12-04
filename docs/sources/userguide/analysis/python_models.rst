@@ -78,7 +78,7 @@ coordinates rather than the historical centered polynomial baseline.
 
 ``$ name: value`` or ``$ name: value, min, max`` declares a free parameter;
 ``*`` declares a fixed parameter with the same syntax. ``none`` denotes an absent
-bound. Values and bounds must be finite real literals, including scientific
+bound. Values, bounds and expression constants must be finite decimal literals, including scientific
 notation, within the qualified float64 precision. Expressions belong to
 ``> name: expression``, without competing bounds or an initial value.
 Bounds required by a model domain remain explicit.

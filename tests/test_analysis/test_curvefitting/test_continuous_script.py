@@ -285,3 +285,24 @@ def test_user_text_cannot_call_injected_voigt_functions(common):
     assert len(errors) == 1
     assert "calls" in errors[0].message
     assert "voigtcenter" in errors[0].text
+
+
+@pytest.mark.parametrize(
+    "literal", ["9" * 400, "9007199254740993", "1e-500", "1e309", "True", "None", "1j"]
+)
+@pytest.mark.parametrize("prefix", [">", "*"])
+def test_source_literals_respect_qualified_float64(literal, prefix):
+    text = f"CONVENTIONS: continuous-1\nMODEL: p\nshape: LinearModel\n{prefix} slope: {literal}\n* intercept: 0\n"
+    with pytest.raises(ValueError):
+        scp.Optimize(script=text)
+    errors = scp.Optimize().validate_script(text)
+    assert len(errors) == 1
+    assert errors[0].line == 4
+    assert "slope" in errors[0].text
+
+
+@pytest.mark.parametrize("literal", ["9007199254740992", "5e-324", "0e-999", "-0.0"])
+def test_representable_expression_literals_remain_available(literal):
+    text = f"CONVENTIONS: continuous-1\nMODEL: p\nshape: LinearModel\n> slope: {literal}\n* intercept: 0\n"
+    assert scp.Optimize().validate_script(text) == []
+    assert scp.Optimize(script=text).initial_script == text
