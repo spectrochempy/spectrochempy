@@ -153,6 +153,56 @@ def test_dataset_without_coordinate_and_quantity_vector_keep_units():
     np.testing.assert_array_equal(bare.magnitude, actual.magnitude)
 
 
+@pytest.mark.parametrize("typed", [False, True])
+@pytest.mark.parametrize("function", [_gaussian, _lorentzian])
+@pytest.mark.parametrize(
+    "grid",
+    [
+        [0.123456789, 0.223456789, 0.323456789],
+        [0.323456789, 0.223456789, 0.123456789],
+        [0.123456789, 0.2234567891, 0.323456789],
+        [0.123456789, 0.223456789, 0.424567891],
+    ],
+)
+def test_fallback_abscissae_preserve_narrow_peak_and_exact_coordinate(
+    function, typed, grid
+):
+    x = scp.NDDataset(grid, units="kHz" if typed else None, mask=[0, 1, 0])
+    original = x.data.copy()
+    expected = function(original, center=original[0], height=2, fwhm=1e-5)
+    options = {"axis_unit": "Hz", "signal_unit": "V"} if typed else {}
+    actual = function(
+        x,
+        center=scp.Quantity(original[0], "kHz") if typed else original[0],
+        height=2,
+        fwhm=scp.Quantity(1e-5, "kHz") if typed else 1e-5,
+        **options,
+    )
+    assert actual.data[0] == 2
+    np.testing.assert_allclose(actual.data, expected, rtol=2e-12, atol=1e-20)
+    np.testing.assert_array_equal(actual.x.data, original)
+    np.testing.assert_array_equal(actual.copy().x.data, original)
+    np.testing.assert_array_equal(actual.mask, x.mask)
+    np.testing.assert_array_equal(x.data, original)
+    assert x.x is None
+    cls = scp.GaussianModel if function is _gaussian else scp.LorentzianModel
+    parameters = {}
+    for name, value in {"center": original[0], "height": 2, "fwhm": 1e-5}.items():
+        unit = "V" if name == "height" else "kHz"
+        parameters[name] = scp.Parameter(
+            value, vary=False, **({"unit": unit, "backend_unit": unit} if typed else {})
+        )
+    model = cls(
+        **parameters, **({"axis_unit": "kHz", "signal_unit": "V"} if typed else {})
+    )
+    fit = scp.Optimize(
+        model=model, params=model.make_params(), bounds_mode="native"
+    ).fit(actual)
+    np.testing.assert_allclose(
+        fit.result.fitted.data.ravel()[[0, 2]], expected[[0, 2]], rtol=2e-12, atol=1e-20
+    )
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

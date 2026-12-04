@@ -10,6 +10,8 @@ As in the historical helper boundary, a 1D dataset supplies its sole coordinate
 when present, otherwise its data are abscissae. Dataset masks are retained;
 masked coordinates must still be finite because the whole grid is evaluated.
 Coord/dataset inputs return a new dataset with copied abscissae and masks.
+Fallback abscissae are stored directly in a non-rounding coordinate, bypassing
+Coord's approximate linearization as well as display rounding.
 Numerical vectors return arrays, or quantities when explicit units are supplied.
 No public signature, transition policy or continuous DSL dialect is activated.
 """
@@ -61,9 +63,13 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
             raise ValueError(
                 "Continuous functions require a single abscissa coordinate"
             )
-        coord = source.copy() if source is not None else Coord(x.data, units=x.units)
+        if source is None:
+            coord = Coord(None, units=x.units, rounding=False)
+            coord._data = _vector(x.data, 1.0)
+        else:
+            coord = source
     elif isinstance(x, Coord):
-        coord = x.copy()
+        coord = x
         mask = deepcopy(x.mask)
     if coord is not None:
         if axis is None and coord.units is not None:
@@ -72,8 +78,9 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
             raise ValueError(
                 "Abscissa units are unknown; declare dimensionless explicitly"
             )
+        abscissae = _vector(coord.data, 1.0)
         values = _vector(
-            coord.data, 1.0 if axis is None else _factor(_unit(coord.units), axis)
+            abscissae, 1.0 if axis is None else _factor(_unit(coord.units), axis)
         )
     else:
         values = _magnitude(x, axis, vector=True)
@@ -85,7 +92,7 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
         values, magnitude, _magnitude(center, axis), _magnitude(size, axis)
     )
     if coord is not None:
-        return NDDataset(
+        output = NDDataset(
             result,
             coordset=[coord],
             **({"dims": dims} if dims is not None else {}),
@@ -94,6 +101,13 @@ def _evaluate_peak(family, x, center, intensities, widths, axis_unit, signal_uni
             name=family,
             title="intensity",
         )
+        result_coord = output.coord(output.dims[0])
+        result_coord._data = abscissae.copy()
+        result_coord._rounding = False
+        result_coord._linear = False
+        result_coord._sigdigits = 17
+        result_coord._linearize_below = -1
+        return output
     return result if signal is None else Quantity(result, signal)
 
 
