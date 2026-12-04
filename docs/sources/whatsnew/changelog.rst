@@ -22,12 +22,13 @@ New Features
 - ``NDDataset.to_coord()`` converts one-dimensional values (including singleton
   dimensions) to an independent coordinate without rounding or linearization,
   with optional title and unit conversion. Multidimensional datasets and masked
-  values are rejected.
+  values are rejected. (:pr:`2082`)
 
 - ``read_csv(column="name")`` selects one numeric column from a mixed CSV
   table by its header name, without requiring users to import a separate table
   reader. Other columns may contain text or dates. The result preserves row
   order and accepts explicit units; existing CSV reads remain unchanged.
+  (:pr:`2082`)
 
 - ``correlation_spectroscopy`` accepts unevenly spaced perturbation values
   (pressure steps of an isotherm, variable temperature steps, kinetics with a
