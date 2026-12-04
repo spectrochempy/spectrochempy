@@ -1,5 +1,5 @@
 """
-Private lowering of explicitly continuous, numerical G/L declarations.
+Private lowering of explicitly continuous, numerical symmetric-profile declarations.
 
 This entry accepts an existing canonical declaration object, never script text.
 Calling it explicitly selects continuous profile semantics; it neither detects a
@@ -9,7 +9,11 @@ address full prefixed inputs or owned quantities and COMMON names, with the
 canonical Python expression graph, not historical flat-name aliases or textual
 substitution. Duplicate prefixes and collisions with owned/input names are
 refused by the existing model contract. Public script markers, versions, parsing, rendering, loading,
-units, other shapes and automatic options remain outside this qualification.
+units, asymmetric shapes and automatic options remain outside this qualification.
+Pseudo-Voigt uses a Gaussian area fraction and exact common FWHM; Voigt has
+independent convolution sigma/gamma (including fixed/linked pure limits), no
+mixture ratio or total FWHM. Owned center-density function contexts come from
+the existing factories and remain isolated by component prefix.
 """
 
 from copy import deepcopy
@@ -19,6 +23,7 @@ from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._continuous_profiles import (
     _continuous_peak_model,
 )
+from spectrochempy.analysis.curvefitting._continuous_profiles import _voigt_model
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
 from spectrochempy.analysis.curvefitting.model import Model
@@ -59,7 +64,7 @@ def _declaration(name, spec):
 
 
 def _lower_continuous_profiles(source):
-    """Copy explicit canonical G/L declarations into the existing Python model graph."""
+    """Copy explicit continuous declarations into the existing Python model graph."""
     if not isinstance(source, _FitModelSpec):
         raise TypeError("Continuous lowering requires a canonical declaration object")
     source = deepcopy(source)
@@ -74,33 +79,52 @@ def _lower_continuous_profiles(source):
         )
     model, inputs = None, {}
     for component in source.components:
-        if component.model_name not in ("gaussianmodel", "lorentzianmodel"):
+        families = {
+            "gaussianmodel": "gaussian",
+            "lorentzianmodel": "lorentzian",
+            "pseudovoigtmodel": "pseudovoigt",
+            "voigtmodel": "voigt",
+        }
+        if component.model_name not in families:
             raise ValueError(
-                "Continuous lowering only accepts Gaussian/Lorentzian profiles"
+                "Continuous lowering only accepts the four symmetric profiles"
             )
         if not component.label:
             raise ValueError(
                 "Continuous profiles require explicit unique component labels"
             )
-        family = "gaussian" if component.model_name == "gaussianmodel" else "lorentzian"
+        family = families[component.model_name]
         intensities = set(component.params) & {"height", "area"}
-        widths = set(component.params) & (
-            {"sigma", "fwhm"} if family == "gaussian" else {"gamma", "fwhm"}
+        widths = (
+            set(component.params)
+            & {
+                "gaussian": {"sigma", "fwhm"},
+                "lorentzian": {"gamma", "fwhm"},
+                "pseudovoigt": {"fwhm"},
+                "voigt": {"sigma", "gamma"},
+            }[family]
         )
+        extras = {"gaussian_fraction"} if family == "pseudovoigt" else set()
         if (
             len(intensities) != 1
-            or len(widths) != 1
-            or set(component.params) != {"center", *intensities, *widths}
+            or len(widths) != (2 if family == "voigt" else 1)
+            or set(component.params) != {"center", *intensities, *widths, *extras}
         ):
             raise ValueError(
-                "Continuous profiles require center and exclusive intensity/width groups"
+                "Continuous profiles require center, exclusive intensity and complete width/fraction groups"
             )
         prefix = component.label + "_"
-        part = _continuous_peak_model(
-            family,
-            intensity=next(iter(intensities)),
-            width=next(iter(widths)),
-            prefix=prefix,
+        part = (
+            _voigt_model(
+                next(iter(intensities)), prefix=prefix, axis_unit=None, signal_unit=None
+            )
+            if family == "voigt"
+            else _continuous_peak_model(
+                family,
+                intensity=next(iter(intensities)),
+                width=next(iter(widths)),
+                prefix=prefix,
+            )
         )
         model = part if model is None else model + part
         for name, parameter in component.params.items():

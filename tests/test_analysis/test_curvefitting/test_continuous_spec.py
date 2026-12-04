@@ -188,7 +188,7 @@ def test_explicit_private_admission_and_existing_validation(kind):
     if kind == "unknown":
         spec.components[0].params["extra"] = _ParamSpec("extra", 1)
     if kind == "shape":
-        spec.components[0].model_name = "voigtmodel"
+        spec.components[0].model_name = "asymmetricvoigtmodel"
     if kind == "constraints":
         spec.constraints = {}
     if kind == "nd":
