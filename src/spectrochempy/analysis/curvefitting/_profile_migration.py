@@ -9,7 +9,7 @@ this full evaluation grid and explicit pointwise
 absolute/relative tolerances against the historical kernel, including solver and
 diagnostic probes. Initial agreement is not a proof over a whole feasible domain.
 Changing a returned configuration defines another problem; the per-call guard
-still applies. Units, sampled-height mode, automatic options, other profiles and
+still applies. Units, sampled-height mode, automatic options, asymmetric shapes and
 serialization/dialect migration remain outside this private increment.
 
 The separate pseudo-Voigt entry recomposes historical Gaussian and Lorentzian
@@ -17,7 +17,12 @@ terms with their distinct exact widths. It retains ampl/pos/width/ratio as sourc
 coordinates, rather than approximating the curve by a common-FWHM model.
 Ratio domains must be declared in [0, 1], directly or through COMMON aliases.
 Numerical reproduction is guarded on the sum at each evaluation. This does not
-qualify arbitrary ratio expressions, units, other historical modes or Voigt.
+qualify arbitrary ratio expressions, units or other historical modes.
+
+The separate Voigt entry preserves the historical convolution widths and the
+ratio < 1e-16 Lorentz branch. Fixed ratios cover [0, 1]; varying ratios require
+a declared domain strictly inside (1e-16, 1). No derivative across the historical
+branch or a pure-limit crossing is qualified by this increment.
 """
 
 import ast
@@ -36,10 +41,16 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import _Continuous
 from spectrochempy.analysis.curvefitting._continuous_profiles import (
     _validate_profile_width,
 )
+from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtAreaPeak
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _PrivateExpressionFunction,
+)
 from spectrochempy.analysis.curvefitting._models import gaussianmodel
 from spectrochempy.analysis.curvefitting._models import lorentzianmodel
 from spectrochempy.analysis.curvefitting._models import pseudovoigtmodel
+from spectrochempy.analysis.curvefitting._models import voigtmodel
 from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
+from spectrochempy.analysis.curvefitting._voigt_center import _VoigtCenterDensity
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
 from spectrochempy.analysis.curvefitting.model import Parameters
@@ -47,6 +58,7 @@ from spectrochempy.analysis.curvefitting.model import _prepare_public_model
 
 _GAUSSIAN_SCALE = 2.3548
 _FWHM_PER_SIGMA = math.sqrt(8 * math.log(2))
+_VOIGT_BRANCH = 1e-16
 
 
 @dataclass(frozen=True)
@@ -148,6 +160,41 @@ class _MigrationPseudoVoigtKernel(_MigrationKernel):
 
 
 @dataclass(frozen=True)
+class _MigrationVoigtKernel(_MigrationPseudoVoigtKernel):
+    lorentz_branch: bool
+
+    def __call__(self, x, ampl, pos, width, ratio):
+        x = self._grid(x)
+        ampl, pos, width, ratio = (_scalar(v, 1.0) for v in (ampl, pos, width, ratio))
+        if width <= 0 or not 0 <= ratio <= 1:
+            raise ValueError("Migration requires width > 0 and ratio in [0, 1]")
+        if (ratio < _VOIGT_BRANCH) != self.lorentz_branch:
+            raise ValueError("Voigt migration cannot cross the historical ratio branch")
+        area = ampl * float(abs(x[1] - x[0]))
+        sigma = 0.0 if self.lorentz_branch else ratio * width / _GAUSSIAN_SCALE
+        gamma = (1 - ratio) * width / 2
+        if (
+            not all(math.isfinite(v) for v in (area, sigma, gamma))
+            or (ampl != 0 and area == 0)
+            or (not self.lorentz_branch and sigma == 0)
+            or (ratio != 1 and gamma == 0)
+        ):
+            raise ValueError("Migration conversion outside qualified numerical range")
+        target = _VoigtAreaPeak()(x, area, pos, sigma, gamma)
+        return self._checked(x, target, voigtmodel(), (ampl, pos, width, ratio))
+
+    def _validate_profile_parameters(self, configured, initial, prefix):
+        super()._validate_profile_parameters(configured, initial, prefix)
+        parameter = configured["ratio"]
+        if parameter.vary and (
+            self.lorentz_branch or parameter.min <= _VOIGT_BRANCH or parameter.max >= 1
+        ):
+            raise ValueError(
+                "Varying Voigt migration ratio requires bounds inside (1e-16, 1)"
+            )
+
+
+@dataclass(frozen=True)
 class _MigrationDraft:
     source_script: str
     source_version: str
@@ -205,6 +252,18 @@ def _bounded_ratio(parameter, common):
         )
     ):
         raise ValueError("Migration requires a ratio domain within [0, 1]")
+    return parameter
+
+
+def _voigt_ratio(parameter, common):
+    parameter = _bounded_ratio(parameter, common)
+    if parameter.vary and (
+        parameter.bounds[0] <= _VOIGT_BRANCH or parameter.bounds[1] >= 1
+    ):
+        raise ValueError(
+            "Varying Voigt migration ratio requires bounds inside (1e-16, 1)"
+        )
+    return parameter.value < _VOIGT_BRANCH
 
 
 def _migrate_profiles(
@@ -220,6 +279,7 @@ def _migrate_profiles(
     autoampl,
     constraints=None,
     usermodels=None,
+    allow_voigt=False,
 ):
     """Propose copied numerical configuration; no source file or public API changes."""
     from spectrochempy.analysis.curvefitting.optimize import _parse_script_to_modelspec
@@ -248,13 +308,20 @@ def _migrate_profiles(
     if not spec.components or spec.expvars or spec.expnumber != 1:
         raise ValueError("Migration requires scalar 1D components")
     for component in spec.components:
-        if component.model_name == "pseudovoigtmodel" and allow_pseudovoigt:
+        if (
+            component.model_name == "voigtmodel"
+            and allow_voigt
+            or component.model_name == "pseudovoigtmodel"
+            and allow_pseudovoigt
+        ):
             expected = {"ampl", "pos", "width", "ratio"}
         elif component.model_name in ("gaussianmodel", "lorentzianmodel"):
             expected = {"ampl", "pos", "width"}
         else:
             shapes = (
-                "Gaussian/Lorentzian/pseudo-Voigt"
+                "Gaussian/Lorentzian/pseudo-Voigt/Voigt"
+                if allow_voigt
+                else "Gaussian/Lorentzian/pseudo-Voigt"
                 if allow_pseudovoigt
                 else "Gaussian/Lorentzian"
             )
@@ -263,8 +330,12 @@ def _migrate_profiles(
             raise ValueError(
                 f"Migration shape requires exactly {', '.join(sorted(expected))}"
             )
-    if allow_pseudovoigt and not any(
-        c.model_name == "pseudovoigtmodel" for c in spec.components
+    if allow_voigt and not any(c.model_name == "voigtmodel" for c in spec.components):
+        raise ValueError("Voigt migration requires a Voigt component")
+    if (
+        allow_pseudovoigt
+        and not allow_voigt
+        and not any(c.model_name == "pseudovoigtmodel" for c in spec.components)
     ):
         raise ValueError("Pseudo-Voigt migration requires a pseudo-Voigt component")
     plan = _compile_parameter_plan(spec)
@@ -274,7 +345,9 @@ def _migrate_profiles(
         )
     for component in spec.components:
         _positive_width(component.params["width"], spec.common_params)
-        if component.model_name == "pseudovoigtmodel":
+        if component.model_name == "voigtmodel":
+            _voigt_ratio(component.params["ratio"], spec.common_params)
+        elif component.model_name == "pseudovoigtmodel":
             _bounded_ratio(component.params["ratio"], spec.common_params)
     names = {name: "common_" + name for name in spec.common_params}
     for index, component in enumerate(spec.components):
@@ -314,8 +387,37 @@ def _migrate_profiles(
         )
     model = None
     quantities = {}
+    functions = []
     for index, component in enumerate(spec.components):
         prefix = f"p{index}_"
+        if component.model_name == "voigtmodel":
+            lorentz = _voigt_ratio(component.params["ratio"], spec.common_params)
+            part = Model(
+                _MigrationVoigtKernel("voigt", tuple(x), rtol, atol, lorentz),
+                prefix=prefix,
+            )
+            model = part if model is None else model + part
+            density = f"migrationvoigtdensity{index}"
+            functions.append(
+                _PrivateExpressionFunction(density, 2, _VoigtCenterDensity())
+            )
+            sigma = (
+                "0" if lorentz else f"{prefix}ratio*{prefix}width/{_GAUSSIAN_SCALE!r}"
+            )
+            gamma = f"(1-{prefix}ratio)*{prefix}width/2"
+            expr = {
+                "area": f"{prefix}ampl*{delta!r}",
+                "center": f"{prefix}pos",
+                "sigma": sigma,
+                "gamma": gamma,
+                "gaussian_fwhm": f"{prefix}sigma*{_FWHM_PER_SIGMA!r}",
+                "lorentzian_fwhm": f"{prefix}gamma*2",
+                "height": f"{prefix}area*{density}({prefix}sigma,{prefix}gamma)",
+            }
+            quantities.update(
+                {prefix + key: Parameter(expr=value) for key, value in expr.items()}
+            )
+            continue
         if component.model_name == "pseudovoigtmodel":
             part = Model(
                 _MigrationPseudoVoigtKernel("pseudovoigt", tuple(x), rtol, atol),
@@ -371,7 +473,9 @@ def _migrate_profiles(
             if p.reference is not None
         }
     )
-    model = _with_computed_quantities(model, quantities)
+    model = _with_computed_quantities(
+        model, quantities, expression_functions=tuple(functions)
+    )
     params = model.make_params(
         **{
             names[key]: value
@@ -384,7 +488,13 @@ def _migrate_profiles(
     model, params, _, resolved, registry = _prepare_public_model(model, params)
     from spectrochempy.analysis.curvefitting._modelspec import prepare_model
 
-    ready = prepare_model(resolved)
+    ready = (
+        _compile_parameter_plan(
+            resolved, expression_functions=model._expression_functions
+        ).resolve(resolved)
+        if functions
+        else prepare_model(resolved)
+    )
     for component in ready.components:
         entry = registry[component.model_name]
         entry.f(x, *(component.params[name].value for name in entry.args))
@@ -456,4 +566,34 @@ def _migrate_pseudovoigt(
         autoampl=autoampl,
         constraints=constraints,
         usermodels=usermodels,
+    )
+
+
+def _migrate_voigt(
+    script,
+    grid,
+    *,
+    source_version,
+    rtol,
+    atol,
+    amplitude_mode,
+    autobase,
+    autoampl,
+    constraints=None,
+    usermodels=None,
+):
+    """Propose a guarded historical Voigt convolution, optionally with G/L/PV."""
+    return _migrate_profiles(
+        True,
+        script,
+        grid,
+        source_version=source_version,
+        rtol=rtol,
+        atol=atol,
+        amplitude_mode=amplitude_mode,
+        autobase=autobase,
+        autoampl=autoampl,
+        constraints=constraints,
+        usermodels=usermodels,
+        allow_voigt=True,
     )
