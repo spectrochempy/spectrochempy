@@ -486,17 +486,21 @@ def test_unit__looks_like_external_network_failure_none_text():
     assert not _looks_like_external_network_failure(None, None)
 
 
-def test_doc_script_inherits_data_directory(tmp_path, monkeypatch):
+def test_doc_script_inherits_data_directory(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     (data / "marker.txt").write_text("selected fixture", encoding="utf-8")
-    monkeypatch.setattr(scp.preferences, "datadir", data)
     script = tmp_path / "read_data.py"
     script.write_text(
         "import spectrochempy as scp\n"
         "assert (scp.preferences.datadir / 'marker.txt').read_text() == 'selected fixture'\n"
     )
-    status, output, errors = nbsphinx_script_run(script)
+    original_datadir = scp.preferences.datadir
+    try:
+        scp.preferences.datadir = data
+        status, output, errors = nbsphinx_script_run(script)
+    finally:
+        scp.preferences.datadir = original_datadir
     assert status == 0, output + errors
 
 
