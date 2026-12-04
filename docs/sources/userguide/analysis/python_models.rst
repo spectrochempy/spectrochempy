@@ -36,7 +36,7 @@ Two linked peaks and a background
 .. _continuous_script_models:
 
 Continuous model scripts
------------------------
+------------------------
 
 A script starting with ``CONVENTIONS: continuous-1`` selects the same continuous
 models and parameter graph as the Python entry. Without that header, scripts
