@@ -261,7 +261,11 @@ def test_mcrals_diverging_path_stops_cleanly(model, data):
     mcr.maxdiv = 1
 
     mcr.fit(D, C0)
-    assert mcr.log.endswith("Stop ALS optimization.")
+    assert "Stop ALS optimization." in mcr.log
+    assert mcr.log.endswith(
+        "Not converged: returning iteration 1 (lowest reconstruction error), "
+        "not the last iteration 2."
+    )
 
 
 def test_mcrals_closure_all_regression_issue_911(model, data):
@@ -1316,17 +1320,19 @@ def test_pr4_monoinc_component_one_bites_and_does_not_converge():
     )
     assert mcr._fit_meta["n_iter"] == 50
     assert not bool(mcr._fit_meta["converged"])
+    # not converged: the iteration with the lowest lack of fit is returned.
+    assert mcr._fit_meta["returned_iteration"] == 47
     # exact characterization: the snapshot is byte-identical across runs.
     expected_Cc = np.array(
         [
-            [0.1068653836, 0.0694232457],
-            [0.3183345404, 0.0835876211],
-            [0.8458804735, 0.0835876211],
-            [1.0641205340, 0.4448786900],
-            [0.7593293601, 1.1093924163],
-            [0.3499313687, 1.8291636913],
-            [0.1497472154, 2.4384170505],
-            [0.0929305874, 2.4384170505],
+            [0.1068653836, 0.0669833331],
+            [0.3183345404, 0.0803236238],
+            [0.8458804735, 0.0803236238],
+            [1.0641205340, 0.4285907225],
+            [0.7593293601, 1.0720337672],
+            [0.3499313687, 1.7691185809],
+            [0.1497472154, 2.3589171295],
+            [0.0929305874, 2.1444843680],
         ]
     )
     np.testing.assert_allclose(
@@ -1483,11 +1489,12 @@ def test_pr4_monoinc_component_zero_is_enforced():
         tol=1.0e-9,
         max_iter=50,
     )
-    # column 0 of the snapshot is forced non-decreasing.
+    # column 0 of the snapshot is non-decreasing within the default
+    # tolerance (monoIncTol=1.1): C[i+1] >= C[i] / 1.1.
     Cc = np.asarray(mcr.C_constrained.data)
-    assert np.diff(Cc[:, 0]).min() >= -1.0e-9
+    assert (Cc[1:, 0] >= Cc[:-1, 0] / 1.1 - 1.0e-12).all()
     # exact characterization: last clamped value
-    np.testing.assert_allclose(Cc[-1, 0], 1.3728718899, rtol=_PR4_RTOL, atol=_PR4_ATOL)
+    np.testing.assert_allclose(Cc[-1, 0], 1.1161495888, rtol=_PR4_RTOL, atol=_PR4_ATOL)
 
 
 def test_pr4_unimod_conc_component_zero_is_enforced():
@@ -2746,3 +2753,105 @@ def test_docstring_each_modern_param_once():
     for name in modern:
         count = params_only.count(f"{name} :")
         assert count == 1, f"{name}: expected 1 occurrence, got {count}"
+
+
+# === Returned iteration when the optimization does not converge =================
+
+
+def _diverging_fit(max_iter=50, maxdiv=5, drift=True, tol_residual_change=1e-12):
+    """Two-component fit whose concentration model moves the first profile
+    away after the first iteration, so that the residual grows.
+
+    With ``drift=True`` the offset grows at each call and the fit does not
+    converge. With ``drift=False`` the offset stays constant and the fit can
+    converge, on an iteration worse than the first one. Noise keeps the lack
+    of fit well above rounding, so that iterations compare the same way on
+    every platform."""
+    from spectrochempy.analysis import constraints as ct
+
+    t = np.linspace(0.0, 10.0, 30)
+    x = np.linspace(0.0, 1.0, 40)
+    C_true = np.c_[np.exp(-0.3 * t), 1.0 - np.exp(-0.3 * t)]
+    St_true = np.array(
+        [np.exp(-(((x - 0.3) / 0.1) ** 2)), np.exp(-(((x - 0.7) / 0.1) ** 2))]
+    )
+    noise = 1.0e-3 * np.random.default_rng(0).standard_normal((len(t), len(x)))
+    X = NDDataset(C_true @ St_true + noise)
+
+    def drifting_model(C, ncall):
+        profiles = np.asarray(C.data, dtype=float).copy()
+        scale = ncall if drift else min(ncall, 1)
+        profiles[:, 0] += 0.05 * scale * np.linspace(0.0, 1.0, len(t))
+        return profiles, (ncall + 1,), {"call": ncall}
+
+    mcr = MCRALS(
+        constraints=[
+            ct.ModelProfile(
+                "C", components=[0, 1], model=drifting_model, model_args=(0,)
+            )
+        ],
+        max_iter=max_iter,
+        maxdiv=maxdiv,
+        tol_residual_change=tol_residual_change,
+        storeIterations=True,
+    )
+    mcr.fit(X, NDDataset(C_true))
+    return mcr, X
+
+
+def test_not_converged_returns_best_iteration():
+    mcr, X = _diverging_fit()
+    diagnostics = mcr.result.diagnostics
+    assert not diagnostics["converged"]
+    assert diagnostics["returned_iteration"] < diagnostics["n_iter"]
+
+    # the returned iteration has the lowest lack of fit of the history
+    norm_X = np.linalg.norm(X.data)
+    errors = [
+        np.linalg.norm(X.data - C @ St) / norm_X
+        for C, St in zip(mcr.C_constrained_list, mcr.St_constrained_list)
+    ]
+    assert len(errors) == diagnostics["n_iter"]
+    assert diagnostics["returned_iteration"] == int(np.argmin(errors)) + 1
+    assert errors[-1] > min(errors)
+
+    # the returned factors are those of the returned iteration
+    reference, _ = _diverging_fit(max_iter=diagnostics["returned_iteration"])
+    np.testing.assert_allclose(mcr.C.data, reference.C.data)
+    np.testing.assert_allclose(mcr.St.data, reference.St.data)
+    np.testing.assert_allclose(mcr.C_constrained.data, reference.C_constrained.data)
+    np.testing.assert_allclose(mcr.St_ls.data, reference.St_ls.data)
+    assert mcr.extraOutputGetConc == reference.extraOutputGetConc
+    reference_diagnostics = reference.result.diagnostics
+    for name in ("residual_std", "residual_change", "profile_change"):
+        np.testing.assert_allclose(diagnostics[name], reference_diagnostics[name])
+    returned = mcr._fit_meta["constraint_diagnostics"]
+    expected = reference._fit_meta["constraint_diagnostics"]
+    assert returned.keys() == expected.keys()
+    for key, values in expected.items():
+        for name, value in values.items():
+            np.testing.assert_allclose(returned[key][name], value)
+
+    # diagnostics describe the returned factors
+    residual = X.data - mcr.C.data @ mcr.St.data
+    error = np.linalg.norm(residual) / np.linalg.norm(X.data)
+    np.testing.assert_allclose(diagnostics["reconstruction_error"], error)
+    assert diagnostics["reconstruction_error"] <= reference.result.diagnostics[
+        "reconstruction_error"
+    ] * (1 + 1e-12)
+
+
+def test_converged_returns_last_iteration():
+    # converges at iteration 3, although iteration 1 had a lower lack of fit
+    mcr, X = _diverging_fit(drift=False, tol_residual_change=1.0e-2)
+    diagnostics = mcr.result.diagnostics
+    assert diagnostics["converged"]
+    assert diagnostics["n_iter"] == 3
+    assert diagnostics["returned_iteration"] == 3
+    errors = [
+        np.linalg.norm(X.data - C @ St)
+        for C, St in zip(mcr.C_constrained_list, mcr.St_constrained_list)
+    ]
+    assert int(np.argmin(errors)) + 1 == 1
+    assert errors[-1] > 2 * errors[0]
+    np.testing.assert_allclose(mcr.C_constrained.data, mcr.C_constrained_list[-1])

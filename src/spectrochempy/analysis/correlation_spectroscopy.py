@@ -43,19 +43,22 @@ def correlation_spectroscopy(
     r"""
     Calculate synchronous and asynchronous 2D correlation spectra.
 
-    Spectra are mean-centered along the perturbation dimension. The synchronous
-    map is calculated as ``A.T @ A / (n - 1)``; the asynchronous map uses the
-    Hilbert–Noda matrix ``N[i, j] = 1 / (pi * (j - i))`` for ``i != j`` and
-    ``A.T @ N @ A / (n - 1)``. The asynchronous sign follows the input order of
-    the perturbation sequence.
+    Spectra are mean-centered along the perturbation dimension. For equally
+    spaced perturbation values, the synchronous map is calculated as
+    ``A.T @ A / (n - 1)``; the asynchronous map uses the Hilbert–Noda matrix
+    ``N[i, j] = 1 / (pi * (j - i))`` for ``i != j`` and
+    ``A.T @ N @ A / (n - 1)``. Unevenly spaced perturbation values are
+    accepted and handled with weights that account for the actual intervals
+    (see Notes). The asynchronous sign follows the input order of the
+    perturbation sequence.
 
-    The perturbation coordinate must be real numeric, monotonic, and classified
-    as linear by its SpectroChemPy ``Coord``. This classification follows the
-    coordinate's ``sigdigits`` and ``linearize_below`` settings. A default
-    ``Coord`` uses ``linearize_below=0.1`` and may normalize a near-linear
-    source axis before this function sees it. Configure ``linearize_below``
-    when constructing the coordinate if source deviations must remain visible
-    to this validation.
+    The perturbation coordinate must be real numeric and strictly monotonic.
+    It is treated as equally spaced when it is classified as linear by its
+    SpectroChemPy ``Coord``. This classification follows the coordinate's
+    ``sigdigits`` and ``linearize_below`` settings. A default ``Coord`` uses
+    ``linearize_below=0.1`` and may normalize a near-linear source axis before
+    this function sees it. Configure ``linearize_below`` when constructing
+    the coordinate if source deviations must be taken into account.
 
     Parameters
     ----------
@@ -78,20 +81,41 @@ def correlation_spectroscopy(
         If *dataset* is not an NDDataset or its values are not real numeric data.
     ValueError
         If the input is not two-dimensional, has fewer than two perturbation
-        points, contains masked or non-finite values, or has a complex,
-        non-monotonic, or non-uniform perturbation coordinate.
+        points, contains masked or non-finite values, or has a complex
+        or non-monotonic perturbation coordinate.
 
     Notes
     -----
-    The Hilbert–Noda transform assumes equally spaced perturbation points. The
-    function follows the ``Coord.linear`` classification rather than applying
-    a second numeric tolerance to coordinate differences.
+    The discrete Hilbert–Noda matrix assumes equally spaced perturbation
+    points. When the perturbation coordinate is not classified as linear, the
+    perturbation averages in Noda's integral definitions are evaluated with
+    the trapezoidal rule (Noda, 2003). Spectrum ``j`` receives the weight
+    ``w[j] = (t[j + 1] - t[j - 1]) / 2``, where the missing neighbours at both
+    ends are replaced by ``t[0] - (t[1] - t[0])`` and
+    ``t[-1] + (t[-1] - t[-2])``. The spectra are centered on their weighted
+    mean ``sum_j w[j] y[j] / sum_j w[j]``, and with ``c = 1 / (t[-1] - t[0])``:
+
+    - synchronous: ``c * sum_j w[j] a[j, nu1] a[j, nu2]``;
+    - asynchronous: ``c * sum_j w[j] a[j, nu1] z[j, nu2]``, where
+      ``z[j] = sum_{k != j} w[k] a[k] / (pi * (t[k] - t[j]))``.
+
+    For equal spacing these expressions reduce exactly to the discrete
+    formulas above.
+
+    The weights use the perturbation values returned by ``Coord.data``. With
+    the default ``rounding=True``, these values are rounded according to
+    ``sigdigits``; create the coordinate with ``rounding=False`` when small
+    irregular steps on a large offset (e.g. epoch times) must be kept.
 
     References
     ----------
     I. Noda, "Generalized Two-Dimensional Correlation Method Applicable to
     Infrared, Raman, and Other Types of Spectroscopy", Applied Spectroscopy
     47, 1329–1336 (1993), https://doi.org/10.1366/0003702934067694.
+
+    I. Noda, "Two-Dimensional Correlation Analysis of Unevenly Spaced Spectral
+    Data", Applied Spectroscopy 57, 1049–1051 (2003),
+    https://doi.org/10.1366/000370203322259039.
     """
     if not isinstance(dataset, NDDataset):
         raise TypeError("dataset must be an NDDataset")
@@ -130,11 +154,7 @@ def correlation_spectroscopy(
     spacing = np.diff(perturbation_values)
     if not (np.all(spacing > 0.0) or np.all(spacing < 0.0)):
         raise ValueError("perturbation coordinate must be strictly monotonic")
-    if spacing.size > 1 and not perturbation_coord.linear:
-        raise ValueError(
-            "perturbation coordinate must be uniformly spaced; "
-            "interpolate the dataset before calculating 2D correlation spectra"
-        )
+    uniform = spacing.size == 1 or bool(perturbation_coord.linear)
 
     if np.any(dataset.mask):
         raise ValueError("dataset must not contain masked values")
@@ -147,20 +167,23 @@ def correlation_spectroscopy(
     if not np.isfinite(values).all():
         raise ValueError("dataset must contain only finite values")
 
-    dynamic_spectra = np.moveaxis(values, perturbation_axis, 0)
-    dynamic_spectra = dynamic_spectra - dynamic_spectra.mean(axis=0, keepdims=True)
-    n_perturbations = dynamic_spectra.shape[0]
+    spectra = np.moveaxis(values, perturbation_axis, 0)
+    n_perturbations = spectra.shape[0]
 
-    synchronous = dynamic_spectra.T @ dynamic_spectra / (n_perturbations - 1)
+    if uniform:
+        dynamic_spectra = spectra - spectra.mean(axis=0, keepdims=True)
+        synchronous = dynamic_spectra.T @ dynamic_spectra / (n_perturbations - 1)
 
-    indices = np.arange(n_perturbations)
-    index_difference = indices[np.newaxis, :] - indices[:, np.newaxis]
-    np.fill_diagonal(index_difference, 1)
-    hilbert_noda = 1.0 / (np.pi * index_difference)
-    np.fill_diagonal(hilbert_noda, 0.0)
-    asynchronous = (dynamic_spectra.T @ hilbert_noda @ dynamic_spectra) / (
-        n_perturbations - 1
-    )
+        indices = np.arange(n_perturbations)
+        index_difference = indices[np.newaxis, :] - indices[:, np.newaxis]
+        np.fill_diagonal(index_difference, 1)
+        hilbert_noda = 1.0 / (np.pi * index_difference)
+        np.fill_diagonal(hilbert_noda, 0.0)
+        asynchronous = (dynamic_spectra.T @ hilbert_noda @ dynamic_spectra) / (
+            n_perturbations - 1
+        )
+    else:
+        synchronous, asynchronous = _uneven_correlation(spectra, perturbation_values)
 
     spectral_coord = dataset.coord(spectral_dim)
 
@@ -189,3 +212,34 @@ def correlation_spectroscopy(
         asynchronous=asynchronous_dataset,
         perturbation_dim=perturbation_dim,
     )
+
+
+def _uneven_correlation(spectra, perturbation_values):
+    """
+    Compute 2D correlation maps for unevenly spaced perturbation values.
+
+    Implements equations 3, 10 and 14-17 of Noda (2003): the perturbation
+    averages are evaluated with the trapezoidal rule. Each spectrum is
+    weighted by half the distance between its two neighbours; at both ends,
+    the neighbouring interval is used. For equal spacing, the result is
+    identical to the discrete Hilbert–Noda formulas.
+    """
+    t = perturbation_values
+    padded = np.concatenate(([2.0 * t[0] - t[1]], t, [2.0 * t[-1] - t[-2]]))
+    weights = (padded[2:] - padded[:-2]) / 2.0
+    total_weight = weights.sum()
+
+    mean_spectrum = weights @ spectra / total_weight
+    dynamic_spectra = spectra - mean_spectrum
+    weighted_spectra = dynamic_spectra * weights[:, np.newaxis]
+    scale = 1.0 / (t[-1] - t[0])
+
+    synchronous = scale * (weighted_spectra.T @ dynamic_spectra)
+
+    perturbation_difference = t[np.newaxis, :] - t[:, np.newaxis]
+    np.fill_diagonal(perturbation_difference, 1.0)
+    hilbert_noda = weights[np.newaxis, :] / (np.pi * perturbation_difference)
+    np.fill_diagonal(hilbert_noda, 0.0)
+    asynchronous = scale * (weighted_spectra.T @ hilbert_noda @ dynamic_spectra)
+
+    return synchronous, asynchronous

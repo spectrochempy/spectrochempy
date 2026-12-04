@@ -15,6 +15,14 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``correlation_spectroscopy`` accepts unevenly spaced perturbation values
+  (pressure steps of an isotherm, variable temperature steps, kinetics with a
+  short first interval) instead of raising ``ValueError``. Synchronous and
+  asynchronous maps are then computed with trapezoidal weights following
+  Noda (2003), so that interpolation onto a regular grid is no longer needed.
+  Results for equally spaced perturbation values are unchanged.
+  (:pr:`2080`, :issue:`2079`)
+
 - Composable continuous ``GaussianModel``, ``LorentzianModel``,
   ``PseudoVoigtModel`` and ``VoigtModel`` use explicit area/height and width
   parameterizations, optional complete units and protected computed quantities
@@ -47,6 +55,17 @@ New Features
   covariance probes. Native least-squares fitting returns values and uncertainty
   in declared units, supports dimensional links, and preserves numerical-only
   models, COMMON and ND behavior (:pr:`2060`, :issue:`1989`).
+
+- ``MCRALS`` reports the reconstruction error of the truncated SVD of the
+  data with the same number of components, the lowest any bilinear model can
+  reach (up to rounding), in
+  ``result.diagnostics["svd_reconstruction_error"]``, and the relative
+  distance between the MCR-ALS and SVD reconstructions in
+  ``result.diagnostics["svd_distance"]``. A reconstruction error far above
+  the SVD bound shows that the optimization stopped early or in a local
+  minimum, or that the constraints or the initial guess do not suit the data.
+  Both values are also printed in the INFO log; they do not change the fit
+  (:pr:`2046`).
 
 - Full-grid ``Optimize`` callbacks, with or without nonnegative amplitude
   projection, accept named
@@ -151,6 +170,13 @@ Bug Fixes
   and mixing fractions at the float64 SciPy kernel boundary, while retaining
   centered coordinate subtraction. Component widths that overflow or underflow
   to zero during conversion are rejected explicitly. (:pr:`2042`)
+- ``MCRALS`` now returns the iteration with the lowest lack of fit
+  (``reconstruction_error``) when the optimization stops without convergence
+  (``maxdiv`` or ``max_iter``). Previously, the last iteration was returned,
+  even when the fit had degraded since an earlier iteration.
+  ``result.diagnostics["returned_iteration"]`` gives the returned iteration.
+  ``ModelProfile`` arguments keep the state of the last iteration. Converged
+  fits are unchanged. (:pr:`2043`)
 
 - ``sortbydate=False`` now preserves observation order in every assembled
   import group. Previously, the option was consumed by the first merged group,

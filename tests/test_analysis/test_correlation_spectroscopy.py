@@ -14,6 +14,7 @@ from spectrochempy import Correlation2DResult as PublicCorrelation2DResult
 from spectrochempy import NDDataset
 from spectrochempy import correlation_spectroscopy as public_correlation_spectroscopy
 from spectrochempy.analysis.correlation_spectroscopy import Correlation2DResult
+from spectrochempy.analysis.correlation_spectroscopy import _uneven_correlation
 from spectrochempy.analysis.correlation_spectroscopy import correlation_spectroscopy
 
 
@@ -25,6 +26,48 @@ def _series(data, perturbation=(0.0, 1.0, 2.0)):
             Coord([1000.0, 1100.0], title="wavenumber", units="cm^-1"),
         ],
         units="absorbance",
+    )
+
+
+def _trapezoidal_reference(data, times):
+    """Loop implementation of Noda, Appl. Spectrosc. 57, 1049 (2003), Eqs. 3-17."""
+    data = np.asarray(data, dtype=float)
+    t = np.asarray(times, dtype=float)
+    n = t.size
+    weights = np.empty(n)
+    for j in range(n):
+        previous = t[j - 1] if j > 0 else t[0] - (t[1] - t[0])
+        following = t[j + 1] if j < n - 1 else t[-1] + (t[-1] - t[-2])
+        weights[j] = (following - previous) / 2.0
+    mean = sum(weights[j] * data[j] for j in range(n)) / weights.sum()
+    dynamic = data - mean
+    hilbert = np.zeros_like(dynamic)
+    for j in range(n):
+        for k in range(n):
+            if k != j:
+                hilbert[j] += weights[k] * dynamic[k] / (np.pi * (t[k] - t[j]))
+    scale = 1.0 / (t[-1] - t[0])
+    synchronous = scale * sum(
+        weights[j] * np.outer(dynamic[j], dynamic[j]) for j in range(n)
+    )
+    asynchronous = scale * sum(
+        weights[j] * np.outer(dynamic[j], hilbert[j]) for j in range(n)
+    )
+    return synchronous, asynchronous
+
+
+def _classic_reference(data):
+    centered = np.asarray(data, dtype=float)
+    centered = centered - centered.mean(axis=0)
+    n = centered.shape[0]
+    indices = np.arange(n)
+    difference = indices[np.newaxis, :] - indices[:, np.newaxis]
+    np.fill_diagonal(difference, 1)
+    hilbert_noda = 1.0 / (np.pi * difference)
+    np.fill_diagonal(hilbert_noda, 0.0)
+    return (
+        centered.T @ centered / (n - 1),
+        centered.T @ hilbert_noda @ centered / (n - 1),
     )
 
 
@@ -84,7 +127,7 @@ def test_correlation_spectroscopy_accepts_x_as_perturbation_dimension():
     "perturbation, message",
     [
         ((0.0, 2.0, 1.0), "strictly monotonic"),
-        ((0.0, 1.0, 3.0), "uniformly spaced"),
+        ((0.0, 0.0, 1.0), "strictly monotonic"),
     ],
 )
 def test_correlation_spectroscopy_rejects_invalid_perturbation_coordinates(
@@ -96,16 +139,24 @@ def test_correlation_spectroscopy_rejects_invalid_perturbation_coordinates(
         )
 
 
-def test_correlation_spectroscopy_spacing_validation_respects_coord_precision():
+def test_correlation_spectroscopy_spacing_classification_respects_coord_precision():
+    data = [[1.0, 4.0], [2.0, 2.0], [4.0, 1.0]]
     tiny_irregular = NDDataset(
-        [[1.0, 4.0], [2.0, 2.0], [4.0, 1.0]],
+        data,
         coordset=[
             Coord([0.0, 1e-15, 3e-15], title="time", units="s", rounding=False),
             Coord([1000.0, 1100.0], title="wavenumber", units="cm^-1"),
         ],
     )
-    with pytest.raises(ValueError, match="uniformly spaced"):
-        correlation_spectroscopy(tiny_irregular)
+    assert not tiny_irregular.y.linear
+    result = correlation_spectroscopy(tiny_irregular)
+    expected_synchronous, expected_asynchronous = _trapezoidal_reference(
+        data, [0.0, 1.0, 3.0]
+    )
+    np.testing.assert_allclose(result.synchronous.data, expected_synchronous)
+    np.testing.assert_allclose(
+        result.asynchronous.data, expected_asynchronous, atol=1e-14
+    )
 
     epoch_seconds = 1.7e9 + np.arange(10) * 0.001
     regular_epoch = NDDataset(
@@ -131,7 +182,10 @@ def test_correlation_spectroscopy_follows_coord_linearization_settings():
     normalized_dataset = NDDataset(
         data, coordset=[normalized_coord, spectral], units="absorbance"
     )
-    assert correlation_spectroscopy(normalized_dataset).synchronous.shape == (2, 2)
+    normalized = correlation_spectroscopy(normalized_dataset)
+    expected = _classic_reference(data)
+    np.testing.assert_allclose(normalized.synchronous.data, expected[0])
+    np.testing.assert_allclose(normalized.asynchronous.data, expected[1])
 
     strict_coord = Coord(
         [0.0, 1.0, 2.01],
@@ -144,8 +198,10 @@ def test_correlation_spectroscopy_follows_coord_linearization_settings():
     strict_dataset = NDDataset(data, units="absorbance")
     strict_dataset.set_coordset(y=strict_coord, x=spectral)
     assert not strict_dataset.y.linear
-    with pytest.raises(ValueError, match="uniformly spaced"):
-        correlation_spectroscopy(strict_dataset)
+    strict = correlation_spectroscopy(strict_dataset)
+    expected = _trapezoidal_reference(data, [0.0, 1.0, 2.01])
+    np.testing.assert_allclose(strict.synchronous.data, expected[0])
+    np.testing.assert_allclose(strict.asynchronous.data, expected[1], atol=1e-14)
 
 
 def test_correlation_spectroscopy_rejects_missing_or_nonfinite_signal_values():
@@ -223,11 +279,103 @@ def test_correlation_spectroscopy_proportional_changes_have_no_asynchronous_map(
     np.testing.assert_allclose(result.asynchronous.data, 0.0, atol=1e-14)
 
 
-def test_correlation_spectroscopy_rejects_irregular_times_with_default_coord():
-    dataset = _series([[1.0, 4.0], [2.0, 1.0], [3.0, 4.0]], (0.0, 1.0, 2.01))
+def test_correlation_spectroscopy_accepts_irregular_times_with_default_coord():
+    data = [[1.0, 4.0], [2.0, 1.0], [3.0, 4.0]]
+    dataset = _series(data, (0.0, 1.0, 2.01))
+    assert not dataset.y.linear
 
-    with pytest.raises(ValueError, match="uniformly spaced"):
-        correlation_spectroscopy(dataset)
+    result = correlation_spectroscopy(dataset)
+
+    expected = _trapezoidal_reference(data, [0.0, 1.0, 2.01])
+    np.testing.assert_allclose(result.synchronous.data, expected[0])
+    np.testing.assert_allclose(result.asynchronous.data, expected[1], atol=1e-14)
+
+
+def _uneven_series(times):
+    times = np.asarray(times, dtype=float)
+    wavenumbers = np.linspace(1000.0, 1100.0, 9)
+    decaying = np.exp(-(((wavenumbers - 1030.0) / 10.0) ** 2))
+    growing = np.exp(-(((wavenumbers - 1070.0) / 10.0) ** 2))
+    data = (
+        np.exp(-times / 3.0)[:, np.newaxis] * decaying
+        + (1.0 - np.exp(-times / 8.0))[:, np.newaxis] * growing
+    )
+    return NDDataset(
+        data,
+        coordset=[
+            Coord(times, title="time", units="s", linearize_below=0.0),
+            Coord(wavenumbers, title="wavenumber", units="cm^-1"),
+        ],
+        units="absorbance",
+    )
+
+
+UNEVEN_TIMES = [0.0, 0.5, 1.0, 2.0, 3.5, 5.0, 7.0, 10.0, 14.0, 20.0]
+
+
+@pytest.mark.parametrize("step", [0.5, -0.5])
+def test_uneven_formulas_reduce_to_hilbert_noda_for_equal_spacing(step):
+    rng = np.random.default_rng(1)
+    spectra = rng.normal(size=(7, 4))
+    times = 3.0 + step * np.arange(7)
+
+    synchronous, asynchronous = _uneven_correlation(spectra, times)
+
+    expected_synchronous, expected_asynchronous = _classic_reference(spectra)
+    np.testing.assert_allclose(synchronous, expected_synchronous, atol=1e-14)
+    np.testing.assert_allclose(asynchronous, expected_asynchronous, atol=1e-14)
+
+
+def test_correlation_spectroscopy_uneven_maps_are_symmetric_and_antisymmetric():
+    result = correlation_spectroscopy(_uneven_series(UNEVEN_TIMES))
+
+    expected = _trapezoidal_reference(_uneven_series(UNEVEN_TIMES).data, UNEVEN_TIMES)
+    np.testing.assert_allclose(result.synchronous.data, expected[0])
+    np.testing.assert_allclose(result.asynchronous.data, expected[1], atol=1e-14)
+    np.testing.assert_allclose(
+        result.synchronous.data, result.synchronous.data.T, atol=1e-14
+    )
+    np.testing.assert_allclose(
+        result.asynchronous.data, -result.asynchronous.data.T, atol=1e-14
+    )
+    assert result.synchronous.units == result.asynchronous.units
+
+
+def test_correlation_spectroscopy_uneven_reversal_changes_only_asynchronous_sign():
+    dataset = _uneven_series(UNEVEN_TIMES)
+
+    forward = correlation_spectroscopy(dataset)
+    backward = correlation_spectroscopy(dataset[::-1])
+
+    np.testing.assert_allclose(backward.synchronous.data, forward.synchronous.data)
+    np.testing.assert_allclose(
+        backward.asynchronous.data, -forward.asynchronous.data, atol=1e-14
+    )
+
+
+def test_correlation_spectroscopy_uneven_proportional_changes_have_no_asynchronous_map():
+    times = np.asarray(UNEVEN_TIMES)
+    dataset = _series(np.outer(np.exp(-times / 4.0), [1.0, 3.0]) + [0.5, 2.0], times)
+    assert not dataset.y.linear
+
+    result = correlation_spectroscopy(dataset)
+
+    np.testing.assert_allclose(result.asynchronous.data, 0.0, atol=1e-14)
+
+
+def test_correlation_spectroscopy_uneven_spacing_approaches_dense_sampling():
+    # Reference: the same kinetics sampled densely on a regular grid.
+    dense = correlation_spectroscopy(_uneven_series(np.linspace(0.0, 20.0, 2001)))
+    uneven = correlation_spectroscopy(_uneven_series(UNEVEN_TIMES))
+    index_only = _classic_reference(_uneven_series(UNEVEN_TIMES).data)
+
+    def relative_error(values, reference):
+        return np.linalg.norm(values - reference) / np.linalg.norm(reference)
+
+    uneven_error = relative_error(uneven.asynchronous.data, dense.asynchronous.data)
+    index_only_error = relative_error(index_only[1], dense.asynchronous.data)
+    assert uneven_error < 0.2
+    assert uneven_error < index_only_error / 3
 
 
 @pytest.mark.parametrize(

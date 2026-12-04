@@ -196,8 +196,23 @@ class _ALSState:
     converged: bool = False
     convergence_reason: str | None = None
 
+    # iteration with the lowest reconstruction error (lack of fit), returned
+    # when the optimization stops without convergence
+    best_niter: int = 0
+    best_error: float = np.inf
+    best_snapshot: dict | None = None
+    returned_niter: int = 0
+
     # Augmented data structure (None for simple 2D)
     augmentation: _AugmentedStructure | None = None
+
+    # truncated SVD of X with n_components triplets, kept as its two factors
+    # (scores ``U_k * s_k`` and loadings ``Vt_k``), and the relative error of
+    # this reconstruction (lowest-error bilinear model with n_components
+    # components); None / NaN if the SVD could not be computed
+    svd_scores: np.ndarray | None = None
+    svd_loadings: np.ndarray | None = None
+    svd_reconstruction_error: float = np.nan
 
     # per-iteration snapshots, refreshed at every ALS step
     C_constrained: np.ndarray | None = None
@@ -855,6 +870,30 @@ class MCRALS(DecompositionAnalysis):
     With ``log_level="INFO"``, these three diagnostics are printed using the
     same relative, dimensionless convention as their tolerances. The final
     message identifies the stopping diagnostic, its value, and its tolerance.
+    When an earlier iteration is returned, a last message gives it.
+
+    Two further diagnostics compare the fit with the truncated (uncentered)
+    SVD of ``X`` with ``n_components`` components; they are informative only
+    and never stop the optimization.
+    ``result.diagnostics["svd_reconstruction_error"]`` is the relative
+    reconstruction error of this SVD, ``||X - X_svd|| / ||X||``. No bilinear
+    model with this number of components, constrained or not, reconstructs
+    ``X`` better, so it is a lower bound of ``reconstruction_error`` (up to
+    rounding). When ``n_components`` is much smaller than the dimensions of
+    ``X``, a ``reconstruction_error`` far above this bound means that the
+    optimization stopped early or in a local minimum, or that the
+    constraints or the initial guess do not suit the data. With nearly as
+    many components as rows or columns, the SVD also fits the noise and the
+    bound tends to zero, so the comparison is no longer informative.
+    ``result.diagnostics["svd_distance"]`` is the relative distance between
+    the MCR-ALS and SVD reconstructions, ``||C @ St - X_svd|| / ||X_svd||``
+    (the "PCA" lack of fit of MCR-ALS 2.0, here as a fraction, not a
+    percentage). It is small when the model reproduces the part of ``X`` kept
+    by the SVD; it is less informative when the last kept singular values are
+    close to the next ones (number of components too large), because
+    ``X_svd`` is then poorly determined. Both values are printed in the INFO
+    log, ``svd_distance`` at each iteration.
+    For augmented data, the SVD is that of the whole augmented matrix.
 
     The appropriate tolerance depends on the problem (noise, initial guess,
     constraints): no value is right for all data sets. As the residual can
@@ -863,6 +902,17 @@ class MCRALS(DecompositionAnalysis):
     final message) and the resolved profiles. If needed, decrease
     ``tol_residual_change``, or set it to ``None`` and use
     ``tol_profile_change``, with a sufficient ``max_iter``.
+
+    When the optimization stops without convergence (``maxdiv`` successive
+    non-improving iterations, or ``max_iter`` reached), the factors, the
+    extra outputs and the diagnostics of the iteration with the lowest
+    ``reconstruction_error`` (lack of fit) are returned, not those of the last
+    iteration. ``result.diagnostics["returned_iteration"]`` gives this
+    iteration, and ``result.diagnostics["n_iter"]`` the number of iterations
+    performed. Iteration histories (``C_constrained_list``...) still contain
+    all iterations. The arguments of a ``ModelProfile`` constraint, and any
+    object its model modifies (for instance the rate constants of an
+    ``ActionMassKinetics`` object), keep the state of the last iteration.
 
     The default constraints (``constraints=None``) are the non-negativity of
     ``C`` and ``St`` and the unimodality of all concentration profiles (legacy
@@ -951,7 +1001,11 @@ class MCRALS(DecompositionAnalysis):
 
     maxdiv = tr.Integer(
         5,
-        help="Maximum number of successive non-converging iterations.",
+        help=(
+            "Maximum number of successive non-converging iterations. When the "
+            "optimization stops without convergence, the iteration with the "
+            "lowest reconstruction error is returned."
+        ),
     ).tag(config=True)
 
     solverConc = tr.Enum(
@@ -2148,6 +2202,7 @@ and `St`.
             self._store_iteration(state)
             self._update_convergence(state)
 
+        self._restore_best_iteration(state)
         self._finalize_fit(state)
         return self._build_fit_result(state)
 
@@ -2156,17 +2211,28 @@ and `St`.
         Build the transient ``_ALSState`` for a fit and emit the log header.
 
         Pre-positions the convergence counters so the first iteration is
-        executed. The log columns use the same relative quantities as the
-        three public stopping tolerances.
+        executed. The ``reconstruction_error``, ``residual_change`` and
+        ``profile_change`` log columns use the same relative quantities as the
+        three public stopping tolerances; ``svd_distance`` is informative only.
         """
         C, St = Y
         n_components = self._n_components
+        svd_scores, svd_loadings = self._truncated_svd(X, n_components)
+        if svd_scores is None:
+            svd_error = np.nan
+        else:
+            svd_error = self._relative_error(X, svd_scores @ svd_loadings)
 
         info_(
-            "***                         ALS optimisation log                         ***"
+            f"Truncated SVD reconstruction error with {n_components} components "
+            f"(lower bound of reconstruction_error): {svd_error:.6e}"
         )
-        info_("#iter  reconstruction_error  residual_change  profile_change  trend")
-        info_("-----------------------------------------------------------------------")
+        info_(f"{'***  ALS optimisation log  ***':^81s}")
+        info_(
+            "#iter  reconstruction_error  svd_distance  residual_change  "
+            "profile_change  trend"
+        )
+        info_("-" * 81)
 
         return _ALSState(
             X=X,
@@ -2180,7 +2246,69 @@ and `St`.
             previous_C=C.copy(),
             previous_St=St.copy(),
             augmentation=getattr(self, "_augmented_structure", None),
+            svd_scores=svd_scores,
+            svd_loadings=svd_loadings,
+            svd_reconstruction_error=svd_error,
         )
+
+    @staticmethod
+    def _relative_error(reference, approximation):
+        """Return ``||approximation - reference||_F / ||reference||_F``."""
+        reference_norm = np.linalg.norm(reference, "fro")
+        residual_norm = np.linalg.norm(approximation - reference, "fro")
+        if reference_norm <= np.finfo(float).eps:
+            return 0.0 if residual_norm <= np.finfo(float).eps else np.inf
+        return float(residual_norm / reference_norm)
+
+    @staticmethod
+    def _truncated_svd(X, n_components):
+        """
+        Return the scores and loadings of the truncated SVD of ``X``.
+
+        The uncentered truncated SVD with ``n_components`` triplets is the
+        bilinear model with the lowest reconstruction error for this number
+        of components (Eckart-Young), with or without constraints. Large
+        matrices with few components use ARPACK (``scipy.sparse.linalg.svds``)
+        with a fixed starting vector, for a deterministic result; the others
+        use the full LAPACK SVD. Returns ``(None, None)`` if the decomposition
+        fails.
+        """
+        X = np.asarray(X, dtype=float)
+        n_small = min(X.shape)
+        k = min(n_components, n_small)
+        if not np.any(X):
+            return np.zeros((X.shape[0], k)), np.zeros((k, X.shape[1]))
+        try:
+            if X.size >= 1_000_000 and 10 * k <= n_small:
+                U, s, Vt = scipy.sparse.linalg.svds(
+                    X, k=k, v0=np.ones(n_small) / np.sqrt(n_small)
+                )
+                order = np.argsort(s)[::-1]
+                U, s, Vt = U[:, order], s[order], Vt[order]
+            else:
+                U, s, Vt = np.linalg.svd(X, full_matrices=False)
+                U, s, Vt = U[:, :k], s[:k], Vt[:k].copy()
+        except (np.linalg.LinAlgError, scipy.sparse.linalg.ArpackError):
+            return None, None
+        return U * s, Vt
+
+    @staticmethod
+    def _distance_to_svd(C, St, scores, loadings):
+        """
+        Return ``||C @ St - X_svd|| / ||X_svd||``, or NaN without SVD.
+
+        ``X_svd = scores @ loadings`` and ``C @ St`` are subtracted through a
+        single product of stacked factors, without forming both matrices.
+        ``||X_svd||`` equals ``||scores||`` (orthonormal loadings).
+        """
+        if scores is None:
+            return np.nan
+        difference = np.hstack([C, -scores]) @ np.vstack([St, loadings])
+        svd_norm = np.linalg.norm(scores, "fro")
+        difference_norm = np.linalg.norm(difference, "fro")
+        if svd_norm <= np.finfo(float).eps:
+            return 0.0 if difference_norm <= np.finfo(float).eps else np.inf
+        return float(difference_norm / svd_norm)
 
     # -- constraint pipeline ---------------------------------------------------
     #
@@ -2624,14 +2752,35 @@ and `St`.
         state.previous_C = state.C.copy()
         state.previous_St = state.St.copy()
 
+        if state.reconstruction_error < state.best_error:
+            state.best_error = state.reconstruction_error
+            state.best_niter = state.niter
+            state.best_snapshot = {
+                "C": state.C.copy(),
+                "St": state.St.copy(),
+                "C_constrained": state.C_constrained.copy(),
+                "C_ls": None if state.C_ls is None else state.C_ls.copy(),
+                "St_ls": None if state.St_ls is None else state.St_ls.copy(),
+                "extra_output_conc": state.extra_output_conc,
+                "extra_output_spec": state.extra_output_spec,
+                "stdev": stdev2,
+                "residual_change": state.residual_change,
+                "reconstruction_error": state.reconstruction_error,
+                "profile_change": state.profile_change,
+            }
+
         if signed_change < 0.0:
             trend = "down"
         elif signed_change > 0.0:
             trend = "up"
         else:
             trend = "flat"
+        svd_distance = self._distance_to_svd(
+            state.C, state.St, state.svd_scores, state.svd_loadings
+        )
         info_(
             f"{state.niter:5d}  {state.reconstruction_error:20.6e}  "
+            f"{svd_distance:12.6e}  "
             f"{state.residual_change:15.6e}  {state.profile_change:14.6e}  "
             f"{trend:>5s}",
         )
@@ -2729,17 +2878,43 @@ and `St`.
 
     # -- finalization ----------------------------------------------------------
 
+    def _restore_best_iteration(self, state):
+        """
+        Return the best iteration when the optimization did not converge.
+
+        When the loop stops on ``maxdiv`` or ``max_iter`` without meeting a
+        tolerance, the last iteration can be worse than an earlier one. The
+        factors, snapshots and diagnostics of the iteration with the lowest
+        reconstruction error (lack of fit) are then restored.
+        """
+        state.returned_niter = state.niter
+        snapshot = state.best_snapshot
+        if state.converged or snapshot is None or state.best_niter == state.niter:
+            return
+        for name, value in snapshot.items():
+            setattr(state, name, value)
+        state.returned_niter = state.best_niter
+        info_(
+            f"Not converged: returning iteration {state.best_niter} "
+            f"(lowest reconstruction error), not the last iteration {state.niter}.",
+        )
+
     def _finalize_fit(self, state):
         """Persist ALS diagnostics and set the fitted spectral components."""
         # capture ALS diagnostics for the result property
         self._fit_meta = {
             "n_iter": state.niter,
+            "returned_iteration": state.returned_niter,
             "residual_change": state.residual_change,
             "reconstruction_error": state.reconstruction_error,
             "profile_change": state.profile_change,
             "residual_std": state.stdev,
             "converged": state.converged,
             "convergence_reason": state.convergence_reason,
+            "svd_reconstruction_error": state.svd_reconstruction_error,
+            "svd_distance": self._distance_to_svd(
+                state.C, state.St, state.svd_scores, state.svd_loadings
+            ),
         }
 
         # Constraint diagnostics: distance from each raw, unconstrained LS
@@ -3700,7 +3875,8 @@ and `St`.
         """
         The final accepted concentration profiles.
 
-        ``C`` is the factor accepted in the last ALS iteration after applying
+        ``C`` is the factor accepted in the returned ALS iteration (the last
+        one, or the best one without convergence, see Notes) after applying
         the configured concentration constraint pipeline and joint spectral
         normalization. If no configured operation changes the least-squares
         estimate, it is accepted unchanged. Together with ``St`` it satisfies
@@ -3740,7 +3916,8 @@ and `St`.
         """
         The final accepted spectral profiles.
 
-        ``St`` is the factor accepted in the last ALS iteration after applying
+        ``St`` is the factor accepted in the returned ALS iteration (the last
+        one, or the best one without convergence, see Notes) after applying
         the configured spectral constraint pipeline and normalization. If no
         configured operation changes the least-squares estimate, it is
         accepted unchanged. Together with ``C`` it satisfies ``C @ St ≈ X``
@@ -3790,7 +3967,7 @@ and `St`.
     @_wrap_ndarray_output_to_nddataset(units=None, title=None, typey="components")
     def St_ls(self):
         r"""
-        The last spectral profiles obtained by least-square optimization, before constraints.
+        Least-squares spectral profiles of the returned iteration, before constraints.
 
         Spectra obtained after solving :math:`C_{\textrm{constrained}} \cdot St = X`
         for :math:`St`.
