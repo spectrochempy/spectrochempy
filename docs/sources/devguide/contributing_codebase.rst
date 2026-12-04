@@ -408,7 +408,7 @@ The sections are organised in two groups:
   - ``REL:`` — release-process or release-engineering changes
 
 Private continuous fitting declarations
---------------------------------------
+---------------------------------------
 
 The private ``analysis.curvefitting._continuous_spec`` adapter accepts explicitly
 continuous, numerical ``_FitModelSpec`` objects. It lowers them into the existing
