@@ -180,7 +180,12 @@ def _parse_continuous_script(text):
             raise _ContinuousScriptError(number, raw, str(error)) from error
     try:
         _lower_continuous_profiles(source)
-    except (ValueError, TypeError) as error:
+    except (ValueError, TypeError, RecursionError) as error:
+        detail = (
+            "Declaration graph exceeds the supported nesting depth"
+            if isinstance(error, RecursionError)
+            else str(error)
+        )
         context = "; ".join(
             f"{name} at line {loc[0]}" for name, loc in locations.items()
         )
@@ -211,7 +216,7 @@ def _parse_continuous_script(text):
         number, raw = (
             locations[owners[0]] if owners else next(iter(locations.values()), (1, ""))
         )
-        raise _ContinuousScriptError(number, raw, f"{error} ({context})") from error
+        raise _ContinuousScriptError(number, raw, f"{detail} ({context})") from error
     return source
 
 

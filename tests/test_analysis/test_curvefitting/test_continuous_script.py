@@ -1,5 +1,10 @@
 """Public continuous scripts share Python configuration, fitting and results."""
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy.special import voigt_profile
@@ -306,3 +311,43 @@ def test_representable_expression_literals_remain_available(literal):
     text = f"CONVENTIONS: continuous-1\nMODEL: p\nshape: LinearModel\n> slope: {literal}\n* intercept: 0\n"
     assert scp.Optimize().validate_script(text) == []
     assert scp.Optimize(script=text).initial_script == text
+
+
+def test_deep_dependency_graph_is_a_contextual_error_with_timeout(tmp_path):
+    code = """import spectrochempy as scp
+text = ("CONVENTIONS: continuous-1\\nCOMMON:\\n"
+        + "".join(f"> c{i}: c{i+1}\\n" for i in range(1100))
+        + "* c1100: 1\\nMODEL: p\\nshape: LinearModel\\n> slope: c0\\n* intercept: 0\\n")
+try:
+    scp.Optimize(script=text)
+except ValueError as error:
+    assert "nesting depth" in str(error)
+else:
+    raise AssertionError("Expected a contextual declaration error")
+errors = scp.Optimize().validate_script(text)
+assert len(errors) == 1
+assert errors[0].line >= 1
+assert "nesting depth" in errors[0].message
+assert "c0" in errors[0].message
+"""
+    env = dict(
+        os.environ,
+        SCP_CONFIG_HOME=str(tmp_path / "config"),
+        MPLCONFIGDIR=str(tmp_path / "mpl"),
+        MPLBACKEND="Agg",
+    )
+    env["PYTHONPATH"] = (
+        str(Path(scp.__file__).resolve().parents[1])
+        + os.pathsep
+        + env.get("PYTHONPATH", "")
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
