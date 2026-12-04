@@ -344,3 +344,42 @@ def test_unavailable_source_errors_remain_unavailable():
     for name in ("left_height", "right_area", "mix_area"):
         assert result.params[name].stderr is None
         assert result.params[name].source_reason == "not_converged"
+
+
+def test_equal_local_width_names_do_not_share_free_state():
+    parts = []
+    shared_declaration = declaration("sigma", 0.6, vary=True, bounds=(0.1, 1.2))
+    for label, center, area in [("left", -0.8, 1.8), ("right", 1.1, 0.9)]:
+        parts.append(
+            _ComponentSpec(
+                label,
+                "voigtmodel",
+                {
+                    "area": declaration("area", area),
+                    "center": declaration("center", center),
+                    "sigma": shared_declaration,
+                    "gamma": declaration("gamma", 0.25),
+                },
+            )
+        )
+    assert parts[0].params["sigma"] is parts[1].params["sigma"]
+    draft = _lower_continuous_profiles(_FitModelSpec(parts))
+    x = np.linspace(-4, 4, 91)
+    observed = (
+        1.8 * voigt_profile(x + 0.8, 0.25, 0.25)
+        + 0.9 * voigt_profile(x - 1.1, 0.55, 0.25)
+        + 1e-5 * np.cos(np.arange(x.size))
+    )
+    data = scp.NDDataset(observed, coordset=[scp.Coord(x, rounding=False)])
+    result = (
+        scp.Optimize(model=draft.model, params=draft.params, bounds_mode="native")
+        .fit(data)
+        .result
+    )
+    assert result.n_varying_parameters == 2
+    assert set(result.parameter_names) == {"left_sigma", "right_sigma"}
+    assert result.params["left_sigma"].value == pytest.approx(0.25, abs=1e-3)
+    assert result.params["right_sigma"].value == pytest.approx(0.55, abs=1e-3)
+    for name in ("left_height", "right_height"):
+        assert result.params[name].uncertainty_status == "available_first_order"
+        assert result.params[name].stderr > 0
