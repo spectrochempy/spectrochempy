@@ -1,5 +1,6 @@
 """Explicit versioned continuous scripts feeding the existing Python model graph."""
 
+import ast
 import re
 from copy import deepcopy
 
@@ -67,6 +68,34 @@ def _number(text):
     return _scalar(float(text), 1.0)
 
 
+def _script_expression(text, owner):
+    if len(text) > 4096:
+        raise ValueError(f"Expression for {owner!r} is too long")
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError as error:
+        raise ValueError(f"Invalid expression for {owner!r}") from error
+    allowed = (
+        ast.Expression,
+        ast.Name,
+        ast.Load,
+        ast.Constant,
+        ast.BinOp,
+        ast.UnaryOp,
+        ast.Add,
+        ast.Sub,
+        ast.Mult,
+        ast.Div,
+        ast.Pow,
+        ast.UAdd,
+        ast.USub,
+    )
+    if any(not isinstance(node, allowed) for node in ast.walk(tree)):
+        raise ValueError(
+            f"Expression for {owner!r} accepts arithmetic only; calls, attributes and indexing are not permitted"
+        )
+
+
 def _parse_continuous_script(text):
     kind, body = _script_conventions(text)
     if kind != "continuous-1":
@@ -117,6 +146,8 @@ def _parse_continuous_script(text):
                 if key[0] == ">":
                     if not value:
                         raise ValueError("A linked parameter requires an expression")
+                    owner = name if current is None else current.label + "_" + name
+                    _script_expression(value, owner)
                     parameter = _ParamSpec(name, vary=False, reference=value)
                 else:
                     parts = [s.strip() for s in value.split(",")]

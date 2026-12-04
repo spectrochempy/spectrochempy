@@ -268,3 +268,20 @@ def test_initial_expression_domain_failures_are_reported(expression):
     with pytest.raises(ValueError):
         scp.Optimize(script=text)
     assert scp.Optimize().validate_script(text)
+
+
+@pytest.mark.parametrize("common", [False, True])
+def test_user_text_cannot_call_injected_voigt_functions(common):
+    call = "voigtcenter6c6566745f(left_sigma,left_gamma)"
+    if common:
+        text = SCRIPT.replace("COMMON:", "COMMON:\n    > injected: " + call).replace(
+            "$ intercept: 0.1, -0.5, 0.5", "> intercept: injected"
+        )
+    else:
+        text = SCRIPT.replace("$ intercept: 0.1, -0.5, 0.5", "> intercept: " + call)
+    with pytest.raises(ValueError, match="calls.*not permitted"):
+        scp.Optimize(script=text)
+    errors = scp.Optimize().validate_script(text)
+    assert len(errors) == 1
+    assert "calls" in errors[0].message
+    assert "voigtcenter" in errors[0].text
