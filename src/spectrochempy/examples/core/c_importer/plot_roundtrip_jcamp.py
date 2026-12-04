@@ -9,7 +9,6 @@ example writes a real absorbance spectrum on an evenly spaced wavenumber axis.
 
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from packaging.version import Version
@@ -20,15 +19,15 @@ import spectrochempy as scp
 # The infrared writer expects a y coordinate, even for a single spectrum.
 x = scp.Coord.linspace(1800.0, 1400.0, 101, title="wavenumber", units="cm^-1")
 y = scp.Coord([0.0])
-absorbance = scp.gaussian(x.data, pos=1650.0, width=35.0, normalized=False)
-spectrum = scp.NDDataset(
-    absorbance.reshape(1, -1), coordset=[y, x], title="absorbance", units="absorbance"
-)
+spectrum = scp.gaussian(x, pos=1650.0, width=35.0, normalized=False).reshape((1, -1))
+spectrum.y = y
+spectrum.title = "absorbance"
+spectrum.units = "absorbance"
 
 # %%
 # Write the .jdx file and read it back before removing the temporary directory.
 with TemporaryDirectory() as directory:
-    filename = spectrum.write_jcamp(Path(directory) / "spectrum.jdx")
+    filename = spectrum.write_jcamp(scp.pathclean(directory) / "spectrum.jdx")
     restored = scp.read_jcamp(filename)
 
 _ = restored.plot()
@@ -65,7 +64,7 @@ if nmr_version is not None and nmr_version >= Version("0.3"):
 ##END=
 """
     with TemporaryDirectory() as directory:
-        filename = Path(directory) / "proton.jdx"
+        filename = scp.pathclean(directory) / "proton.jdx"
         filename.write_text(nmr_jcamp, encoding="ascii")
         proton = scp.read_jcamp(filename)
 

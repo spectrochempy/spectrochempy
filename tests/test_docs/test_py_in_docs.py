@@ -221,6 +221,7 @@ import traceback
 from pathlib import Path
 import spectrochempy as scp
 
+scp.preferences.datadir = sys.argv.pop(1)
 stylesheets = Path(sys.argv.pop(1)) / "stylesheets"
 shutil.copytree(scp.preferences.stylesheets, stylesheets)
 scp.preferences.stylesheets = str(stylesheets)
@@ -233,7 +234,15 @@ except Exception:
     raise SystemExit(1) from None
 """
             pipe = subprocess.Popen(  # noqa: S603
-                [sys.executable, "-c", bootstrap, directory, str(path), "--nodisplay"],
+                [
+                    sys.executable,
+                    "-c",
+                    bootstrap,
+                    str(scp.preferences.datadir),
+                    directory,
+                    str(path),
+                    "--nodisplay",
+                ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 encoding="utf8",
@@ -475,6 +484,24 @@ def test_unit__looks_like_external_network_failure_none_text():
     """None error text does not crash and returns False."""
     assert not _looks_like_external_network_failure(None, "eigenvector.com")
     assert not _looks_like_external_network_failure(None, None)
+
+
+def test_doc_script_inherits_data_directory(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "marker.txt").write_text("selected fixture", encoding="utf-8")
+    script = tmp_path / "read_data.py"
+    script.write_text(
+        "import spectrochempy as scp\n"
+        "assert (scp.preferences.datadir / 'marker.txt').read_text() == 'selected fixture'\n"
+    )
+    original_datadir = scp.preferences.datadir
+    try:
+        scp.preferences.datadir = data
+        status, output, errors = nbsphinx_script_run(script)
+    finally:
+        scp.preferences.datadir = original_datadir
+    assert status == 0, output + errors
 
 
 def test_doc_script_generated_styles_are_isolated(tmp_path):

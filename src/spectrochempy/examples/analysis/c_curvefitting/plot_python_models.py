@@ -8,8 +8,6 @@ height and area are continuous physical quantities, independent of sampling.
 The DSL remains available for the same canonical fitting infrastructure.
 """
 
-import numpy as np
-
 import spectrochempy as scp
 
 x = scp.Coord.linspace(1560, 1680, 481, units="cm^-1")
@@ -62,7 +60,7 @@ _ = opt.plot()
 
 
 def decay(t, amplitude, rate=0.5, offset=0.0):
-    return amplitude * np.exp(-rate * t) + offset
+    return amplitude * scp.exp(-rate * t) + offset
 
 
 time = scp.Coord.linspace(0, 5, 101)

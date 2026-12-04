@@ -252,7 +252,7 @@ A personal function
 .. code-block:: python
 
     def decay(x, amplitude, rate=0.5, offset=0.0):
-        return amplitude * np.exp(-rate*x) + offset
+        return amplitude * scp.exp(-rate*x) + offset
 
     model = scp.Model(decay, prefix="custom_")
     params = model.make_params(custom_amplitude=2.0)

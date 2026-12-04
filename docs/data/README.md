@@ -17,6 +17,9 @@ at the revision recorded in the manifest. The Renishaw WDF files originate from
 The Hoyer and Hess Raman fixture is copied unchanged from
 [Zenodo record 13929684](https://doi.org/10.5281/zenodo.13929684), under CC BY-SA 4.0;
 see its [provenance notice](ramandata/hoyer_hess_2024/README.md).
+The OpenSpecy HDPE Raman reference is copied unchanged from the existing Core
+gallery fixture under CC BY 4.0; see its
+[provenance notice](ramandata/openspecy/README.md).
 Existing per-directory notices apply to their respective data.
 
 Corn is not included. Supply it separately using `SCPY_CORN_DATA` and

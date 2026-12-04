@@ -8,7 +8,6 @@ coordinates, units and metadata. Galactic SPC files use the ``.spc`` extension
 and have a separate reader.
 """
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import spectrochempy as scp
@@ -16,18 +15,15 @@ import spectrochempy as scp
 # %%
 # Create a small spectrum with a calibrated wavenumber axis and a description.
 x = scp.Coord.linspace(1800.0, 1400.0, 101, title="wavenumber", units="cm^-1")
-spectrum = scp.NDDataset(
-    scp.gaussian(x.data, pos=1650.0, width=35.0, normalized=False),
-    coordset=[x],
-    title="absorbance",
-    units="absorbance",
-    description="Simulated infrared absorption band",
-)
+spectrum = scp.gaussian(x, pos=1650.0, width=35.0, normalized=False)
+spectrum.title = "absorbance"
+spectrum.units = "absorbance"
+spectrum.description = "Simulated infrared absorption band"
 
 # %%
 # Save and reload the dataset. The temporary directory is removed on exit.
 with TemporaryDirectory() as directory:
-    filename = spectrum.save_as(Path(directory) / "spectrum.scp")
+    filename = spectrum.save_as(scp.pathclean(directory) / "spectrum.scp")
     restored = scp.NDDataset.load(filename)
 
 _ = restored.plot()

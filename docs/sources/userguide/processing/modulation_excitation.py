@@ -71,8 +71,6 @@
 # reaction mechanism, then applies PSD to recover what the raw spectra hide.
 
 # %%
-import numpy as np
-
 import spectrochempy as scp
 
 # %% [markdown]
@@ -113,23 +111,25 @@ pulses = [
     (["B -> A", "C -> B"], [2 / period, 1 / period]),  # Y pulse
 ]
 
-dt = period / n_spectra_per_cycle
 concentrations = {"A": 1.0, "B": 0.0, "C": 0.0}
-blocks, times, t0 = [], [], 0.0
+blocks, t0 = [], 0.0
 for _ in range(n_cycles):
     for reactions, rate_constants in pulses:
         kinetics = scp.ActionMassKinetics(reactions, concentrations, rate_constants)
-        t = t0 + dt * np.arange(n_spectra_per_cycle // 2 + 1)
+        t = scp.Coord.linspace(
+            t0,
+            t0 + period / 2,
+            n_spectra_per_cycle // 2 + 1,
+            title="time",
+            units="s",
+            rounding=False,
+        )
         profile = kinetics.integrate(t)[1:]
         blocks.append(profile)
-        times.append(t[1:])
         concentrations = dict(zip(kinetics.species, profile.data[-1], strict=True))
-        t0 = t[-1]
+        t0 += period / 2
 
 concentration_profiles = scp.concatenate(blocks, dim="y")
-concentration_profiles.y = scp.Coord(
-    np.concatenate(times), title="time", units="s", rounding=False
-)
 concentration_profiles.title = "concentration"
 
 # %% [raw] raw_mimetype="text/restructuredtext"

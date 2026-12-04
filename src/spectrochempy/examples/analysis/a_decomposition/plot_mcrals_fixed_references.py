@@ -16,8 +16,6 @@ parameters. The resolved concentrations of the mixtures are then expressed in
 the units of the reference concentrations.
 """
 
-import numpy as np
-
 import spectrochempy as scp
 from spectrochempy.analysis import constraints as ct
 
@@ -39,12 +37,12 @@ pure = scp.stack(
 # containing a single component at a known concentration, are measured with
 # some noise.
 c_mix = 2.0 * scp.random((12, 3), seed=7)
-c_ref = np.diag([0.5, 1.0, 1.5])
+c_ref = scp.diag([0.5, 1.0, 1.5])
 
 X_mix = scp.dot(c_mix, pure) + 0.005 * scp.normal(size=(12, 401), seed=1)
 X_mix.x = x
 X_mix.title = "absorbance"
-X_ref = scp.dot(scp.NDDataset(c_ref), pure) + 0.005 * scp.normal(size=(3, 401), seed=2)
+X_ref = scp.dot(c_ref, pure) + 0.005 * scp.normal(size=(3, 401), seed=2)
 X_ref.x = x
 X_ref.title = "absorbance"
 _ = X_mix.plot()
@@ -85,15 +83,15 @@ print(f"reference concentrations:\n{mcr.C_blocks[1].data}")
 mcr_free = scp.MCRALS(constraints=constraints[:2], max_iter=200)
 _ = mcr_free.fit([X_mix, X_ref], X_ref)
 for name, model in (("fixed references", mcr), ("free", mcr_free)):
-    error = np.abs(model.C_blocks[0].data - c_mix.data).max()
+    error = abs(model.C_blocks[0] - c_mix).max()
     print(f"{name}: max. concentration error of the mixtures = {error:.3f}")
 
 # %%
 # Resolved concentrations of the mixtures against the true ones, all
 # components together:
 _ = scp.plot_parity(
-    scp.NDDataset(c_mix.data.ravel()),
-    scp.NDDataset(mcr.C_blocks[0].data.ravel()),
+    c_mix.reshape(-1),
+    mcr.C_blocks[0].reshape(-1),
     label="mixture concentrations",
 )
 

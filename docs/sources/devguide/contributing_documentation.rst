@@ -150,6 +150,13 @@ It does not download or extract the full ``spectrochempy_data`` repository.
 These files are excluded from wheel and source distributions. Corn remains
 separate, as described below.
 
+Put reusable external datasets in ``spectrochempy_data`` with their source,
+attribution and redistribution licence, and mirror only the required inputs
+in ``docs/data/``. Prefer public SCP readers and data downloading over extra
+imports in user-facing examples. When SCP can supply the input, keep direct
+HTTP requests and archive extraction out of the example. Publish shared data
+before publishing an example that relies on downloading it.
+
 Adding or Updating Input Files
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -214,9 +221,10 @@ retrieval out of the executed documentation path.
 
 Outside a documentation build, the preference points to the user's usual
 data directory; installing SpectroChemPy does not install ``docs/data/``.
-State how a standalone reader can obtain any new dataset. Existing Raman
-scripts use the local fixture when present and fetch its public archive
-only when run without it. Corn uses the separate environment variables below.
+State how a standalone reader can obtain any new dataset. The Raman examples
+use the local fixture when present and request the missing file through
+``scp.read(relative_path, download_only=True)`` from ``spectrochempy_data``.
+Corn uses the separate environment variables below.
 For a one-off run from a checkout, prefer the gallery or tutorial preview
 command: it selects the bundled data and isolates saved preferences. Setting
 ``scp.preferences.datadir`` manually persists in the user's configuration.

@@ -14,7 +14,6 @@ It does not provide an executable workflow or a complete provenance record.
 Figures are included only through explicit references.
 """
 
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import spectrochempy as scp
@@ -31,7 +30,7 @@ processed = scp.savgol(dataset[0], size=11, order=2)
 # are relative to the Markdown file, so both files can be moved together.
 # Gallery exports are temporary; choose a persistent directory for your own use.
 with TemporaryDirectory() as tmpdir:
-    report_path = Path(tmpdir) / "ir-report.md"
+    report_path = scp.pathclean(tmpdir) / "ir-report.md"
     figure_path = report_path.with_name("spectrum.png")
     ax = processed.plot(output=figure_path, show=False)
     report = processed.to_markdown_report(

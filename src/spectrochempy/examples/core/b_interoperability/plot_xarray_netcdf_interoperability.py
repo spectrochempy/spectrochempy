@@ -20,7 +20,6 @@ xarray object, saves it as NetCDF, and restores it in SpectroChemPy.
 # three infrared spectra measured on a short wavenumber axis.
 from datetime import UTC
 from datetime import datetime
-from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -128,7 +127,7 @@ print("Mean spectrum shape:", xds_mean["demo_spectra"].shape)
 # The SpectroChemPy NetCDF method uses the same xarray-backed portable mapping.
 # A temporary directory avoids leaving generated files in the source tree.
 with TemporaryDirectory() as tmpdir:
-    path = Path(tmpdir) / "spectra.nc"
+    path = scp.pathclean(tmpdir) / "spectra.nc"
     dataset.to_netcdf(path)
     restored = scp.NDDataset.from_netcdf(path)
 

@@ -14,8 +14,6 @@ With ``sigma_units="coordinate"``, ``sigma`` is expressed in the units of the
 coordinate (here cm⁻¹), so the broadening does not depend on the sampling step.
 """
 
-import numpy as np
-
 import spectrochempy as scp
 
 
@@ -44,7 +42,7 @@ coarse = narrow_spectrum(
 # For a Gaussian, the full width at half maximum (FWHM) is
 # :math:`\sqrt{8 \ln 2}\,\sigma`.
 resolution = 8.0
-sigma = resolution / np.sqrt(8 * np.log(2))
+sigma = resolution / (8 * scp.log(2)) ** 0.5
 broadening = scp.Filter(method="gaussian", sigma=sigma, sigma_units="coordinate")
 fine_broad = broadening(fine)
 coarse_broad = broadening(coarse)
@@ -72,7 +70,7 @@ def fwhm(spectrum):
 
 
 in_points = scp.Filter(method="gaussian", sigma=sigma)
-print(f"expected FWHM: {np.hypot(2.0, resolution):.2f} cm⁻¹")
+print(f"expected FWHM: {(2.0**2 + resolution**2) ** 0.5:.2f} cm⁻¹")
 print(f"coordinate units, 0.25 cm⁻¹ grid: {fwhm(fine_broad):.2f} cm⁻¹")
 print(f"coordinate units, 0.5 cm⁻¹ grid: {fwhm(coarse_broad):.2f} cm⁻¹")
 print(f"points, 0.25 cm⁻¹ grid: {fwhm(in_points(fine)):.2f} cm⁻¹")

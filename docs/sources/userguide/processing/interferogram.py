@@ -39,7 +39,6 @@
 import warnings
 
 import spectrochempy as scp
-from spectrochempy.core.units import ur
 
 # Reciprocal-axis conversion evaluates the zero-frequency FFT bin before the
 # plots select their non-zero wavenumber range. The resulting infinity is not
@@ -91,7 +90,7 @@ print(ir.meta.laser_frequency)
 # If absent, it can be set using the `set_laser_frequency()` method, e.g.:
 
 # %%
-ir.x.set_laser_frequency(15798.26 * ur("cm^-1"))
+ir.x.set_laser_frequency(15798.26 * scp.ur("cm^-1"))
 
 # %% [markdown]
 # Now we can perform the Fourier transform. By default, no zero-filling level is applied

@@ -31,14 +31,9 @@
 # For spectra and time-series:
 
 # %%
-import os
-from pathlib import Path
-
 import spectrochempy as scp
 
-TEST_FILE = Path(os.environ.get("TEST_FILE", "irdata/nh4y-activation.spg"))
-
-ds = scp.read(TEST_FILE)
+ds = scp.read("irdata/nh4y-activation.spg")
 ds = ds[:, 4000.0:650.0]  # We keep only the region that we want to display
 ds.y -= ds.y[0]  # Set y coordinates as relative time  for better visualization
 ds.y.ito("hour")
