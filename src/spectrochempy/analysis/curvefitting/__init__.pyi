@@ -35,6 +35,7 @@ __all__ = [
     "_parameter_units",
     "_parameters",
     "_prepared_parameter",
+    "_profile_functions",
     "_profile_migration",
     "_profile_models",
     "_python_result_snapshot",
@@ -77,6 +78,7 @@ from . import _parameter_transform
 from . import _parameter_units
 from . import _parameters
 from . import _prepared_parameter
+from . import _profile_functions
 from . import _profile_migration
 from . import _profile_models
 from . import _python_result_snapshot
