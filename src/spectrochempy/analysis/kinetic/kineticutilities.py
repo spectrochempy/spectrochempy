@@ -444,10 +444,14 @@ class ActionMassKinetics(tr.HasTraits):
 
         Parameters
         ----------
-        t : :term:`array-like` of shape (``t_points``,) or list or tuple of
-        `arrays-like`.
-            Iterable with time values or sets of timle values at which the
-            concentrations are computed.
+        t : Coord, array-like, or list or tuple of these
+            Time values of shape (``t_points``,), or one time grid per set of
+            experimental conditions. A `Coord` must have numeric values and
+            time units (or no units). Its values are used without rescaling;
+            rate parameters, `k_dt` and temperature callbacks must use the
+            same time convention. The returned dataset retains a copy of the
+            input coordinate, including its units, title and labels. Array
+            inputs retain the existing unitless ``time`` coordinate.
 
         k_dt : `float` or `None`, optional, default: `None`
             Resolution of the time grid used to compute `k(T(t))`. Used only for non
@@ -568,6 +572,21 @@ class ActionMassKinetics(tr.HasTraits):
 
         C = []
         for i, (T, C0, t) in enumerate(conditions):
+            time_coord = None
+            if isinstance(t, Coord):
+                if t.data is None:
+                    raise ValueError("Time coordinates must have numeric values.")
+                if (
+                    t.units is not None
+                    and not t.units.dimensionless
+                    and not t.units.is_compatible_with("s")
+                ):
+                    raise ValueError(
+                        "Time coordinates must have time units or be unitless.",
+                    )
+                time_coord = t.copy()
+                t = t.data
+
             if callable(T):
                 if self._arrhenius.ndim == 1:
                     raise ValueError(
@@ -699,7 +718,9 @@ class ActionMassKinetics(tr.HasTraits):
             return_dataset = kwargs.get("return_NDDataset", True)
             if return_dataset:
                 C.append(NDDataset(C_, name="Concentrations"))
-                C[i].y = Coord(t, title="time")
+                C[i].y = (
+                    time_coord if time_coord is not None else Coord(t, title="time")
+                )
                 if left_op is None:
                     C[i].x = Coord(
                         range(self.n_species),

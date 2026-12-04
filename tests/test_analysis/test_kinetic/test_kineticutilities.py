@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from spectrochempy.analysis.kinetic import kineticutilities as ku
+from spectrochempy.core.dataset.coord import Coord
 
 
 # ---------------------------------------------------------------------------
@@ -261,6 +262,109 @@ class TestActionMassKinetics:
 # ---------------------------------------------------------------------------
 # Regression tests
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("units", [None, "dimensionless", "s", "min"])
+def test_integrate_time_coord_preserves_values_and_metadata(units):
+    """Use coordinate magnitudes unchanged and copy their time metadata."""
+    time = Coord(
+        [0.0, 0.1, 0.7, 2.0],
+        units=units,
+        title="elapsed time",
+        labels=["start", "first", "second", "end"],
+    )
+    time.meta["experiment"] = "UV"
+    original_name = time.name
+    original = time.copy()
+    kin = ku.ActionMassKinetics(_reactions(), _species_concentrations(), [0.5, 0.05])
+    expected = kin.integrate(time.data, rtol=1e-8, atol=1e-10)
+    result = kin.integrate(time, rtol=1e-8, atol=1e-10)
+
+    np.testing.assert_array_equal(result.data, expected.data)
+    np.testing.assert_allclose(result.data[:, 0], np.exp(-0.5 * time.data), rtol=1e-6)
+    np.testing.assert_array_equal(result.y.data, original.data)
+    np.testing.assert_array_equal(result.y.labels, original.labels)
+    assert result.y.title == original.title
+    assert result.y.units == original.units
+    assert result.y.meta == original.meta
+    assert expected.y.units is None
+    assert expected.y.title == "time"
+
+    result.y.title = "changed"
+    result.y.meta["experiment"] = "another run"
+    assert time.title == original.title
+    assert time.name == original_name
+    assert time.meta == original.meta
+    np.testing.assert_array_equal(time.data, original.data)
+    np.testing.assert_array_equal(time.labels, original.labels)
+
+
+@pytest.mark.parametrize("k_dt", [None, 0.1])
+def test_integrate_time_coord_non_isothermal(k_dt):
+    """Both temperature integration paths use the coordinate's numeric scale."""
+    time = Coord([0.0, 0.5, 1.0, 2.0], units="min")
+    kin = ku.ActionMassKinetics(
+        _reactions(), _species_concentrations(), _k_exp(), T=lambda t: 298.0 + t
+    )
+    expected = kin.integrate(time.data, k_dt=k_dt)
+    result = kin.integrate(time, k_dt=k_dt)
+    np.testing.assert_array_equal(result.data, expected.data)
+    np.testing.assert_array_equal(result.y.data, time.data)
+    assert result.y.units == time.units
+
+
+def test_integrate_mixed_time_grids():
+    """Each experimental condition keeps its own coordinate or array contract."""
+    times = (
+        Coord([0.0, 0.5, 1.0], units="min", title="first run"),
+        np.array([0.0, 1.0, 2.0, 3.0]),
+        Coord([0.0, 2.0, 5.0], units="s", title="third run"),
+    )
+    kin = ku.ActionMassKinetics(
+        _reactions(),
+        tuple(_species_concentrations() for _ in times),
+        [0.5, 0.05],
+        T=(298.0, 298.0, 298.0),
+    )
+    expected = kin.integrate([t.data if isinstance(t, Coord) else t for t in times])
+    result = kin.integrate(times)
+    for actual, reference in zip(result, expected, strict=True):
+        np.testing.assert_array_equal(actual.data, reference.data)
+    for i in (0, 2):
+        np.testing.assert_array_equal(result[i].y.data, times[i].data)
+        assert result[i].y.units == times[i].units
+        assert result[i].y.title == times[i].title
+    assert result[1].y.units is None
+    assert result[1].y.title == "time"
+
+
+@pytest.mark.parametrize("return_meta", [False, True])
+def test_integrate_time_coord_array_return(return_meta):
+    """Raw array and solver-metadata return modes also accept coordinates."""
+    time = Coord([0.0, 0.5, 2.0], units="min")
+    kin = ku.ActionMassKinetics(_reactions(), _species_concentrations(), [0.5, 0.05])
+    kwargs = {"return_NDDataset": False, "return_meta": return_meta}
+    expected = kin.integrate(time.data, **kwargs)
+    result = kin.integrate(time, **kwargs)
+    if return_meta:
+        np.testing.assert_array_equal(result[0], expected[0])
+        np.testing.assert_array_equal(result[1].t, time.data)
+    else:
+        np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("units", ["nm", "K"])
+def test_integrate_rejects_non_time_coordinate_units(units):
+    kin = ku.ActionMassKinetics(_reactions(), _species_concentrations(), [0.5, 0.05])
+    with pytest.raises(ValueError, match="time units or be unitless"):
+        kin.integrate(Coord([0.0, 1.0, 2.0], units=units))
+
+
+@pytest.mark.parametrize("time", [Coord(), Coord(labels=["start", "end"])])
+def test_integrate_rejects_coordinates_without_numeric_values(time):
+    kin = ku.ActionMassKinetics(_reactions(), _species_concentrations(), [0.5, 0.05])
+    with pytest.raises(ValueError, match="numeric values"):
+        kin.integrate(time)
 
 
 def test_jacobian_with_stoichiometric_coefficient_above_one():

@@ -15,6 +15,11 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``ActionMassKinetics.integrate()`` accepts time coordinates directly,
+  preserving their units, title and labels in the result. Coordinate values
+  use the model's existing numerical time convention without implicit unit
+  conversion; non-time coordinate units are rejected.
+
 - ``gaussian``, ``lorentzian``, ``pseudovoigt`` and ``voigt`` evaluate the fitting
   models' continuous kernels with explicit ``center``, ``height`` or ``area``
   and physical widths, including a complete optional unit contract. Historical
