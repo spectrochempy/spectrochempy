@@ -23,7 +23,7 @@ New Features
   models' continuous kernels with explicit ``center``, ``height`` or ``area``
   and physical widths, including a complete optional unit contract. Historical
   calls keep their results with ``DeprecationWarning``; mixed conventions and
-  unknown keywords are rejected. No removal version is scheduled.
+  unknown keywords are rejected. No removal version is scheduled. (:pr:`2086`)
 
 - ``NDDataset.to_coord()`` converts one-dimensional values (including singleton
   dimensions) to an independent coordinate without rounding or linearization,
