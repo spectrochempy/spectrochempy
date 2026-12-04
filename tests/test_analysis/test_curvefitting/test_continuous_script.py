@@ -260,3 +260,11 @@ def test_expression_diagnostics_identify_owner_line(expression):
     assert errors[0].line == 13
     assert "height" in errors[0].text
     assert "right_height" in errors[0].message
+
+
+@pytest.mark.parametrize("expression", ["1 / 0", "1e308 ** 2"])
+def test_initial_expression_domain_failures_are_reported(expression):
+    text = SCRIPT.replace("left_height / 2", expression)
+    with pytest.raises(ValueError):
+        scp.Optimize(script=text)
+    assert scp.Optimize().validate_script(text)

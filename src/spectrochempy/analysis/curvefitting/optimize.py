@@ -1015,7 +1015,9 @@ class Optimize(DecompositionAnalysis):
         help="1D bounds policy: historical transform or opt-in native bounded TRF.",
     ).tag(config=True)
 
-    script = tr.Unicode(help="Script defining models and parameters for fitting.").tag(
+    script = tr.Unicode(
+        help="Fitting script. CONVENTIONS: continuous-1 selects continuous Python models; unmarked scripts retain historical conventions."
+    ).tag(
         config=True,
     )
 
