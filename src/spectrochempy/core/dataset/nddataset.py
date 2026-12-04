@@ -2009,6 +2009,58 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
             figures=figures,
         )
 
+    def to_coord(self, *, title=None, units=None):
+        """
+        Convert this dataset's values to an independent one-dimensional coordinate.
+
+        Singleton dimensions are removed. Values retain their order and full
+        precision, without coordinate rounding or linearization. This converts
+        the measured values, not the dataset's existing axis coordinates.
+
+        Parameters
+        ----------
+        title : str, optional
+            Coordinate title. Defaults to this dataset's title.
+        units : str or Unit, optional
+            Destination units. Existing units are converted using the dataset's
+            unit-conversion rules; incompatible units raise an error. For a
+            dataset without units, these units are assigned without rescaling.
+            If omitted, the dataset's units are retained.
+
+        Returns
+        -------
+        Coord
+            A coordinate containing a copy of the values and their units.
+            Axis coordinates, labels, metadata and history are not transferred.
+
+        Raises
+        ------
+        ValueError
+            If the dataset is empty, masked or has more than one dimension
+            of size greater than one. Coordinates cannot represent masks.
+
+        Examples
+        --------
+        >>> values = scp.NDDataset([[0.002, 0.004]], units="torr")
+        >>> pressure = values.to_coord(title="pressure", units="torr")
+        >>> pressure.shape
+        (2,)
+        """
+        if self.is_empty:
+            raise ValueError("Cannot convert an empty dataset to a coordinate")
+        if sum(size > 1 for size in self.shape) > 1:
+            raise ValueError("to_coord requires a one-dimensional dataset")
+        if self.is_masked:
+            raise ValueError("Cannot convert masked values to a coordinate")
+        source = self if units is None or self.units is None else self.to(units)
+        coord = Coord(
+            title=self.title if title is None else title,
+            units=source.units if units is None else units,
+            rounding=False,
+        )
+        coord._set_data(source._data.reshape(-1).copy())
+        return coord
+
     def to_array(self):
         """
         Return a numpy masked array.
