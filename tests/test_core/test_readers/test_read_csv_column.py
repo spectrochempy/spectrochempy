@@ -94,3 +94,21 @@ def test_named_column_multiple_files():
         sortbydate=False,
     )
     np.testing.assert_array_equal(ds.data, [[0.2], [0.3]])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"note;pressure\n;0.1\nx;0.2\n",
+        b"note,pressure\n# reference,0.1\nx,0.2\n",
+        b"note,pressure\n; reference,0.1\nx,0.2\n",
+        b'pressure,note\n0.1,"a;b;c"\n0.2,"d;e;f"\n',
+        b'pressure,note\n0.1,"a\tb\tc"\n0.2,"d\te\tf"\n',
+        b'pressure,note\n0.1,"first line\n# continuation"\n0.2,other\n',
+        b"# source\n; comment\n\nnote;pressure\nx;0,1\ny;0,2\n",
+        b";pressure\nx;0.1\ny;0.2\n",
+    ],
+)
+def test_named_column_preserves_rows_and_ignores_text_separators(content):
+    ds = scp.read_csv({"table.csv": content}, column="pressure", csv_delimiter=",")
+    np.testing.assert_array_equal(ds.data, [[0.1, 0.2]])

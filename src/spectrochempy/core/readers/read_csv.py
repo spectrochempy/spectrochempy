@@ -137,6 +137,25 @@ def _detect_csv_delimiter(lines, fallback):
     return best
 
 
+def _read_named_csv_rows(text, column, fallback):
+    """Detect the header delimiter without interpreting text cells as comments."""
+    lines = iter(text.splitlines(keepends=True))
+    for line in lines:
+        if not line.strip():
+            continue
+        for delimiter in dict.fromkeys((fallback, ",", ";", "\t")):
+            cells = next(csv.reader([line], delimiter=delimiter))
+            if column in [cell.strip() for cell in cells]:
+                break
+        else:
+            if line.lstrip().startswith(("#", ";")):
+                continue
+            delimiter = _detect_csv_delimiter([line], fallback)
+        rows = csv.reader([line, *lines], delimiter=delimiter)
+        return [row for row in rows if row], delimiter
+    return [], fallback
+
+
 # ======================================================================================
 # Public functions
 # ======================================================================================
@@ -323,14 +342,17 @@ def _read_csv(*args, **kwargs):
     txt = fid.read()
     fid.close()
 
-    lines = list(_iter_meaningful_csv_lines(txt))
-    delimiter = _detect_csv_delimiter(lines, delimiter)
+    if column is not None:
+        d, delimiter = _read_named_csv_rows(txt, column, delimiter)
+    else:
+        lines = list(_iter_meaningful_csv_lines(txt))
+        delimiter = _detect_csv_delimiter(lines, delimiter)
 
-    # Semicolon-delimited scientific exports often also use decimal commas.
-    if delimiter == ";":
-        lines = [line.replace(",", ".") for line in lines]
+        # Semicolon-delimited scientific exports often also use decimal commas.
+        if delimiter == ";":
+            lines = [line.replace(",", ".") for line in lines]
 
-    d = list(csv.reader(lines, delimiter=delimiter))
+        d = list(csv.reader(lines, delimiter=delimiter))
     header_metadata = {}
     header = None
 
@@ -363,6 +385,8 @@ def _read_csv(*args, **kwargs):
             )
         index = names.index(column)
         d = [[row[index]] for row in d]
+        if delimiter == ";":
+            d = [[row[0].replace(",", ".")] for row in d]
         header_metadata = {}
 
     if layout == "columns":
