@@ -1,5 +1,5 @@
 """
-Private lowering of explicitly continuous, numerical symmetric-profile and linear declarations.
+Private lowering of explicitly continuous numerical model declarations.
 
 This entry accepts an existing canonical declaration object, never script text.
 Calling it explicitly selects continuous profile semantics; it neither detects a
@@ -28,6 +28,9 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import (
 from spectrochempy.analysis.curvefitting._continuous_profiles import _voigt_model
 from spectrochempy.analysis.curvefitting._modelspec import _FitModelSpec
 from spectrochempy.analysis.curvefitting._modelspec import _ParamSpec
+from spectrochempy.analysis.curvefitting.elementary_models import ConstantModel
+from spectrochempy.analysis.curvefitting.elementary_models import PolynomialModel
+from spectrochempy.analysis.curvefitting.elementary_models import SigmoidModel
 from spectrochempy.analysis.curvefitting.model import LinearModel
 from spectrochempy.analysis.curvefitting.model import Model
 from spectrochempy.analysis.curvefitting.model import Parameter
@@ -87,7 +90,51 @@ def _lower_continuous_profiles(source):
                 "Continuous profiles require explicit unique component labels"
             )
         prefix = component.label + "_"
-        if component.model_name == "linearmodel":
+        if component.model_name == "constantmodel":
+            if set(component.params) != {"level"}:
+                raise ValueError(
+                    "Continuous constant declarations require explicit level"
+                )
+            part = ConstantModel(prefix=prefix)
+        elif component.model_name == "sigmoidmodel":
+            if set(component.params) != {"step", "center", "width"}:
+                raise ValueError(
+                    "Continuous sigmoid declarations require step, center and width"
+                )
+            part = SigmoidModel(prefix=prefix)
+        elif component.model_name == "polynomialmodel":
+            degree = component.params.get("degree")
+            if (
+                degree is None
+                or degree.vary
+                or degree.reference is not None
+                or degree.bounds != (None, None)
+            ):
+                raise ValueError(
+                    "Polynomial degree requires a fixed declaration without bounds or links"
+                )
+            number = _scalar(degree.value, 1.0)
+            if not number.is_integer() or not 0 <= number <= 10:
+                raise ValueError(
+                    "Polynomial degree must be an integer from 0 through 10"
+                )
+            expected = {
+                "degree",
+                "origin",
+                "axis_scale",
+                *(f"c{i}" for i in range(int(number) + 1)),
+            }
+            if set(component.params) != expected:
+                raise ValueError(
+                    "Polynomial declarations require fixed degree/origin/axis_scale and every c0..cN"
+                )
+            part = PolynomialModel(
+                int(number),
+                origin=component.params["origin"].value,
+                axis_scale=component.params["axis_scale"].value,
+                prefix=prefix,
+            )
+        elif component.model_name == "linearmodel":
             if set(component.params) != {"slope", "intercept"}:
                 raise ValueError(
                     "Continuous linear declarations require explicit slope and intercept"
@@ -102,7 +149,7 @@ def _lower_continuous_profiles(source):
             }
             if component.model_name not in families:
                 raise ValueError(
-                    "Continuous lowering only accepts the four symmetric profiles"
+                    "Continuous lowering requires a supported public Model shape"
                 )
             family = families[component.model_name]
             intensities = set(component.params) & {"height", "area"}

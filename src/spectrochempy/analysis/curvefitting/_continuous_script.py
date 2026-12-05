@@ -18,6 +18,9 @@ _SHAPES = {
     "PseudoVoigtModel": "pseudovoigtmodel",
     "VoigtModel": "voigtmodel",
     "LinearModel": "linearmodel",
+    "ConstantModel": "constantmodel",
+    "PolynomialModel": "polynomialmodel",
+    "SigmoidModel": "sigmoidmodel",
 }
 _NAMES = re.compile(r"[a-z][a-z0-9_]*\Z")
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
