@@ -24,8 +24,6 @@ work with ``sklearn.base.clone()`` when scikit-learn is installed.
 # Load data
 # ---------
 
-import numpy as np
-
 import spectrochempy as scp
 
 dataset = scp.read_omnic("irdata/nh4y-activation.spg")
@@ -103,8 +101,8 @@ scaler.set_params(dim="y")
 scaler.fit(X_train)
 X_train_restored = scaler.inverse_transform(X_train_scaled)
 print(
-    "Restored data matches original?",
-    np.allclose(X_train_restored.data, X_train.data),
+    "Maximum absolute restoration error:",
+    abs(X_train_restored - X_train).max(),
 )
 
 # %%

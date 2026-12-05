@@ -170,7 +170,7 @@ for low, high in windows:
 # The FFT coefficients are divided by the cycle length. Double their
 # magnitudes to obtain the single-sided amplitudes away from DC and Nyquist.
 
-harmonics = np.arange(1, 9)
+harmonics = range(1, 9)
 frequencies = fourier.y[:9].to("mHz").data
 fundamental_mhz = frequencies[1]
 ax = None
@@ -184,7 +184,7 @@ for offset, (low, high) in zip((-width / 2, width / 2), windows, strict=True):
     band = fourier[:, 1:9, low:high].mean(dim="z").mean(dim="x")
     amplitude = 2 * abs(band.data)
     bars = scp.NDDataset(amplitude)
-    bars.x = scp.Coord(harmonics + offset)
+    bars.x = scp.Coord(harmonics) + offset
     ax = bars.plot_bar(
         ax=ax,
         show=False,
@@ -197,7 +197,7 @@ for offset, (low, high) in zip((-width / 2, width / 2), windows, strict=True):
 ax.set(
     xlim=(0, 8.6),
     ylim=(0, None),
-    xticks=np.arange(9),
+    xticks=range(9),
     xlabel="Harmonic index (k)",
     ylabel="Relative Raman modulation amplitude",
     title="FFT amplitudes (k=0 mean omitted)",
@@ -217,7 +217,7 @@ ax.figure.subplots_adjust(left=0.17)
 # composition would be needed to estimate gain and phase relative to
 # the actual stimulus.
 
-nominal = scp.NDDataset(np.arange(n_times) < n_times / 2)
+nominal = scp.NDDataset(scp.arange(n_times) < n_times / 2)
 nominal.x = uniform_time.copy()
 stimulus = nominal.rfft(norm="forward")
 odd = harmonics[::2]
@@ -227,7 +227,7 @@ responses = []
 for low, high in windows:
     band = fourier[:, 1:9, low:high].mean(dim="z").mean(dim="x")
     response = band.data[::2] / stimulus.data[odd]
-    gain = scp.NDDataset(20 * np.log10(abs(response)))
+    gain = scp.NDDataset(20 * scp.log10(abs(response)))
     gain.x = frequency
     phase_lag = scp.NDDataset(np.angle(response, deg=True))
     phase_lag.x = frequency

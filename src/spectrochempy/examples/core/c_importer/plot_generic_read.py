@@ -14,8 +14,6 @@ either from local or remote files.
 
 # %%
 # First we need to import the spectrochempy API package
-from pathlib import Path
-
 from os import getenv
 
 import spectrochempy as scp
@@ -33,8 +31,8 @@ if dataset is not None:
     _ = dataset.plot(style="paper")
 
 # %%
-# When using ``read``, we can pass filename as a ``str`` or a ``pathlib.Path`` object.
-filename = Path("irdata/nh4y-activation.spg")
+# ``read`` accepts strings and ``Path`` objects, created here with ``scp.pathclean``.
+filename = scp.pathclean("irdata/nh4y-activation.spg")
 dataset = scp.read(filename)
 
 # %%
