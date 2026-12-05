@@ -82,13 +82,25 @@ def plot_scree(
 
     ax = _setup_axes(ax, clear=clear)
 
+    ymax = max(explained) * 1.05
+    xmax = n + 0.5
+    if not clear and ax.has_data():
+        ymax = max(ymax, ax.get_ylim()[1])
+        xmax = max(xmax, ax.get_xlim()[1])
     ax.bar(x, explained, color=bar_color, align="center")
-    ax.set_xlim(0.5, n + 0.5)
-    ax.set_ylim(0, max(explained) * 1.05)
+    ax.set_xlim(0.5, xmax)
+    ax.set_ylim(0, ymax)
     ax.set_xlabel("components")
     ax.set_ylabel("explained variance / %")
 
-    ax2 = ax.twinx()
+    ax2 = getattr(ax, "_scp_scree_cumulative_axes", None)
+    if ax2 is None or ax2 not in ax.figure.axes:
+        ax2 = ax.twinx()
+        ax._scp_scree_cumulative_axes = ax2
+    elif clear:
+        ax2.clear()
+        ax2.yaxis.set_label_position("right")
+        ax2.yaxis.tick_right()
     ax2.plot(x, cumulative, color=line_color, marker="o", markersize=4)
 
     first_explained = explained[0]
@@ -105,6 +117,9 @@ def plot_scree(
 
     if first_explained <= 5:
         nice_min = 0.0
+
+    if not clear and len(ax2.lines) > 1:
+        nice_min = min(nice_min, ax2.get_ylim()[0])
 
     ax2.set_ylim(nice_min, 100)
     ax2.set_ylabel("cumulative explained variance / %")
