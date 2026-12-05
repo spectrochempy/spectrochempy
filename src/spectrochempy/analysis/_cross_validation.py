@@ -348,7 +348,11 @@ _NON_FINITE_RESULT = "non_finite_result"
 def _coordinate_for_dimension(dataset, dim):
     if dataset.coordset is None:
         return None
-    coordinate = dataset.coordset[dim]
+    try:
+        coordinate = dataset.coordset[dim]
+    except KeyError:
+        # A partial CoordSet may omit a dimension's coordinate entirely.
+        return None
     if isinstance(coordinate, CoordSet):
         raise SpectroChemPyError(
             f"Dimension {dim!r} uses multiple coordinates; cross-validation "
