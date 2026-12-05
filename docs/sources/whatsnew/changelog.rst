@@ -218,6 +218,10 @@ New Features
 
 Bug Fixes
 ~~~~~~~~~
+
+- MCR-ALS closure targets retain their original observation alignment when
+  fully masked rows are excluded from fitting. Public outputs restore the
+  original geometry and masks (:issue:`2013`).
 .. Add here new bug fixes (do not delete this comment)
 
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
