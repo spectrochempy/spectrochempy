@@ -144,19 +144,15 @@ _ = ds.plot_lines(cmap=None)
 # %% [markdown]
 # ## Colormap Normalization
 #
-# You can customize how colors map to values using Matplotlib's normalization classes:
+# Customize how colors map to values with named normalizations:
 
 # %%
-import matplotlib as mpl
-
 # Centered norm - useful for data with a natural center (e.g., deviations from mean)
-norm = mpl.colors.CenteredNorm()
-_ = ds.plot_image(cmap="RdBu_r", norm=norm)
+_ = ds.plot_image(cmap="RdBu_r", norm="centered")
 
 # %%
 # Log norm - useful for data spanning several orders of magnitude
-norm = mpl.colors.LogNorm(vmin=0.01, vmax=1.0)
-_ = ds.plot_image(cmap="viridis", norm=norm)
+_ = ds.plot_image(cmap="viridis", norm="log", vmin=0.01, vmax=1.0)
 
 # %% [markdown]
 # ## Combining Customizations
