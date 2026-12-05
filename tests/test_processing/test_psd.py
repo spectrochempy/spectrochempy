@@ -244,13 +244,18 @@ class TestPSD:
         )
         result = psd.transform(ds)
         T = result.T
-        expected_weights = np.array([1.0, 4.0, 2.0, 4.0, 1.0])
-        prefactor = 2.0 / (3.0 * (n_spectra - 1))
+        from scipy.integrate import simpson
+
         phi = psd._get_phi()
-        phi_0_idx = np.where(np.isclose(phi, 0.0))[0][0]
-        t_norm = np.linspace(0.0, 1.0, n_spectra)
-        expected_T_row = prefactor * expected_weights * np.sin(2.0 * np.pi * t_norm)
-        np.testing.assert_allclose(T.data[phi_0_idx], expected_T_row, atol=1e-10)
+        t = np.arange(n_spectra + 1) / n_spectra
+        basis = np.concatenate((np.eye(n_spectra), np.eye(n_spectra)[:1]), axis=0)
+        expected = 2 * simpson(
+            basis[None, :, :]
+            * np.sin(2 * np.pi * t + np.radians(phi[:, None]))[:, :, None],
+            x=t,
+            axis=1,
+        )
+        np.testing.assert_allclose(T.data, expected, atol=1e-12)
 
     def test_psd_simpson_validation(self):
         """Simpson requires odd n >= 3."""
@@ -353,12 +358,51 @@ class TestPSD:
         )
 
     # --------------------------------------------------------------------------
-    # Riemann exact sinusoid (protects right-endpoint restoration)
+    # Riemann exact sinusoid
     # --------------------------------------------------------------------------
+    @pytest.mark.parametrize("n", [10, 20, 40])
+    @pytest.mark.parametrize("harmonic", [1, 3])
+    @pytest.mark.parametrize("rule", ["riemann", "trapezoid"])
+    @pytest.mark.parametrize("method", ["matrix", "integration"])
+    def test_psd_endpoint_exclusive_fft_reference(self, n, harmonic, rule, method):
+        """Real sample times recover known amplitude/phase and match the DFT."""
+        time = np.arange(n) * 0.125
+        signal = 4 + 2 * np.sin(2 * np.pi * harmonic * np.arange(n) / n + np.pi / 6)
+        ds = NDDataset(np.tile(signal[:, None], (1, 3)), units="absorbance")
+        ds.set_coordset(
+            y=Coord(time + 7, units="s"),
+            x=Coord([1000, 1100, 1200], units="cm^-1"),
+        )
+        original = ds.copy()
+        result = PSD(
+            harmonic=harmonic, integration_rule=rule, demodulation=method
+        ).transform(ds)
+        reference = 2j * np.fft.rfft(signal)[harmonic] / n
+        np.testing.assert_allclose(result.in_phase.data, reference.real, atol=1e-10)
+        np.testing.assert_allclose(result.quadrature.data, reference.imag, atol=1e-10)
+        np.testing.assert_allclose(result.amplitude.data, 2, atol=1e-10)
+        np.testing.assert_allclose(result.phase_lag.data, 30, atol=1e-10)
+        assert result.amplitude.units == ds.units
+        assert result.amplitude.x == ds.x
+        assert ds == original
+
+    @pytest.mark.parametrize("method", ["matrix", "integration"])
+    @pytest.mark.parametrize("rule", ["riemann", "trapezoid", "simpson"])
+    @pytest.mark.parametrize(
+        "time",
+        [[0, 1, 1, 2, 3], [0, 2, 1, 3, 4], [4, 3, 2, 1, 0], [0, 1, np.nan, 3, 4]],
+    )
+    def test_psd_invalid_time_grid(self, method, rule, time):
+        """All demodulation rules reject ambiguous acquisition times."""
+        ds = NDDataset(np.ones((5, 3)))
+        ds.set_coordset(y=Coord(time), x=Coord([1, 2, 3]))
+        with pytest.raises(ValueError, match="finite|strictly increasing"):
+            PSD(demodulation=method, integration_rule=rule).transform(ds)
+
     def test_psd_riemann_exact_on_sinusoid(self):
         """Riemann rule gives exact amplitude/phase for pure sinusoids."""
         n_spectra = 61
-        t = (np.arange(n_spectra) + 1) / n_spectra  # right-endpoint sampling
+        t = np.arange(n_spectra) / n_spectra
 
         amplitude_true = 2.0
         phase_deg_true = 30.0
@@ -509,7 +553,7 @@ class TestPSD:
         np.testing.assert_allclose(psd_b._get_phi(), expected_default)
 
 
-def test_riemann_psd_matches_forward_fft_with_right_endpoint_phase():
+def test_riemann_psd_matches_forward_fft_at_first_sample():
     n_times = 16
     harmonic = 2
     angle = 2 * np.pi * np.arange(n_times) / n_times
@@ -527,7 +571,5 @@ def test_riemann_psd_matches_forward_fft_with_right_endpoint_phase():
     complex_psd = demodulated.quadrature.data - 1j * demodulated.in_phase.data
     np.testing.assert_allclose(
         complex_psd,
-        2
-        * fourier.data[:, harmonic].mean(axis=0)
-        * np.exp(-2j * np.pi * harmonic / n_times),
+        2 * fourier.data[:, harmonic].mean(axis=0),
     )
