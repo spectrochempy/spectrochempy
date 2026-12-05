@@ -26,10 +26,7 @@ in the :doc:`analysis gallery </gettingstarted/examples/gallery/auto_examples_an
    peak_finding
    peak_analysis_workflow
    peak_integration
-   fitting
-   python_models
-   global_fitting
-   nd_log_parameters
+   fitting_index
    pipeline
    cross_validation
    pca
