@@ -710,6 +710,12 @@ Pipeline composition
 
     Pipeline
     Pipeline.evaluate
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
     RegressionEvaluationResult
 
 
