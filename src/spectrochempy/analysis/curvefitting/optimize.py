@@ -2845,7 +2845,7 @@ class Optimize(DecompositionAnalysis):
 
         if self._is_grid_fit:
             fit = self._require_nd_fit()
-            return FitResult(
+            result = FitResult(
                 estimator="Optimize",
                 parameters=deepcopy(fit["config"]),
                 outputs={
@@ -2872,6 +2872,8 @@ class Optimize(DecompositionAnalysis):
                 covariance=fit["covariance"],
                 parameter_values=fit["values"],
             )
+            result._display_free_names = tuple(fit["names"])
+            return result
 
         # NOTE: a new FitResult is created on every access.
         # Caching is deliberately deferred to keep the implementation
@@ -2991,6 +2993,48 @@ class Optimize(DecompositionAnalysis):
             result.diagnostics[
                 "derived_uncertainty_status"
             ] = result._parameter_snapshot.derived_uncertainty_status
+            result._display_free_names = tuple(python_outputs["parameter_names"])
+        else:
+            resolved = self._resolve_model(self._model_spec)
+            entries = list(resolved.common_params.items())
+            entries.extend(
+                (f"{name}_{part.label}", p)
+                for part in resolved.components
+                for name, p in part.params.items()
+            )
+            definitions = dict(self._model_spec.common_params)
+            definitions.update(
+                (f"{name}_{part.label}", p)
+                for part in self._model_spec.components
+                for name, p in part.params.items()
+            )
+            indices, names = {}, []
+            for name, p in self._model_spec._iter_varying():
+                size = (
+                    self._model_spec.expnumber
+                    if p.name in self._model_spec.expvars
+                    else 1
+                )
+                indices[name] = tuple(range(len(names), len(names) + size))
+                names.extend(
+                    [name] if size == 1 else [f"{name}[{i}]" for i in range(size)]
+                )
+            rows = []
+            for name, p in entries:
+                value = deepcopy(p.value)
+                if isinstance(value, np.ndarray):
+                    value.flags.writeable = False
+                definition = definitions[name]
+                kind = (
+                    "linked"
+                    if definition.reference is not None
+                    else "free"
+                    if definition.vary
+                    else "fixed"
+                )
+                rows.append((name, value, kind, indices.get(name, ())))
+            result._display_legacy_parameters = tuple(rows)
+            result._display_free_names = tuple(names)
         return result
 
     def _result_with_parameter_snapshot(self):

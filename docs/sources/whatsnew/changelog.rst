@@ -24,6 +24,11 @@ New Features
   ``Pipeline``. Both preserve observation identity, check the fitted spectral
   grid and support independent cloning in cross-validation. (:pr:`2101`)
 
+- ``Optimize.result`` displays a notebook fit summary and parameter table with
+  units, uncertainty statuses and reasons. Detailed diagnostics, free-parameter
+  uncertainty and initial configuration are collapsible. Solver success and
+  physical stationarity remain distinct; ``Optimize.report()`` stays plain text.
+
 - Composable ``ConstantModel``, ``PolynomialModel`` and ``SigmoidModel`` add
   explicit backgrounds and stable logistic transitions to Python fitting and
   ``continuous-1`` scripts. Polynomial origin and scale are fixed and explicit;

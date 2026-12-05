@@ -199,6 +199,13 @@ class FitResult(ResultBase):
     Typical diagnostics include convergence and goodness-of-fit metrics.
     """
 
+    def _repr_html_(self):
+        if self.estimator != "Optimize":
+            return super()._repr_html_()
+        from spectrochempy.analysis._base._fit_display import _fit_result_html
+
+        return _fit_result_html(self)
+
     def __init__(
         self,
         *,
