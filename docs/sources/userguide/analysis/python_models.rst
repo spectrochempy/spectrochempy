@@ -70,8 +70,9 @@ Comments and blank lines can precede the header.
     print(opt.result.params["p1_area"].value)
     _ = opt.plot()
 
-The supported shapes are exactly ``GaussianModel``, ``LorentzianModel``,
-``PseudoVoigtModel``, ``VoigtModel`` and ``LinearModel``. Every physical input
+The supported shapes are ``GaussianModel``, ``LorentzianModel``,
+``PseudoVoigtModel``, ``VoigtModel``, ``LinearModel``, ``ConstantModel``,
+``PolynomialModel`` and ``SigmoidModel``. Every physical input
 must be explicit, using the same exclusive groups and conventions in the table
 below. A linear background requires both slope and intercept; it uses absolute
 coordinates rather than the historical centered polynomial baseline.
@@ -245,6 +246,99 @@ scripts are not silently converted by this function transition.
 intensity magnitudes, slope intensity per coordinate magnitude. Unlike the
 existing polynomial baseline, it does not center x. It is an explicitly fitted
 additive component, with no automatic subtraction or intensity rescaling.
+
+Backgrounds and logistic transitions
+---------------------------------------
+
+``ConstantModel(level=...)`` adds a signed constant. It has no total area or
+peak-width interpretation. Supply the initial level at construction or in
+``make_params``; there is no automatic baseline estimation.
+
+``PolynomialModel(degree, origin=..., axis_scale=...)`` evaluates
+``c0 + c1*z + ... + cN*z**N``, where ``z=(x-origin)/axis_scale``.
+Choose an integer degree from 0 through 10 and supply every coefficient with
+``make_params``. There is no global amplitude multiplying the coefficients.
+The explicit positive scale and fixed origin do not depend on sampling, masks
+or the midpoint of the coordinate vector. Choosing a suitable scale can improve
+conditioning, but high degrees can still be ill-conditioned or unidentifiable.
+For positive degree, normalized coordinates must remain finite and must not
+underflow a nonzero displacement to zero. Nonrepresentable polynomial
+intermediates are refused; this is not an extended-range evaluator. The logistic
+kernel admits saturation at its plateaus, including ratios outside float64 range.
+
+Degree, origin and axis scale are fixed parameters visible in ``initial_params``
+and ``result.params``. They cannot have bounds, expressions or estimation
+coordinates. Changing the degree requires another model. The fixed origin and
+scale values can be updated explicitly in the parameters before creating
+Optimize; no value is inferred. Coefficients retain the ordinary free/fixed,
+bound and link rules. A constant can instead be expressed as degree zero;
+avoid fitting both a free constant and a free polynomial ``c0`` in the same
+composition, since they are redundant.
+
+``SigmoidModel(step=..., center=..., width=...)`` evaluates the logistic law
+``step*expit((x-center)/width)`` with a numerically stable kernel. Its left
+plateau is zero and its right plateau is ``step``. A negative step gives a
+descending transition; add a constant for an independent vertical background.
+The value at center is ``step/2``. Width is the positive logistic scale, not a
+FWHM or the old helper's ``asym``. A free width requires an explicit positive
+lower bound. Step, center and width must have initial declarations; none is
+guessed. There are no owned area, peak-height or derived-width outputs.
+
+For example, with numerical coordinate magnitudes around 1500:
+
+.. code-block:: python
+
+    model = (
+        scp.ConstantModel(prefix="bg_", level=0.2)
+        + scp.PolynomialModel(2, origin=1500, axis_scale=500, prefix="p_")
+        + scp.SigmoidModel(prefix="s_", step=0.8, center=1600, width=50)
+    )
+    params = model.make_params(
+        p_c0=scp.Parameter(0, vary=False), p_c1=0.1, p_c2=0.02
+    )
+    params["s_width"].set(min=5, max=150)
+    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
+    print(opt.report())
+    _ = opt.plot()
+
+All three models accept the complete ``axis_unit``/``signal_unit`` pair.
+The constant level, polynomial coefficients and sigmoid step use signal units;
+origin, axis scale, center and sigmoid width use axis units, so ``z`` and the
+logistic argument are dimensionless. Degree uses the dimensionless kernel unit.
+Fixed constructor configuration calculates in the explicitly chosen kernel
+units. Other typed parameters follow the existing backend-unit and free physical
+reference rules below. Typed and untyped models cannot be mixed. Results,
+eligible local linked uncertainties and configuration copies use the same
+canonical infrastructure as the peak models.
+
+The numerical ``continuous-1`` dialect also accepts these three shapes. Constant
+requires ``level``; sigmoid requires ``step``, ``center`` and ``width``.
+Polynomial requires ``* degree``, ``* origin``, ``* axis_scale`` and exactly
+``c0`` through ``cN``. Its configuration fields must be fixed, without bounds
+or links; for example:
+
+.. code-block:: text
+
+    CONVENTIONS: continuous-1
+    MODEL: background
+    shape: PolynomialModel
+        * degree: 2
+        * origin: 1500
+        * axis_scale: 500
+        $ c0: 0.2
+        $ c1: 0.1
+        $ c2: 0.02
+
+The existing full-precision render/reload rules apply, including the fixed
+configuration. This numerical dialect does not encode the typed unit contract.
+The historical ``polynomial``/``polynomialbaseline`` keep their grid-dependent
+centering and scaling. ``sigmoid``/``sigmoidmodel`` keep their historical
+amplitude/width coupling. Neither old helper accepts this new model convention
+implicitly, and no existing script is reinterpreted.
+
+See :ref:`the complete background and transition example
+<sphx_glr_gettingstarted_examples_gallery_auto_examples_analysis_c_curvefitting_plot_elementary_models.py>`
+for generated data, reports, plots and equivalent script declarations.
 
 A personal function
 -------------------

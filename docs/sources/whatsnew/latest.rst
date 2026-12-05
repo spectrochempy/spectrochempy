@@ -15,6 +15,13 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- Composable ``ConstantModel``, ``PolynomialModel`` and ``SigmoidModel`` add
+  explicit backgrounds and stable logistic transitions to Python fitting and
+  ``continuous-1`` scripts. Polynomial origin and scale are fixed and explicit;
+  coefficients are independent. Typed models share the existing unit, parameter
+  and result contracts; historical polynomial and sigmoid conventions remain
+  unchanged. (:pr:`2098`)
+
 - ``scp.subplots()`` creates an empty figure and axes grid for composing
   dataset and analysis plots without importing ``matplotlib.pyplot``.
   Existing ``ax``, ``show`` and ``output`` options control drawing and export.
