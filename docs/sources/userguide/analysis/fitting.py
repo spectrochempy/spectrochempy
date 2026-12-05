@@ -30,8 +30,7 @@
 # ---
 
 # %% [markdown]
-# (fitting)=
-# # Linear regression and historical scripts
+# # Fitting
 #
 
 # %%
