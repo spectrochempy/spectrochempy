@@ -40,8 +40,6 @@
 # We first import spectrochempy
 
 # %%
-from os import getenv
-
 import spectrochempy as scp
 
 # %% [markdown]
@@ -317,7 +315,7 @@ blc.params()
 
 # %% tags=["requires-corn"]
 A = scp.read(
-    getenv("SCPY_CORN_DATA", "https://www.eigenvector.com/data/Corn/corn.mat"),
+    "https://www.eigenvector.com/data/Corn/corn.mat",
     merge=False,
 )[4]
 

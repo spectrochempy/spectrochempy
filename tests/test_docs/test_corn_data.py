@@ -8,6 +8,65 @@ import pytest
 from docs import corn_data
 
 
+@pytest.mark.parametrize(
+    ("variable", "url"),
+    [
+        ("SCPY_CORN_DATA", "https://www.eigenvector.com/data/Corn/corn.mat"),
+        (
+            "SCPY_CORN_ZIP",
+            "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
+        ),
+    ],
+)
+def test_remote_input_transport_is_scoped(monkeypatch, tmp_path, variable, url):
+    import requests
+
+    source = tmp_path / "private-input"
+    source.write_bytes(b"configured input")
+    monkeypatch.setenv(variable, str(source))
+    calls = []
+    sentinel = object()
+
+    def original_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        return sentinel
+
+    monkeypatch.setattr(requests, "get", original_get)
+    with corn_data.remote_inputs():
+        response = requests.get(url, timeout=1)
+        response.raise_for_status()
+        assert response.content == source.read_bytes()
+        assert response.url == url
+        assert calls == []
+        assert requests.get("https://other.invalid/corn.mat", timeout=7) is sentinel
+    assert requests.get is original_get
+    assert calls == [(("https://other.invalid/corn.mat",), {"timeout": 7})]
+
+
+def test_remote_input_without_configuration_does_not_patch(monkeypatch):
+    import requests
+
+    monkeypatch.delenv("SCPY_CORN_DATA", raising=False)
+    monkeypatch.delenv("SCPY_CORN_ZIP", raising=False)
+    original = requests.get
+    with corn_data.remote_inputs():
+        assert requests.get is original
+
+
+def test_remote_input_failure_restores_transport(monkeypatch, tmp_path):
+    import requests
+
+    monkeypatch.setenv("SCPY_CORN_DATA", str(tmp_path / "missing.mat"))
+
+    def forbid_network(*args, **kwargs):
+        pytest.fail("A configured fixture must not fall back to the network")
+
+    monkeypatch.setattr(requests, "get", forbid_network)
+    with pytest.raises(corn_data.CornInputError), corn_data.remote_inputs():
+        requests.get("https://www.eigenvector.com/data/Corn/corn.mat", timeout=1)
+    assert requests.get is forbid_network
+
+
 def test_plain_corn_example_uses_staged_input(monkeypatch, tmp_path):
     source = tmp_path / "private" / "verified-input.mat"
     source.parent.mkdir()
@@ -117,7 +176,7 @@ def test_corn_notebook_tags_cover_the_dependent_sections():
             if "requires-corn" in cell.metadata.get("tags", [])
         ]
         assert len(tagged) == count
-        assert any("SCPY_CORN_" in cell.source for cell in tagged)
+        assert any("eigenvector.com" in cell.source for cell in tagged)
     baseline = jupytext.read(root / "processing/baseline.py")
     independent = next(cell for cell in baseline.cells if "basc.fit(X)" in cell.source)
     assert "requires-corn" not in independent.metadata.get("tags", [])

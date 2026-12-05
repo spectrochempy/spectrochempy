@@ -53,6 +53,7 @@ os.environ["SCP_CONFIG_HOME"] = _SCP_DOCS_CONFIG.name
 
 from corn_data import check_gallery_notices
 from corn_data import gallery_pattern
+from corn_data import remote_inputs
 from corn_data import require_real_data
 from corn_data import source_notice
 from corn_data import stage_example_input
@@ -810,15 +811,29 @@ else:
     gallery_output_dirs = []
 
 
+_corn_inputs = contextlib.ExitStack()
+
+
+def close_corn_inputs(app, exception):
+    _corn_inputs.close()
+    configure_data()
+
+
 def reset_scp_preferences(gallery_conf, fname, when):
+    global _corn_inputs
+
     from spectrochempy.application.preferences import preferences
 
+    _corn_inputs.close()
     preferences.reset()
     configure_data()
     if when == "before":
-        directory = stage_example_input(fname, Path(_SCP_DOCS_CONFIG.name) / "corn")
-        if directory is not None:
-            preferences.datadir = directory
+        with contextlib.ExitStack() as inputs:
+            inputs.enter_context(remote_inputs())
+            directory = stage_example_input(fname, Path(_SCP_DOCS_CONFIG.name) / "corn")
+            if directory is not None:
+                preferences.datadir = directory
+            _corn_inputs = inputs.pop_all()
 
 
 if not single_doc_or_dir or gallery_preview:
@@ -878,7 +893,15 @@ nbsphinx_execute_arguments = [
     "--InlineBackend.rc={'figure.dpi': 96}",
     "--IPKernelApp.exec_lines="
     + repr(
-        [f"import spectrochempy as _scp; _scp.preferences.datadir = {str(DOCS_DATA)!r}"]
+        [
+            f"import spectrochempy as _scp; _scp.preferences.datadir = {str(DOCS_DATA)!r}",
+            f"import sys as _sys; _sys.path.insert(0, {str(DOCS_CONFDIR)!r})",
+            "import atexit as _atexit; from contextlib import ExitStack as _ExitStack; "
+            "from corn_data import remote_inputs as _corn_remote_inputs; "
+            "_corn_inputs = _ExitStack(); "
+            "_corn_inputs.enter_context(_corn_remote_inputs()); "
+            "_atexit.register(_corn_inputs.close)",
+        ]
     ),
 ]
 
@@ -1422,6 +1445,7 @@ def show_plotting_example_title(app, env, node, contnode):
 def setup(app):
     app.connect("source-read", source_notice)
     app.connect("build-finished", check_gallery_notices)
+    app.connect("build-finished", close_corn_inputs)
     if gallery_from_artifact:
         from sphinx_gallery.gen_gallery import generate_gallery_rst
 

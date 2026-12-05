@@ -10,6 +10,7 @@ To run it explicitly, use: pytest tests/test_docs/test_py_in_docs.py --override-
 """
 
 import ast
+import inspect
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ import pytest
 from traitlets import import_item
 
 import spectrochempy as scp
+from docs.corn_data import remote_inputs
 from docs.corn_data import stage_example_input
 
 pytestmark = [
@@ -159,6 +161,8 @@ def _looks_like_external_network_failure(error_text, network_marker):
     if not network_marker:
         return False
     error_text = error_text or ""
+    if "CornInputError:" in error_text:
+        return False
 
     # FileNotFoundError is ambiguous (local file vs network URL)
     # Only treat as network failure if the path looks like a URL
@@ -214,13 +218,18 @@ def nbsphinx_script_run(path):
             env["SCP_CONFIG_HOME"] = str(Path(directory) / "config")
             env["MPLCONFIGDIR"] = str(Path(directory) / "matplotlib")
             Path(env["SCP_CONFIG_HOME"]).mkdir()
-            bootstrap = """
+            bootstrap = (
+                inspect.getsource(_exception_chain_text)
+                + """
 import runpy
 import shutil
 import sys
 import traceback
 from pathlib import Path
 import spectrochempy as scp
+
+sys.path.insert(0, sys.argv.pop(1))
+from corn_data import remote_inputs
 
 scp.preferences.datadir = sys.argv.pop(1)
 stylesheets = Path(sys.argv.pop(1)) / "stylesheets"
@@ -229,16 +238,20 @@ scp.preferences.stylesheets = str(stylesheets)
 sys.argv = sys.argv[1:]
 sys.path.insert(0, str(Path(sys.argv[0]).resolve().parent))
 try:
-    runpy.run_path(sys.argv[0], run_name="__main__")
-except Exception:
+    with remote_inputs():
+        runpy.run_path(sys.argv[0], run_name="__main__")
+except Exception as error:
     traceback.print_exc()
+    print("SCPY_SCRIPT_EXCEPTION_CHAIN=" + _exception_chain_text(error), file=sys.stderr)
     raise SystemExit(1) from None
 """
+            )
             pipe = subprocess.Popen(  # noqa: S603
                 [
                     sys.executable,
                     "-c",
                     bootstrap,
+                    str(repo / "docs"),
                     str(scp.preferences.datadir),
                     directory,
                     str(path),
@@ -280,7 +293,7 @@ def test_nbsphinx_script_(script):
     e, message, err = nbsphinx_script_run(script)
     # this give unicoderror on workflow with window
     if e:
-        error_text = (err or "") + "\n" + (message or "")
+        error_text = (err or "").rsplit("SCPY_SCRIPT_EXCEPTION_CHAIN=", 1)[-1]
         if _looks_like_external_network_failure(error_text, network_marker):
             pytest.skip(f"external network ({network_marker}) not reachable")
         error_msg = f"Error in script: {script}\n"
@@ -328,7 +341,8 @@ def test_examples(example):
         if input_directory is not None:
             scp.preferences.datadir = input_directory
         try:
-            import_item(module)
+            with remote_inputs():
+                import_item(module)
         except Exception as e:
             error_text = _exception_chain_text(e)
             if _looks_like_external_network_failure(error_text, network_marker):
@@ -345,6 +359,62 @@ def test_examples(example):
 # --------------------------------------------------------------------------------------
 # Unit tests for helper functions (not marked slow — run directly)
 # --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("contents", [None, b"", b"not a MAT or ZIP file"])
+@pytest.mark.parametrize(
+    ("variable", "url"),
+    [
+        ("SCPY_CORN_DATA", "https://www.eigenvector.com/data/Corn/corn.mat"),
+        (
+            "SCPY_CORN_ZIP",
+            "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
+        ),
+    ],
+)
+def test_script_runner_rejects_broken_configured_input(
+    tmp_path, monkeypatch, variable, url, contents
+):
+    missing = tmp_path / "eigenvector.com" / "missing-input"
+    missing.parent.mkdir()
+    if contents is not None:
+        missing.write_bytes(contents)
+    monkeypatch.setenv(variable, str(missing))
+    script = tmp_path / "example.py"
+    script.write_text(f"import spectrochempy as scp\nscp.read({url!r}, merge=False)\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(pytest.fail.Exception) as caught:
+        test_nbsphinx_script_(script)
+    if contents is None:
+        assert "missing-input" in str(caught.value)
+    elif not contents:
+        assert "Configured Corn fixture is empty" in str(caught.value)
+
+
+@pytest.mark.parametrize("subprocess_runner", [False, True])
+@pytest.mark.parametrize("configured", ["SCPY_CORN_DATA", "SCPY_CORN_ZIP"])
+def test_runner_skips_unconfigured_network_failure(
+    tmp_path, monkeypatch, subprocess_runner, configured
+):
+    import runpy
+
+    monkeypatch.delenv("SCPY_CORN_DATA", raising=False)
+    monkeypatch.delenv("SCPY_CORN_ZIP", raising=False)
+    monkeypatch.setenv(configured, str(tmp_path / "unused-input"))
+    url = (
+        "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip"
+        if configured == "SCPY_CORN_DATA"
+        else "https://www.eigenvector.com/data/Corn/corn.mat"
+    )
+    example = tmp_path / "spectrochempy" / "examples" / "example.py"
+    example.parent.mkdir(parents=True)
+    example.write_text(f"raise ConnectionError({url!r} + ': Network is unreachable')\n")
+    monkeypatch.setitem(
+        globals(), "import_item", lambda module: runpy.run_path(example)
+    )
+    runner = test_nbsphinx_script_ if subprocess_runner else test_examples
+    with pytest.raises(pytest.skip.Exception, match="external network"):
+        runner(example)
 
 
 @pytest.mark.parametrize("explicit_cause", [False, True])

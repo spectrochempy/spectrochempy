@@ -4,7 +4,11 @@ import json
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
+
+import requests
 
 GALLERY_STEMS = (
     "plot_cross_validation",
@@ -22,6 +26,51 @@ NOTICE_RST = (
     "   :class: important scpy-corn-unavailable\n\n"
     f"   {NOTICE}\n\n"
 )
+
+
+class CornInputError(RuntimeError):
+    """An explicitly configured documentation input cannot be served."""
+
+
+@contextmanager
+def remote_inputs():
+    """Serve configured Corn fixtures only inside a documentation/test runner."""
+    sources = {
+        url: Path(source)
+        for url, variable in (
+            ("https://www.eigenvector.com/data/Corn/corn.mat", "SCPY_CORN_DATA"),
+            (
+                "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
+                "SCPY_CORN_ZIP",
+            ),
+        )
+        if (source := os.environ.get(variable))
+    }
+    if not sources:
+        yield
+        return
+
+    original_get = requests.get
+
+    def get(url, *args, **kwargs):
+        source = sources.get(str(url))
+        if source is None:
+            return original_get(url, *args, **kwargs)
+        response = requests.Response()
+        response.status_code = 200
+        response.url = str(url)
+        try:
+            response._content = source.read_bytes()
+        except OSError as error:
+            raise CornInputError(
+                f"Cannot read configured Corn fixture: {source}: {error}"
+            ) from None
+        if not response._content:
+            raise CornInputError(f"Configured Corn fixture is empty: {source}")
+        return response
+
+    with patch.object(requests, "get", get):
+        yield
 
 
 def stage_example_input(example, directory):

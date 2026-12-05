@@ -44,7 +44,8 @@ def test_invalid_data_fails_without_downloading(tmp_path, monkeypatch, change):
         data_setup.verify_data()
 
 
-def test_notebook_kernel_uses_bundled_data(tmp_path, monkeypatch):
+@pytest.mark.parametrize("configured_corn", [False, True])
+def test_notebook_kernel_uses_bundled_data(tmp_path, monkeypatch, configured_corn):
     pytest.importorskip("sphinx")
     nbformat = pytest.importorskip("nbformat")
     from nbconvert.preprocessors import ExecutePreprocessor
@@ -52,6 +53,10 @@ def test_notebook_kernel_uses_bundled_data(tmp_path, monkeypatch):
 
     for key in ("SCPY_CORN_DATA", "SCPY_CORN_ZIP", "SCPY_CORN_SYNTHETIC"):
         monkeypatch.delenv(key, raising=False)
+    if configured_corn:
+        fixture = tmp_path / "private.mat"
+        fixture.write_bytes(b"kernel fixture")
+        monkeypatch.setenv("SCPY_CORN_DATA", str(fixture))
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     monkeypatch.setenv("SPHINX_PATTERN", "index")
     sources = tmp_path / "sources"
@@ -73,6 +78,14 @@ def test_notebook_kernel_uses_bundled_data(tmp_path, monkeypatch):
             )
         ]
     )
+    if configured_corn:
+        notebook.cells.append(
+            nbformat.v4.new_code_cell(
+                "import requests; "
+                "response = requests.get('https://www.eigenvector.com/data/Corn/corn.mat', timeout=1); "
+                "assert response.content == b'kernel fixture'"
+            )
+        )
     ExecutePreprocessor(
         kernel_name="python3",
         extra_arguments=config["nbsphinx_execute_arguments"],

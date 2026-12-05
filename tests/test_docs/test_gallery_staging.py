@@ -169,4 +169,30 @@ def test_corn_input_does_not_change_subsequent_gallery_data(monkeypatch, tmp_pat
         clean_modules(settings, "plot_pls_pipeline.py", "after")
         assert scp.preferences.datadir == conf.DOCS_DATA
     finally:
+        conf.close_corn_inputs(None, None)
         scp.preferences.datadir = original
+
+
+def test_gallery_closes_remote_fixture_transport(monkeypatch, tmp_path):
+    clean_modules = pytest.importorskip("sphinx_gallery.scrapers").clean_modules
+    import requests
+
+    conf = _load_docs_conf(monkeypatch)
+    source = tmp_path / "corn.mat"
+    source.write_bytes(b"private Corn input")
+    monkeypatch.setenv("SCPY_CORN_DATA", str(source))
+    settings = {"reset_modules": (conf.reset_scp_preferences,)}
+    original = requests.get
+    try:
+        clean_modules(settings, "plot_pls.py", "before")
+        response = requests.get(
+            "https://www.eigenvector.com/data/Corn/corn.mat", timeout=1
+        )
+        assert response.content == source.read_bytes()
+        clean_modules(settings, "plot_pls.py", "after")
+        assert requests.get is original
+        clean_modules(settings, "plot_pls.py", "before")
+        conf.close_corn_inputs(None, None)
+        assert requests.get is original
+    finally:
+        conf.close_corn_inputs(None, None)

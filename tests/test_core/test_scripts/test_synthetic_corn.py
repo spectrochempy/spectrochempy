@@ -60,6 +60,32 @@ def test_dso_schema(inputs, reader):
         np.testing.assert_array_equal(actual.data, expected.data)
 
 
+@pytest.mark.parametrize(
+    ("index", "variable", "url"),
+    [
+        (0, "SCPY_CORN_DATA", "https://www.eigenvector.com/data/Corn/corn.mat"),
+        (
+            1,
+            "SCPY_CORN_ZIP",
+            "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
+        ),
+    ],
+)
+def test_literal_url_examples_use_configured_inputs(
+    inputs, monkeypatch, index, variable, url
+):
+    monkeypatch.setenv(variable, str(inputs[index]))
+    with corn_data.remote_inputs():
+        actual = scp.read(url, merge=False)
+    expected = scp.read(inputs[index], merge=False)
+    assert [dataset.name for dataset in actual] == [
+        dataset.name for dataset in expected
+    ]
+    for read, reference in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(read.data, reference.data)
+        assert read.units == reference.units
+
+
 def test_learnable_held_out_and_fold_local_workflows(inputs):
     datasets = scp.read(inputs[0], merge=False)
     X, y = datasets[4], datasets[3][:, "Moisture"].squeeze()
