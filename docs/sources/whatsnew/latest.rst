@@ -185,7 +185,7 @@ Bug Fixes
 
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
   axes. Overlays preserve earlier bars and cumulative curves without clipping
-  their ranges, and neighboring panels remain unchanged.
+  their ranges, and neighboring panels remain unchanged. (:pr:`2094`)
 
 - Circular COMMON parameter references, including cycles through NumPy calls,
   now fail promptly in ``Optimize.fit()`` with the names involved instead of
