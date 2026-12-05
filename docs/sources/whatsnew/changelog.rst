@@ -221,7 +221,7 @@ Bug Fixes
 
 - PSD uses endpoint-exclusive acquisition times and a complete periodic cycle,
   removing the one-sample period and phase bias. Matrix and integration routes
-  share the same time convention (:issue:`2012`).
+  share the same time convention (:issue:`2012`, :pr:`2105`).
 .. Add here new bug fixes (do not delete this comment)
 
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
