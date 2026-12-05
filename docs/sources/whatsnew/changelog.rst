@@ -22,7 +22,7 @@ New Features
 - ``SpectralWindowTransformer`` selects a contiguous coordinate region and
   ``SavGolTransformer`` applies Savitzky–Golay smoothing or derivatives in
   ``Pipeline``. Both preserve observation identity, check the fitted spectral
-  grid and support independent cloning in cross-validation.
+  grid and support independent cloning in cross-validation. (:pr:`2101`)
 
 - Composable ``ConstantModel``, ``PolynomialModel`` and ``SigmoidModel`` add
   explicit backgrounds and stable logistic transitions to Python fitting and
