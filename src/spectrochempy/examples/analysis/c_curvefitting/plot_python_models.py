@@ -1,4 +1,4 @@
-# ruff: noqa: D205, D400, D415, T201
+# ruff: noqa: B018, D205, D400, D415, T201
 """
 Compose Python models with an explicitly shared width
 =====================================================
@@ -46,9 +46,15 @@ params["p1_height"].set(min=0, max=10)
 params["p2_area"].set(min=0, max=100)
 
 opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(observed)
-print(opt.report())
-print("Initial FWHM:", opt.initial_params["p1_fwhm"].value)
 result = opt.result
+result
+
+# %%
+# The notebook summary separates solver success from physical stationarity.
+# Its parameter table uses the same named values, units and uncertainty statuses
+# as the result properties. Detailed diagnostics and correlations are collapsible.
+
+print("Initial FWHM:", opt.initial_params["p1_fwhm"].value)
 width = result.params["p2_sigma"]
 print("Linked sigma:", width.value, "+/-", width.stderr)
 print("Availability:", width.uncertainty_status, width.source_reason)
@@ -70,5 +76,10 @@ initial = personal.make_params(custom_amplitude=1, custom_offset=0.1)
 initial["custom_rate"].set(min=0.001, max=5)
 initial["custom_offset"].set(vary=False)
 fit = scp.Optimize(model=personal, params=initial, method="least_squares").fit(signal)
+fit.result
+
+# %%
+# A plain-text report remains available for terminal sessions and log files.
+
 print(fit.report())
 _ = fit.plot()

@@ -30,8 +30,7 @@ Two linked peaks and a background
     params["p1_center"].set(vary=False)
     opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
-    print(opt.report())
-    print(opt.result.params["p1_area"].value)
+    opt.result
 
 .. _continuous_script_models:
 
@@ -66,9 +65,8 @@ Comments and blank lines can precede the header.
         $ intercept: 0, -1, 1
     """
     opt = scp.Optimize(script=script, bounds_mode="native").fit(ds)
-    print(opt.report())
-    print(opt.result.params["p1_area"].value)
     _ = opt.plot()
+    opt.result
 
 The supported shapes are ``GaussianModel``, ``LorentzianModel``,
 ``PseudoVoigtModel``, ``VoigtModel``, ``LinearModel``, ``ConstantModel``,
@@ -298,8 +296,8 @@ For example, with numerical coordinate magnitudes around 1500:
     )
     params["s_width"].set(min=5, max=150)
     opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
-    print(opt.report())
     _ = opt.plot()
+    opt.result
 
 All three models accept the complete ``axis_unit``/``signal_unit`` pair.
 The constant level, polynomial coefficients and sigmoid step use signal units;
@@ -522,7 +520,13 @@ correlation and Student confidence-interval arrays keep their **free-only**
 order and contract. COMMON and ND do not acquire this named view or linked
 propagation.
 
-``report()`` displays the same named estimates, statuses and source reasons;
+In notebooks, leave ``opt.result`` as the last expression of a cell for the
+rich fit summary and parameter table. It separates solver success from physical
+stationarity and keeps detailed diagnostics, uncertainty and configuration in
+collapsible sections. Missing standard errors remain explicit; they are not
+shown as zero. See :doc:`../../reference/fit_result` for the display and route
+limits. For terminal sessions and logs, ``print(opt.report())`` remains valid:
+``report()`` returns plain text with the same estimates, statuses and reasons;
 ``plot()`` forwards to the existing ``plot_merit()`` view. Neither introduces a
 second result object. See :doc:`../../reference/fit_result` for the returned
 result interface.
@@ -777,8 +781,8 @@ For example, for ``ds`` with coordinates in ms and observations in mV:
     opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
     print(opt.result.fitted_parameters)
     print(opt.result.parameter_names, opt.result.parameter_units)
-    print(opt.report())
     _ = opt.plot()
+    opt.result
 
 The offset starts at **400 mV**. Function arguments, configured magnitudes and
 calculation magnitudes have distinct explicit units:

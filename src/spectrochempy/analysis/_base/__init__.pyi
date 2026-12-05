@@ -8,8 +8,10 @@
 
 __all__ = [
     "_analysisbase",
+    "_fit_display",
     "_result",
 ]
 
 from . import _analysisbase
+from . import _fit_display
 from . import _result
