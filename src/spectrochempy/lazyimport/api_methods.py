@@ -328,4 +328,6 @@ _LAZY_IMPORTS = {
     "OrderedSet": "spectrochempy.utils.objects",
     "show_versions": "spectrochempy.utils.show_versions",
     "timeit": "spectrochempy.utils.timeutils",
+    "SpectralWindowTransformer": "spectrochempy.processing.transformation.spectral_transformers",
+    "SavGolTransformer": "spectrochempy.processing.transformation.spectral_transformers",
 }

@@ -16,6 +16,8 @@ from spectrochempy.utils.exceptions import SpectroChemPyError
 
 _PIPELINE_V1_INTERMEDIATE_TRANSFORMERS = frozenset(
     {
+        "spectrochempy.processing.transformation.spectral_transformers.SpectralWindowTransformer",
+        "spectrochempy.processing.transformation.spectral_transformers.SavGolTransformer",
         "spectrochempy.processing.transformation.preprocessing_transformers.CenterTransformer",
         "spectrochempy.processing.transformation.preprocessing_transformers.AutoscaleTransformer",
         "spectrochempy.processing.transformation.preprocessing_transformers.ParetoScaleTransformer",

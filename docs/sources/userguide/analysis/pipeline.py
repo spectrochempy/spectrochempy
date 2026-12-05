@@ -206,6 +206,47 @@ regression_pipeline.fit(X_cal, y_cal)
 regression_pipeline.predict(X_test)
 
 # %% [markdown]
+# Spectral selection and smoothing or derivatives
+# -----------------------------------------------
+#
+# A fixed coordinate window and Savitzky–Golay processing can also live inside
+# the pipeline. The same operations are then applied to calibration, validation
+# and test spectra, without repeating preparation outside the pipeline.
+# ``start`` and ``stop`` are coordinate values, including when written as
+# integers; they are not array positions. ``deriv=0`` smooths the signal and
+# ``deriv=1`` computes its first derivative using the coordinate spacing.
+# These illustrative settings are fixed before validation, rather than chosen
+# by comparing validation scores.
+
+# %%
+spectral_pipeline = scp.Pipeline(
+    [
+        ("region", scp.SpectralWindowTransformer(1020.0, 1180.0)),
+        ("derivative", scp.SavGolTransformer(size=7, order=2, deriv=1)),
+        ("scale", scp.AutoscaleTransformer(dim="y")),
+        ("pls", scp.PLSRegression(n_components=2, scale=False)),
+    ]
+)
+spectral_cv = scp.cross_validate(spectral_pipeline, X_cal, y_cal, cv=3)
+print(spectral_cv.metric("rmsecv").values)
+spectral_pipeline.fit(X_cal, y_cal)
+spectral_pipeline.predict(X_test)
+
+# %% [markdown]
+# Selection and Savitzky–Golay operate independently on each spectrum. Their
+# ``fit`` records the spectral grid, while the scaler learns population
+# statistics only from training observations in each fold. Transforming new
+# spectra requires the same input spectral coordinates and units as fitting;
+# resampling or coordinate-unit conversion must be performed explicitly before
+# using the pipeline. The named spectral dimension defaults to ``"x"``;
+# ``"y"`` is reserved for observations. Neither operation has an inverse.
+# Savitzky–Golay retains the existing ``scp.savgol`` spacing, derivative-unit,
+# edge and mask policies; ``mask_policy="split"`` processes contiguous
+# unmasked segments separately. Cross-validation still enforces its own input
+# mask requirements. The default transform policy requires the same feature
+# mask on every spectrum; use ``"split"`` for observation-varying masks.
+
+# %% [markdown]
 # What Pipeline v1 does and does not do
 # -------------------------------------
 #
@@ -229,7 +270,8 @@ regression_pipeline.predict(X_test)
 # Intermediate positions accept ``CenterTransformer``, ``AutoscaleTransformer``,
 # ``ParetoScaleTransformer``, ``RangeScaleTransformer``,
 # ``RobustScaleTransformer``, ``SNVTransformer``, ``NormalizeTransformer``,
-# ``MSCTransformer`` and ``LogTransformer``.
+# ``MSCTransformer``, ``LogTransformer``, ``SpectralWindowTransformer`` and
+# ``SavGolTransformer``.
 #
 # Final positions accept those transformers, ``PCA``, ``PLSRegression``,
 # ``LSTSQ`` and ``NNLS``.

@@ -374,6 +374,8 @@ Chemometric preprocessing
     RangeScaleTransformer
     RobustScaleTransformer
     LogTransformer
+    SpectralWindowTransformer
+    SavGolTransformer
 
 Indexing
 ========
