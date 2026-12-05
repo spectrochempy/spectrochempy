@@ -192,6 +192,12 @@ Bug Fixes
   axes. Overlays preserve earlier bars and cumulative curves without clipping
   their ranges, and neighboring panels remain unchanged. (:pr:`2094`)
 
+- ``Optimize`` accepts historical scripts and their ``usermodels`` together at
+  construction. Its report includes resolved COMMON parameters and free ND
+  peak values with existing errors and units, without changing result contracts.
+  ``simulate_peaks`` no longer emits profile-helper deprecations from internal
+  calls; historical ND numerical conventions are preserved. (:pr:`2096`)
+
 - Circular COMMON parameter references, including cycles through NumPy calls,
   now fail promptly in ``Optimize.fit()`` with the names involved instead of
   hanging during legacy expression expansion. Valid aliases and nested NumPy

@@ -433,6 +433,16 @@ propagation.
 second result object. See :doc:`../../reference/fit_result` for the returned
 result interface.
 
+For historical COMMON scripts, ``report()`` also lists resolved parameter
+values, marks free/fixed/linked declarations and shows existing free-parameter
+standard errors when available. It does not propagate errors to historical
+links. For peak-based ND fits, rows follow ``result.parameter_names`` and
+``result.parameter_units``; fixed and linked configuration stays in
+``result.peaks``. Grid callbacks retain their named values, including fixed
+quantities, and projected component amplitudes are identified separately.
+Diagnostics retain the existing reasons for unavailable covariance. Reporting
+does not add outputs to ``FitResult`` or change uncertainty eligibility.
+
 Physical stationarity qualification
 -----------------------------------
 
