@@ -709,6 +709,8 @@ Pipeline composition
     :toctree: generated/
 
     Pipeline
+    Pipeline.evaluate
+    RegressionEvaluationResult
 
 
 Linear regression

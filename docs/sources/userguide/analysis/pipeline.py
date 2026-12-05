@@ -124,9 +124,12 @@ regression_pipeline = scp.Pipeline(
 )
 
 regression_pipeline.fit(X_cal, y_cal)
-y_pred = regression_pipeline.predict(X_test)
-residuals = y_test - y_pred
-rmse = float(residuals.rms().magnitude)
+evaluation = regression_pipeline.evaluate(
+    X_test, y_test, metrics=("rmsep", "r2", "bias", "mae")
+)
+y_pred = evaluation.predictions
+residuals = evaluation.residuals
+rmsep = evaluation.metric("rmsep").values
 
 summary = scp.concatenate(y_test, y_pred, residuals, axis=1)
 summary.x = scp.Coord.arange(
@@ -134,17 +137,29 @@ summary.x = scp.Coord.arange(
     labels=["observed", "predicted", "residual"],
     title="quantity",
 )
-summary.title = f"test predictions, RMSE = {rmse:.3f}"
+summary.title = f"test predictions, RMSEP = {rmsep.magnitude.item():.3f}"
 summary
 
 # %% [markdown]
-# The fitted final estimator can still be inspected directly. Here we reuse its
-# parity-plot helper and add the independent test predictions in red.
+# ``evaluate`` predicts on a copy of the already fitted chain, without fitting
+# or changing its learned state or prediction caches. Its result keeps the
+# supplied target geometry and units, including compatible unit conversions.
+# It evaluates each target separately: ``metric("r2").defined`` and
+# ``metric("r2").reasons`` make undefined metrics explicit. Invalid predictions
+# remain at their observation positions and invalidate metrics for their target.
+# Inputs follow the conservative CV mask policy: finite X with the same feature
+# mask for every observation, and finite unmasked targets.
+#
+# This first evaluation API accepts PLS-ending pipelines. It does not create
+# folds, choose parameters, or establish that a supplied test set is independent.
+# ``score`` retains its existing estimator-defined aggregation conventions.
+# The public parity plotter accepts explicit calibration and test predictions.
 
 # %%
-fitted_pls = regression_pipeline.fitted_named_steps_["pls"]
-ax = fitted_pls.plot_parity(label="calibration", s=120, show=False)
-_ = fitted_pls.plot_parity(
+ax = scp.plot_parity(
+    y_cal, regression_pipeline.predict(X_cal), label="calibration", s=120, show=False
+)
+_ = scp.plot_parity(
     y_test,
     y_pred,
     ax=ax,
@@ -230,7 +245,8 @@ spectral_pipeline = scp.Pipeline(
 spectral_cv = scp.cross_validate(spectral_pipeline, X_cal, y_cal, cv=3)
 print(spectral_cv.metric("rmsecv").values)
 spectral_pipeline.fit(X_cal, y_cal)
-spectral_pipeline.predict(X_test)
+spectral_evaluation = spectral_pipeline.evaluate(X_test, y_test)
+spectral_evaluation.metric("rmsep").values
 
 # %% [markdown]
 # Selection and Savitzky–Golay operate independently on each spectrum. Their

@@ -19,6 +19,11 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``Pipeline.evaluate()`` evaluates an already fitted PLS pipeline without
+  refitting or changing it. ``RegressionEvaluationResult`` groups predictions,
+  residuals and per-target RMSEP, R², bias or MAE, retaining target units,
+  coordinates and explicit reasons for undefined metrics.
+
 - ``SpectralWindowTransformer`` selects a contiguous coordinate region and
   ``SavGolTransformer`` applies Savitzky–Golay smoothing or derivatives in
   ``Pipeline``. Both preserve observation identity, check the fitted spectral

@@ -15,6 +15,7 @@ __all__ = [
     "crossdecomposition",
     "curvefitting",
     "decomposition",
+    "evaluation",
     "integration",
     "kinetic",
     "model_selection",
@@ -31,6 +32,7 @@ from . import cross_validation
 from . import crossdecomposition
 from . import curvefitting
 from . import decomposition
+from . import evaluation
 from . import integration
 from . import kinetic
 from . import model_selection

@@ -330,4 +330,5 @@ _LAZY_IMPORTS = {
     "timeit": "spectrochempy.utils.timeutils",
     "SpectralWindowTransformer": "spectrochempy.processing.transformation.spectral_transformers",
     "SavGolTransformer": "spectrochempy.processing.transformation.spectral_transformers",
+    "RegressionEvaluationResult": "spectrochempy.analysis.evaluation",
 }

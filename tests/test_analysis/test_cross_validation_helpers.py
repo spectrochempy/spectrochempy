@@ -123,14 +123,21 @@ def test_nondefault_sample_dimension_name_is_resolved_on_each_dataset():
 @pytest.mark.parametrize(
     ("missing_X", "missing_y"), [(True, True), (True, False), (False, True)]
 )
+@pytest.mark.parametrize("partial", [False, True])
 def test_missing_observation_coordinates_use_positional_alignment(
-    aligned_data, missing_X, missing_y
+    aligned_data, missing_X, missing_y, partial
 ):
     X, y = aligned_data
     if missing_X:
-        X.set_coordset(y=None, x=X.coordset["x"].copy())
+        coordinates = {"x": X.coordset["x"].copy()}
+        if not partial:
+            coordinates["y"] = None
+        X.set_coordset(**coordinates)
     if missing_y:
-        y.set_coordset(y=None, x=y.coordset["x"].copy())
+        coordinates = {"x": y.coordset["x"].copy()}
+        if not partial:
+            coordinates["y"] = None
+        y.set_coordset(**coordinates)
 
     geometry = _resolve_sample_geometry(X, y)
 

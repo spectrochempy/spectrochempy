@@ -188,6 +188,62 @@ class Pipeline:
                 "score", final_name, len(self._steps) - 1, fitted_final, exc
             ) from exc
 
+    def evaluate(self, X, y, *, sample_dim="y", metrics=("rmsep", "r2")):
+        """
+        Evaluate a fitted PLS-ending pipeline without fitting or mutating it.
+
+        Parameters
+        ----------
+        X : NDDataset
+            Two-dimensional predictors for the supplied observations.
+        y : NDDataset
+            Aligned one- or two-dimensional observed targets. Target layout
+            and coordinates must match the fitted model's prediction layout.
+        sample_dim : str, optional, default: "y"
+            Named observation dimension, resolved independently in X and y.
+            Transposed inputs are oriented temporarily for prediction.
+            Missing observation coordinates use positional alignment after
+            validating observation counts.
+        metrics : ordered iterable of str, optional
+            Unique selectors from ``"rmsep"``, ``"r2"``, ``"bias"`` and
+            ``"mae"``. Values are computed per target, in the requested order.
+
+        Returns
+        -------
+        RegressionEvaluationResult
+            Observed targets, predictions, residuals (observed minus predicted),
+            metrics, valid-pair counts and explicit undefined-metric reasons.
+            Dataset members are isolated copies and remain mutable.
+
+        Notes
+        -----
+        This first version supports only an exact Pipeline whose fitted final
+        step is PLSRegression. Prediction runs on a deep copy of the fitted
+        pipeline to preserve its learned state and prediction caches; this can
+        increase memory use. No estimator is fitted, and no fold is created.
+
+        Input targets must be real, finite and unmasked. X must be real and
+        finite, with identical feature masks for every observation and at least
+        one unmasked feature. Invalid predictions remain at their positions
+        and make all requested metrics undefined for the affected target.
+        A constant target or fewer than two observations makes R² undefined.
+        RMSEP, bias (predicted minus observed) and MAE carry target units.
+        Predictions are converted to compatible observed-target units.
+        Transformed predictors must match the fitted PLS feature layout,
+        coordinates and signal units; convert predictor signal units explicitly
+        before evaluation when needed.
+
+        The supplied data need not be statistically independent: calling this
+        method does not establish a valid external-test design. It does not
+        replace cross-validation or select model parameters. ``score()`` keeps
+        its existing estimator-defined scalar/aggregation conventions.
+        """
+        self._require_fitted("evaluate")
+        # Keep the metrics/CV dependency out of ordinary Pipeline construction.
+        from .evaluation import _evaluate_pipeline  # noqa: PLC0415
+
+        return _evaluate_pipeline(self, X, y, sample_dim=sample_dim, metrics=metrics)
+
     def get_params(self, deep=True):
         """
         Return template configuration parameters.
