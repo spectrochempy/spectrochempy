@@ -14,8 +14,8 @@ from pint import Quantity as PintQuantity
 from pint.errors import PintError
 
 from spectrochempy.analysis.curvefitting._models import _GAUSSIAN_WIDTH_PER_SIGMA
-from spectrochempy.analysis.curvefitting._models import gaussian
-from spectrochempy.analysis.curvefitting._models import lorentzian
+from spectrochempy.analysis.curvefitting._models import gaussianmodel
+from spectrochempy.analysis.curvefitting._models import lorentzianmodel
 from spectrochempy.analysis.curvefitting._profile_models import evaluate_profiles
 from spectrochempy.analysis.curvefitting._profile_models import extended_profiles
 from spectrochempy.analysis.curvefitting._profile_models import profile_history
@@ -147,11 +147,13 @@ def _evaluate_separable_peak(shape, coordinates, peak):
                 reciprocal = 0.5 / offsets[tail]
                 arguments = offsets.copy()
                 arguments[tail] = 0.5 * reciprocal
-                profile = lorentzian(arguments, normalized=False)
+                profile = lorentzianmodel().f(
+                    arguments, 1.0, 0.0, 1.0, normalized=False
+                )
                 profile[tail] *= reciprocal**2
             else:
-                profile = gaussian(
-                    offsets, width=_GAUSSIAN_MODEL_WIDTH, normalized=False
+                profile = gaussianmodel().f(
+                    offsets, 1.0, 0.0, _GAUSSIAN_MODEL_WIDTH, normalized=False
                 )
             axis_shape = [1] * len(shape)
             axis_shape[axis] = values.size

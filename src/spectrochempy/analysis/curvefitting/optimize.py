@@ -1323,11 +1323,17 @@ class Optimize(DecompositionAnalysis):
         if peaks is not None and "script" in kwargs:
             raise ValueError("ND fitting cannot be combined with a script")
 
+        defer_script = "script" in kwargs and "usermodels" in kwargs
+        if defer_script:
+            deferred_script = kwargs["script"]
+            kwargs["script"] = ""
         super().__init__(
             log_level=log_level,
             warm_start=warm_start,
             **kwargs,
         )
+        if defer_script:
+            self.script = deferred_script
         if public_model is not None:
             definition, initial, names, spec, _ = public_model
             unit_backend = (
@@ -3005,6 +3011,11 @@ class Optimize(DecompositionAnalysis):
         Covariance and standard errors describe the free physical parameters;
         Python 1D Model rows also show qualified local first-order linked errors
         or explicit unavailability statuses. These are not linked intervals.
+
+        COMMON rows include resolved free, fixed and linked values. Peak-based
+        ND rows follow the free physical parameter vector and its units; fixed
+        and linked peak configuration remains available in result.peaks.
+        Existing result outputs and uncertainty eligibility are unchanged.
         """
         result = self.result
         lines = [
@@ -3017,15 +3028,86 @@ class Optimize(DecompositionAnalysis):
             if errors is not None and "parameter_names" in result.outputs
             else {}
         )
-        for name, value in result.outputs.get("fitted_parameters", {}).items():
-            uncertainty = f" +/- {error_map[name]:.4g}" if name in error_map else ""
+        values = result.outputs.get("fitted_parameters")
+        units = dict(
+            zip(
+                result.outputs.get("parameter_names", ()),
+                result.outputs.get("parameter_units", ()),
+                strict=False,
+            )
+        )
+        kinds = {}
+        if values is None:
+            if self._is_grid_fit:
+                values = dict(
+                    zip(
+                        result.parameter_names,
+                        self._require_nd_fit()["values"],
+                        strict=True,
+                    )
+                )
+                if not values:
+                    lines.append(
+                        "No free parameters; adjusted peaks are in result.peaks"
+                    )
+            else:
+                resolved = self._resolve_model(self._model_spec)
+                values = {name: p.value for name, p in resolved.common_params.items()}
+                values.update(
+                    (f"{name}_{part.label}", p.value)
+                    for part in resolved.components
+                    for name, p in part.params.items()
+                )
+                definitions = dict(self._model_spec.common_params)
+                definitions.update(
+                    (f"{name}_{part.label}", p)
+                    for part in self._model_spec.components
+                    for name, p in part.params.items()
+                )
+                kinds = {
+                    name: "linked"
+                    if p.reference is not None
+                    else "free"
+                    if p.vary
+                    else "fixed"
+                    for name, p in definitions.items()
+                }
+                if errors is not None:
+                    offset = 0
+                    for name, p in self._model_spec._iter_varying():
+                        size = (
+                            self._model_spec.expnumber
+                            if p.name in self._model_spec.expvars
+                            else 1
+                        )
+                        error_map[name] = (
+                            errors[offset]
+                            if size == 1
+                            else errors[offset : offset + size]
+                        )
+                        offset += size
+        for name, value in values.items():
+            if hasattr(value, "magnitude") and hasattr(value, "units"):
+                units[name] = value.units
+                value = value.magnitude
+            uncertainty = ""
+            if name in error_map:
+                error = error_map[name]
+                error = (
+                    f"{error:.4g}"
+                    if np.ndim(error) == 0
+                    else np.array2string(error, precision=4)
+                )
+                uncertainty = f" +/- {error}"
             initial = result.parameters.get("initial_params", {})
             unit = (
                 (" " + (format(initial[name].unit, "~") or "dimensionless"))
                 if name in initial
+                else " " + (format(units[name], "~") or "dimensionless")
+                if units.get(name) is not None
                 else ""
             )
-            status = ""
+            status = f" [{kinds[name]}]" if name in kinds else ""
             if self._python_model_configuration is not None:
                 estimate = result.params[name]
                 uncertainty = (
@@ -3035,7 +3117,14 @@ class Optimize(DecompositionAnalysis):
                 if estimate.source_reason is not None:
                     status += f": {estimate.source_reason}"
                 status = f" [{status}]"
-            lines.append(f"{name}: {value:.8g}{uncertainty}{unit}{status}")
+            value = (
+                f"{value:.8g}"
+                if np.ndim(value) == 0
+                else np.array2string(np.asarray(value), precision=8)
+            )
+            lines.append(f"{name}: {value}{uncertainty}{unit}{status}")
+        for name, value in result.outputs.get("amplitudes", {}).items():
+            lines.append(f"amplitude[{name}]: {value:.8g} dimensionless [projected]")
         if self._python_model_configuration is not None and any(
             p.uncertainty_status == "available_first_order"
             for p in result.params.values()
