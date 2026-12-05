@@ -12,6 +12,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONF_PATH = REPO_ROOT / "docs" / "conf.py"
 
@@ -143,7 +145,7 @@ def test_generated_credits_file_keeps_final_newline(monkeypatch):
 
 
 def test_corn_input_does_not_change_subsequent_gallery_data(monkeypatch, tmp_path):
-    from sphinx_gallery.scrapers import clean_modules
+    clean_modules = pytest.importorskip("sphinx_gallery.scrapers").clean_modules
 
     import spectrochempy as scp
 
