@@ -242,11 +242,19 @@ _ = scp.plot_compare(
 # - `show`: Whether to display the figure (`True` by default).
 
 # %%
-import matplotlib.pyplot as plt
-
-_, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))
+_, (ax1, ax2) = scp.subplots(1, 2, figsize=(12, 4))
 _ = pca.plot_score(ax=ax1, show=False)
 _ = pca.plot_scree(ax=ax2, show=True)
+
+# %% [markdown]
+#
+# `scp.subplots()` creates an empty grid; the plotting methods fill its panels.
+# Use `show=False` until the last plot. To export the whole figure, pass
+# `output="pca.pdf"` on that last call after adding any annotations or legends.
+# `sharex=True` or `sharey=True` links the corresponding axes. After drawing,
+# `ax.label_outer()` can hide labels on inner panels.
+# The returned figure and axes are Matplotlib objects, so their methods remain
+# available for advanced customization without importing `pyplot`.
 
 # %% [markdown]
 #
