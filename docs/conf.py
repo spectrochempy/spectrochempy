@@ -814,6 +814,7 @@ def reset_scp_preferences(gallery_conf, fname, when):
     from spectrochempy.application.preferences import preferences
 
     preferences.reset()
+    configure_data()
     if when == "before":
         directory = stage_example_input(fname, Path(_SCP_DOCS_CONFIG.name) / "corn")
         if directory is not None:

@@ -140,3 +140,31 @@ def test_generated_credits_file_keeps_final_newline(monkeypatch):
 
     credits = REPO_ROOT / "docs" / "sources" / "credits" / "credits.rst"
     assert credits.read_bytes().endswith(b"\n")
+
+
+def test_corn_input_does_not_change_subsequent_gallery_data(monkeypatch, tmp_path):
+    from sphinx_gallery.scrapers import clean_modules
+
+    import spectrochempy as scp
+
+    conf = _load_docs_conf(monkeypatch)
+    source = tmp_path / "private.mat"
+    source.write_bytes(b"Corn input")
+    monkeypatch.setenv("SCPY_CORN_DATA", str(source))
+    settings = {"reset_modules": (conf.reset_scp_preferences,)}
+    original = scp.preferences.datadir
+    try:
+        clean_modules(settings, "plot_pls_pipeline.py", "before")
+        assert scp.preferences.datadir != conf.DOCS_DATA
+        assert (
+            scp.preferences.datadir / "corn.mat"
+        ).read_bytes() == source.read_bytes()
+
+        clean_modules(settings, "plot_unrelated.py", "before")
+        assert scp.preferences.datadir == conf.DOCS_DATA
+
+        clean_modules(settings, "plot_pls_pipeline.py", "before")
+        clean_modules(settings, "plot_pls_pipeline.py", "after")
+        assert scp.preferences.datadir == conf.DOCS_DATA
+    finally:
+        scp.preferences.datadir = original
