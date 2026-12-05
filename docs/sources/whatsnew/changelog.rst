@@ -22,6 +22,7 @@ New Features
 - ``scp.subplots()`` creates an empty figure and axes grid for composing
   dataset and analysis plots without importing ``matplotlib.pyplot``.
   Existing ``ax``, ``show`` and ``output`` options control drawing and export.
+  (:pr:`2095`)
 
 - ``Optimize`` accepts explicit ``CONVENTIONS: continuous-1`` scripts for the
   continuous Python profiles and linear backgrounds, with shared parameter links,
