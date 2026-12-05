@@ -2523,7 +2523,7 @@ and `St`.
             target = constraint.target
             if np.ndim(target) == 0:
                 target = np.full(self._X.shape[0], target)
-            else:
+            elif getattr(self, "_augmented_structure", None) is None:
                 target = np.asarray(target)
                 if target.ndim != 1 or target.size != self._X_shape[0]:
                     raise ValueError(

@@ -118,3 +118,26 @@ def test_legacy_default_closure_masked_row_issue_2013():
     mcr.fit(X, initial)
     np.testing.assert_allclose(mcr.C.data[:-1].sum(axis=1), 1.0)
     assert np.all(mcr.C.mask[-1])
+
+
+@pytest.mark.parametrize("blocks", [None, [0], [1]])
+@pytest.mark.parametrize("method", ["constantSum", "scaling"])
+def test_augmented_closure_preserves_block_local_target(blocks, method):
+    X = scp.NDDataset(
+        [
+            [1, 0, 0, 0.2],
+            [0, 1, 0, 0.3],
+            [0, 0, 1, 0.5],
+            [0.2, 0.3, 0.5, 0.38],
+            [0.5, 0.2, 0.3, 0.31],
+        ]
+    )
+    target = np.ones(5)
+    closure = ct.Closure("C", target=target, method=method, blocks=blocks)
+    mcr = scp.MCRALS(constraints=[closure], max_iter=5)
+    mcr.fit([X, X.copy()], X[:3], augmentation="vertical")
+    assert mcr.C.shape == (10, 3)
+    if method == "constantSum":
+        for block in range(2) if blocks is None else blocks:
+            np.testing.assert_allclose(mcr.C_blocks[block].data.sum(axis=1), target)
+    np.testing.assert_array_equal(target, np.ones(5))

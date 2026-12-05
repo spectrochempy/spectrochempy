@@ -859,9 +859,11 @@ class Closure(Constraint):
         means "all components".
     target : float or array-like, optional
         Target sum for the selected components.  A scalar is applied
-        to every row; an array-like supplies one target per original input row,
-        including fully masked observations. Targets for fully masked rows
-        are excluded from fitting together with those rows.
+        to every row; for a single dataset, an array-like supplies one target
+        per original input row, including fully masked observations. Targets
+        for fully masked rows are excluded from fitting together with those
+        rows. For augmented data, array targets retain their block-local
+        interpretation.
         Default is ``1.0``.
     method : str, optional
         Closure enforcement method.  Must be ``"scaling"`` (rescale the
