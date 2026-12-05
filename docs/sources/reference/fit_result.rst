@@ -7,7 +7,7 @@ For Python 1D models only, ``params`` provides read-only named fitted estimates;
 see :ref:`python_parameter_estimates` for the qualification and status rules.
 
 Notebook display and text reports
---------------------------------
+-----------------------------------
 
 In a notebook, leave the result as the last expression of a cell to display
 the HTML fit summary and parameter table:
