@@ -174,14 +174,12 @@ _ = scp.multiplot(
 # %% [markdown]
 # ## Colormap Normalization
 #
-# Advanced colormap normalization for special data scenarios:
+# Set a color scale centered on 1, spanning -6 to 8, with a half-range of 7:
 
 # %%
-import matplotlib as mpl
-
-# CenteredNorm - centers the colormap around a specific value
-norm = mpl.colors.CenteredNorm(vcenter=1.0)
-_ = ds.plot_image(cmap="RdBu_r", norm=norm, colorbar=True)
+_ = ds.plot_image(
+    cmap="RdBu_r", norm="centered", vcenter=1.0, halfrange=7.0, colorbar=True
+)
 
 # %% [markdown]
 # ## LaTeX-like Math in Labels
