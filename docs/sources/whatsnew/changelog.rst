@@ -547,6 +547,10 @@ Developer
 ~~~~~~~~~
 .. Add here developer changes (do not delete this comment)
 
+- DOC: The Corn Pipeline example combines fold-local cross-validation,
+  fitted test evaluation and public parity plotting while retaining its stable
+  calibration/test partition and fixed PLS model.
+
 - TEST: Make lazy-import timing diagnostic on shared CI runners while retaining
   the Matplotlib loading guard. Capture expected Conda CLI errors, check the
   intended rejection reasons, and render gallery templates before strict
