@@ -8,6 +8,43 @@ import pytest
 from docs import corn_data
 
 
+def test_plain_corn_example_uses_staged_input(monkeypatch, tmp_path):
+    source = tmp_path / "private" / "verified-input.mat"
+    source.parent.mkdir()
+    source.write_bytes(b"verified input")
+    monkeypatch.setenv("SCPY_CORN_DATA", str(source))
+    directory = tmp_path / "runtime"
+
+    result = corn_data.stage_example_input("plot_pls_pipeline.py", directory)
+
+    assert result == directory
+    assert (directory / "corn.mat").read_bytes() == source.read_bytes()
+    assert not (source.parent / "corn.mat").exists()
+
+
+@pytest.mark.parametrize("example", [None, "plot_pls.py", "unrelated.py"])
+def test_plain_corn_staging_does_not_affect_other_examples(
+    monkeypatch, tmp_path, example
+):
+    monkeypatch.setenv("SCPY_CORN_DATA", "/missing/configured.mat")
+    directory = tmp_path / "runtime"
+    assert corn_data.stage_example_input(example, directory) is None
+    assert not directory.exists()
+
+
+def test_plain_corn_example_missing_configured_input_fails(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCPY_CORN_DATA", str(tmp_path / "missing.mat"))
+    with pytest.raises(FileNotFoundError):
+        corn_data.stage_example_input("plot_pls_pipeline.py", tmp_path / "runtime")
+
+
+def test_plain_corn_example_without_fixture_uses_normal_reader(monkeypatch, tmp_path):
+    monkeypatch.delenv("SCPY_CORN_DATA", raising=False)
+    directory = tmp_path / "runtime"
+    assert corn_data.stage_example_input("plot_pls_pipeline.py", directory) is None
+    assert not directory.exists()
+
+
 @pytest.fixture
 def missing_corn(monkeypatch):
     monkeypatch.setenv("SCPY_DOCS_CORN_UNAVAILABLE", "1")

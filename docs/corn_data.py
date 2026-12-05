@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 GALLERY_STEMS = (
@@ -21,6 +22,21 @@ NOTICE_RST = (
     "   :class: important scpy-corn-unavailable\n\n"
     f"   {NOTICE}\n\n"
 )
+
+
+def stage_example_input(example, directory):
+    """Prepare private local input for examples with a plain ``corn.mat`` read."""
+    if not example or Path(example).stem != "plot_pls_pipeline":
+        return None
+    source = os.environ.get("SCPY_CORN_DATA")
+    if not source:
+        return None
+    directory = Path(directory)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination = directory / "corn.mat"
+    shutil.copyfile(source, destination)
+    destination.chmod(0o600)
+    return directory
 
 
 def require_real_data():

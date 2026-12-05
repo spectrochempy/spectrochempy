@@ -55,6 +55,7 @@ from corn_data import check_gallery_notices
 from corn_data import gallery_pattern
 from corn_data import require_real_data
 from corn_data import source_notice
+from corn_data import stage_example_input
 from data_setup import DATA as DOCS_DATA
 from data_setup import configure_data
 from data_setup import verify_data
@@ -809,10 +810,14 @@ else:
     gallery_output_dirs = []
 
 
-def reset_scp_preferences(gallery_conf, fname):
+def reset_scp_preferences(gallery_conf, fname, when):
     from spectrochempy.application.preferences import preferences
 
     preferences.reset()
+    if when == "before":
+        directory = stage_example_input(fname, Path(_SCP_DOCS_CONFIG.name) / "corn")
+        if directory is not None:
+            preferences.datadir = directory
 
 
 if not single_doc_or_dir or gallery_preview:

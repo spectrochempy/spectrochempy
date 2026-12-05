@@ -23,6 +23,7 @@ import pytest
 from traitlets import import_item
 
 import spectrochempy as scp
+from docs.corn_data import stage_example_input
 
 pytestmark = [
     pytest.mark.slow,
@@ -321,17 +322,24 @@ def test_examples(example):
     sel = parts[-parts[::-1].index("spectrochempy") - 1 :]
     module = ".".join(sel)
 
-    try:
-        import_item(module)
-    except Exception as e:
-        error_text = _exception_chain_text(e)
-        if _looks_like_external_network_failure(error_text, network_marker):
-            pytest.skip(f"external network ({network_marker}) not reachable")
-        error_msg = f"Error in example: {example}\n"
-        error_msg += f"Module: {module}\n"
-        error_msg += f"Exception: {type(e).__name__}: {e}\n"
-        error_msg += f"Traceback:\n{''.join(traceback.format_exception(e))}\n"
-        pytest.fail(error_msg)
+    original_datadir = scp.preferences.datadir
+    with tempfile.TemporaryDirectory(prefix="scp-example-input-") as directory:
+        input_directory = stage_example_input(example, directory)
+        if input_directory is not None:
+            scp.preferences.datadir = input_directory
+        try:
+            import_item(module)
+        except Exception as e:
+            error_text = _exception_chain_text(e)
+            if _looks_like_external_network_failure(error_text, network_marker):
+                pytest.skip(f"external network ({network_marker}) not reachable")
+            error_msg = f"Error in example: {example}\n"
+            error_msg += f"Module: {module}\n"
+            error_msg += f"Exception: {type(e).__name__}: {e}\n"
+            error_msg += f"Traceback:\n{''.join(traceback.format_exception(e))}\n"
+            pytest.fail(error_msg)
+        finally:
+            scp.preferences.datadir = original_datadir
 
 
 # --------------------------------------------------------------------------------------
