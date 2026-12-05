@@ -740,6 +740,9 @@ For complete callable unit contracts and parameter metadata, see
     PseudoVoigtModel
     VoigtModel
     LinearModel
+    ConstantModel
+    PolynomialModel
+    SigmoidModel
     Parameter
     Parameters
 
