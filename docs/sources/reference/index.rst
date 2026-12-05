@@ -288,6 +288,7 @@ Plotting
     multiplot_lines
     multiplot_scatter
     multiplot_with_transposed
+    subplots
     show
 
 .. autosummary::

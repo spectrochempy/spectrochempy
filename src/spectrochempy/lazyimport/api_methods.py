@@ -164,6 +164,7 @@ _LAZY_IMPORTS = {
     "CoordSet": "spectrochempy.core.dataset.coordset",
     "NDDataset": "spectrochempy.core.dataset.nddataset",
     "multiplot": "spectrochempy.plotting.multiplot",
+    "subplots": "spectrochempy.utils.mplutils",
     "multiplot_contour": "spectrochempy.plotting.multiplot",
     "multiplot_contourf": "spectrochempy.plotting.multiplot",
     "multiplot_lines": "spectrochempy.plotting.multiplot",

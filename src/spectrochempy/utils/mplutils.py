@@ -22,6 +22,7 @@ from os import PathLike
 
 __all__ = [
     "show",
+    "subplots",
     "get_figure",
     "figure",  # backward compatibility
     "make_label",
@@ -195,6 +196,99 @@ def get_figure(**kwargs):
     _apply_window_position(fig, prefs)
 
     return fig
+
+
+def subplots(
+    nrows=1,
+    ncols=1,
+    *,
+    sharex=False,
+    sharey=False,
+    squeeze=True,
+    figsize=None,
+    width_ratios=None,
+    height_ratios=None,
+    layout=None,
+):
+    """
+    Create an empty figure and axes grid for SpectroChemPy plots.
+
+    Use the returned axes with ``ax=`` on dataset or analysis plot methods.
+    Figure defaults follow SpectroChemPy preferences. Creating the grid does
+    not draw data, save a file or explicitly display the figure.
+
+    Parameters
+    ----------
+    nrows, ncols : int, default=1
+        Positive numbers of rows and columns.
+    sharex, sharey : bool or {'none', 'all', 'row', 'col'}, default=False
+        Share the corresponding axis across the grid, rows or columns.
+    squeeze : bool, default=True
+        Return one Axes for a 1 by 1 grid, a one-dimensional array for a
+        single row or column, and a two-dimensional array otherwise.
+        If False, always return a two-dimensional array.
+    figsize : tuple of float, optional
+        Figure width and height in inches. Defaults to the figure preferences.
+    width_ratios, height_ratios : sequence of float, optional
+        Relative column widths and row heights.
+    layout : {'constrained', 'compressed', 'tight', 'none'}, optional
+        Matplotlib layout engine. If omitted, use the figure preferences.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        The new figure.
+    axes : matplotlib.axes.Axes or numpy.ndarray
+        The empty axes, with shape controlled by the grid and ``squeeze``.
+
+    Notes
+    -----
+    Set ``show=False`` on intermediate plot calls. The last call can display
+    the figure and save all its panels with ``output=``. In notebooks the
+    backend may also display figures automatically at the end of a cell.
+
+    The returned objects are native Matplotlib objects. Plot methods may
+    reset shared-axis label visibility; call ``ax.label_outer()`` after
+    drawing when only outer labels should remain. Composites that create
+    their own multi-panel figure, such as ``plot_baseline``, cannot use a
+    single supplied axes.
+
+    Examples
+    --------
+    >>> import spectrochempy as scp
+    >>> fig, (left, right) = scp.subplots(1, 2)
+    >>> _ = scp.NDDataset([1., 2., 4.]).plot(ax=left, show=False)
+    >>> _ = scp.NDDataset([3., 1., 2.]).plot(ax=right, show=False)
+    >>> scp.show()  # doctest: +SKIP
+    """
+    from spectrochempy.application.application import _get_environment
+
+    _get_environment()
+
+    from spectrochempy.plotting.plot_setup import lazy_ensure_mpl_config
+
+    lazy_ensure_mpl_config()
+
+    import matplotlib.pyplot as plt
+
+    with plt.style.context("scpy"):
+        fig = get_figure(figsize=figsize)
+        try:
+            if layout is not None:
+                fig.set_layout_engine(layout)
+            axes = fig.subplots(
+                nrows,
+                ncols,
+                sharex=sharex,
+                sharey=sharey,
+                squeeze=squeeze,
+                width_ratios=width_ratios,
+                height_ratios=height_ratios,
+            )
+        except Exception:
+            plt.close(fig)
+            raise
+    return fig, axes
 
 
 def _setup_axes(ax=None, *, clear=True, projection=None, figsize=None):
