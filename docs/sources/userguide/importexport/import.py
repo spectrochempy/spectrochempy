@@ -41,8 +41,6 @@
 # `scp.method(<method parameters>)` .
 
 # %%
-from os import getenv
-
 import spectrochempy as scp
 
 # %% [markdown]
@@ -429,9 +427,6 @@ scp.read_omnic(folder, recursive=True, pattern="*4.spa")  # equivalent
 
 # %% tags=["requires-corn"]
 scp.read(
-    getenv(
-        "SCPY_CORN_ZIP",
-        "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
-    ),
+    "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
     merge=False,
 )

@@ -14,8 +14,6 @@ either from local or remote files.
 
 # %%
 # First we need to import the spectrochempy API package
-from os import getenv
-
 import spectrochempy as scp
 
 # %%
@@ -27,8 +25,7 @@ dataset = scp.read("irdata/nh4y-activation.spg")
 dataset
 
 # %%
-if dataset is not None:
-    _ = dataset.plot(style="paper")
+_ = dataset.plot(style="paper")
 
 # %%
 # ``read`` accepts strings and ``Path`` objects, created here with ``scp.pathclean``.
@@ -53,41 +50,30 @@ print(dataset_list)
 # Import dataset from remote files
 # --------------------------------
 # To download and read file from remote server you can use urls.
-try:
-    dataset_list = scp.read(
-        getenv("SCPY_CORN_DATA", "https://www.eigenvector.com/data/Corn/corn.mat")
-    )
-except FileNotFoundError:
-    if getenv("SCPY_CORN_DATA"):
-        raise
-    dataset_list = None
-    print("Eigenvector corn dataset not reachable; skipping remote import examples.")
-else:
-    # %%
-    # In this case the matlab data contains 7 arrays that have been automatically
-    # transformed to ``NDDataset`` .
-    for nd in dataset_list:
-        print(f"{nd.name} : {nd.shape}")
+dataset_list = scp.read("https://www.eigenvector.com/data/Corn/corn.mat")
 
-    # %%
-    # The `eigenvector.com <eigenvector.com>`__ website contains the same data in a
-    # compressed (zipped) format:
-    # `corn.mat_.zip <https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip>`__ .
-    # This can also be used by the ``read`` method.
-    dataset_list = scp.read(
-        getenv(
-            "SCPY_CORN_ZIP",
-            "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
-        )
-    )
-    print(dataset_list)
+# %%
+# In this case the matlab data contains 7 arrays that have been automatically
+# transformed to ``NDDataset`` .
+for nd in dataset_list:
+    print(f"{nd.name} : {nd.shape}")
 
-    # %%
-    # Plot each of the datasets
-    _ = dataset_list[-1].plot()
-    _ = dataset_list[-2].plot()
-    _ = dataset_list[-3].plot()
-    _ = dataset_list[-4].plot()
+# %%
+# The `eigenvector.com <eigenvector.com>`__ website contains the same data in a
+# compressed (zipped) format:
+# `corn.mat_.zip <https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip>`__ .
+# This can also be used by the ``read`` method.
+dataset_list = scp.read(
+    "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip"
+)
+print(dataset_list)
+
+# %%
+# Plot each of the datasets
+_ = dataset_list[-1].plot()
+_ = dataset_list[-2].plot()
+_ = dataset_list[-3].plot()
+_ = dataset_list[-4].plot()
 
 # %%
 # Uncomment the following line to display all figures when running the script
