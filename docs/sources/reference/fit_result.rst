@@ -27,8 +27,8 @@ Diagnostics, free-parameter uncertainty/correlations, output descriptions and
 initial configuration are in collapsible sections. Large arrays and long
 configuration values may be abbreviated; inspect the corresponding result
 properties for the complete values. Undefined matrix entries remain NaN.
-This presentation does not refit, recompute covariance, change uncertainty
-eligibility or infer units.
+Rendering an existing result does not refit, recompute covariance, change
+uncertainty eligibility or infer units.
 
 COMMON shows resolved free, fixed and linked values with existing free errors;
 its linked errors remain unavailable. Peak-based ND shows the free parameter

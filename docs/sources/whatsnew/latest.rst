@@ -24,6 +24,7 @@ New Features
   units, uncertainty statuses and reasons. Detailed diagnostics, free-parameter
   uncertainty and initial configuration are collapsible. Solver success and
   physical stationarity remain distinct; ``Optimize.report()`` stays plain text.
+  (:pr:`2102`)
 
 - Composable ``ConstantModel``, ``PolynomialModel`` and ``SigmoidModel`` add
   explicit backgrounds and stable logistic transitions to Python fitting and
