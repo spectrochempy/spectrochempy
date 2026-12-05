@@ -101,8 +101,8 @@ _ = variations.plot_image(
 # projection angle: each phase spectrum combines the two quadratures
 # at the selected harmonic.
 #
-# The Riemann PSD gives equal weight to the samples and evaluates its
-# reference sine on a right-endpoint phase grid.
+# The Riemann PSD uses the acquisition times relative to the first sample.
+# The cycle closes one mean sampling interval after its last sample.
 #
 # The maps have separate colour scales. Use the colour bars to compare
 # amplitudes between harmonics.

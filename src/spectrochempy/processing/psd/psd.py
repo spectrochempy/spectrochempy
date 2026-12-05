@@ -104,9 +104,11 @@ class PSD(BaseConfigurable):
         Phase angles for demodulation (in degrees).
     integration_rule : {"riemann", "trapezoid", "simpson"}, default="trapezoid"
         Integration rule for numerical integration weights.
-        ``"riemann"`` uses a right-endpoint rectangular rule over n equal
-        subintervals of [0, 1], sampling at ``t = (i+1)/n``. This rule
-        gives exact results for pure sinusoids at any n.
+        Samples describe one cycle without repeating its endpoint. The period is
+        the sampled span plus the mean sampling interval (``n * dt`` on a
+        regular grid). Phase is relative to the first sample. ``"riemann"``
+        uses left-endpoint intervals; trapezoid and Simpson close the cycle
+        with the first sample. Simpson requires an odd sample count >= 3.
     phase_unit : {"degrees", "radians"}, default="degrees"
         Unit for phase output.
 
@@ -115,12 +117,15 @@ class PSD(BaseConfigurable):
     - Requires phi to contain 0° and 90° for in_phase/quadrature extraction.
     - Matrix demodulation is default and faster.
     - Integration demodulation uses explicit numerical integration with a configurable integration rule.
-    - The ``"riemann"`` rule uses a right-endpoint rectangular grid ``t = (i+1)/n``
-      independent of the actual time coordinate; for irregular time coordinates
-      use ``"trapezoid"`` or ``"simpson"``.
-    - Constant offsets (DC) do not affect the PSD result because sinusoidal
-      demodulation functions integrate to zero over one complete modulation
-      period. No explicit mean subtraction is necessary.
+    - All rules use the actual time coordinate. Without one, samples are equally
+      spaced at ``i/n``. The closing interval is estimated from the mean sample
+      spacing; irregular sampling therefore requires this period assumption.
+      A duplicated cycle endpoint must be removed before demodulation.
+    - Riemann and trapezoid agree on regular grids and recover resolved
+      sinusoidal harmonics exactly. Simpson is a quadrature approximation.
+    - On regular grids, constant offsets (DC) cancel for resolved harmonics
+      with Riemann and trapezoid. Simpson and irregular-grid quadrature can
+      retain numerical integration error.
 
     **Math notation:**
 
@@ -361,7 +366,7 @@ class PSD(BaseConfigurable):
         # Create time coordinate if not available
         if time_coord is None:
             time_coord = Coord(
-                np.linspace(0.0, 1.0, n_spectra),
+                np.arange(n_spectra) / n_spectra,
                 title="time",
                 units=None,
             )
@@ -376,105 +381,63 @@ class PSD(BaseConfigurable):
 
         return A, time_coord, spectral_coord, n_spectra, n_channels
 
+    def _cycle_grid(self, n, time_data):
+        """Normalize endpoint-exclusive samples and append the cycle boundary."""
+        time = np.asarray(time_data, dtype=float)
+        if n == 1:
+            return np.array([0.0, 1.0])
+        steps = np.diff(time)
+        if not np.all(np.isfinite(time)) or time.size != n:
+            raise ValueError(
+                "Time coordinate must contain one finite value per sample."
+            )
+        if not np.any(steps):
+            raise ValueError(
+                "Time coordinate has zero span (all values are identical)."
+            )
+        if np.any(steps <= 0):
+            raise ValueError("Time coordinate must be strictly increasing.")
+        period = (time[-1] - time[0]) * n / (n - 1)
+        return np.append((time - time[0]) / period, 1.0)
+
     def _compute_T(self, n_spectra, time_coord):
-        """
-        Compute the transform matrix T.
-
-        Parameters
-        ----------
-        n_spectra : int
-            Number of spectra per cycle.
-        time_coord : Coord
-            Time coordinate for modulation axis.
-
-        Returns
-        -------
-        NDDataset
-            Transform matrix T with shape (n_phi, n_spectra_per_cycle).
-        """
+        """Compute coefficients over a complete, periodically closed cycle."""
         n = n_spectra
         phi = self._get_phi()
-        integration_rule = self.integration_rule.lower()
-        harmonic = self.harmonic
-
-        # Normalized time grid depends on the integration rule.
-        # Riemann uses a right-endpoint rectangular rule over n equal subintervals
-        # of [0, 1], sampling at t = (i+1)/n for i = 0..n-1.
-        # Trapezoid and Simpson use the coordinate-derived grid spanning [0, 1].
-        t_raw = np.asarray(time_coord.magnitude)
-
-        if integration_rule == "riemann":
-            # Right-endpoint rectangular rule: t = (i+1)/n for i = 0..n-1
-            t_norm = (np.arange(n) + 1) / n
-        elif len(t_raw) > 1:
-            period = t_raw[-1] - t_raw[0]
-            if period == 0:
-                raise ValueError(
-                    "Time coordinate has zero span (all values are identical). "
-                    "Cannot perform PSD demodulation with a constant time coordinate."
-                )
-            t_norm = (t_raw - t_raw[0]) / period
+        t = self._cycle_grid(n, time_coord.magnitude)
+        h = np.diff(t)
+        rule = self.integration_rule
+        w = np.zeros(n + 1)
+        if rule == "riemann":
+            w[:-1] = h
+        elif rule == "trapezoid":
+            w[:-1] += h / 2
+            w[1:] += h / 2
         else:
-            t_norm = np.array([0.0])
-
-        # Integration weights.
-        # For Riemann the grid is always uniform right-endpoint (independent of
-        # actual time coordinate).  For trapezoid and Simpson the weights are
-        # derived from the *actual* normalized coordinate spacing so that the
-        # matrix result is algebraically identical to explicit numerical
-        # integration (np.trapezoid / scipy.integrate.simpson) performed on the
-        # same grid.
-        if integration_rule == "riemann":
-            w = np.ones(n)
-            scaling = 2.0 / n
-        elif integration_rule == "trapezoid":
-            if n > 1:
-                h = np.diff(t_norm)
-                w = np.zeros(n)
-                w[0] = 0.5 * h[0]
-                if n > 2:
-                    w[1:-1] = 0.5 * (h[:-1] + h[1:])
-                w[-1] = 0.5 * h[-1]
-            else:
-                w = np.array([1.0])
-            scaling = 2.0
-        elif integration_rule == "simpson":
             if n < 3 or n % 2 == 0:
                 raise ValueError(
                     f"Simpson's rule requires an odd number of points >= 3. Got n={n}. "
                     "Use an odd n_spectra_per_cycle >= 3 or choose a different integration rule."
                 )
-            h = np.diff(t_norm)
-            w = np.zeros(n)
             for i in range(0, n - 2, 2):
-                h0 = h[i]
-                h1 = h[i + 1]
+                h0, h1 = h[i : i + 2]
                 hsum = h0 + h1
-                hprod = h0 * h1
-                w[i] += hsum / 6.0 * (2.0 - h1 / h0)
-                w[i + 1] += hsum / 6.0 * hsum**2 / hprod
-                w[i + 2] += hsum / 6.0 * (2.0 - h0 / h1)
-            scaling = 2.0
-        else:
-            raise ValueError(f"Unknown integration rule: {integration_rule}")
-
-        # Compute T matrix
-        # T shape: (n_phi, n_spectra)
-        phi_rad = phi[:, np.newaxis] * np.pi / 180.0
-        t_norm_2d = t_norm[np.newaxis, :]
-
-        T_data = scaling * w * np.sin(2.0 * np.pi * harmonic * t_norm_2d + phi_rad)
-
-        # Create NDDataset
-        T = NDDataset(T_data)
-        T.dims = ["y", "x"]
+                w[i] += hsum / 6 * (2 - h1 / h0)
+                w[i + 1] += hsum**3 / (6 * h0 * h1)
+                w[i + 2] += hsum / 6 * (2 - h0 / h1)
+            h0, h1 = h[-2:]
+            w[-1] += (2 * h1**2 + 3 * h0 * h1) / (6 * (h0 + h1))
+            w[-2] += (h1**2 + 3 * h0 * h1) / (6 * h0)
+            w[-3] -= h1**3 / (6 * h0 * (h0 + h1))
+        w[0] += w[-1]
+        angles = 2 * np.pi * self.harmonic * t[:-1] + np.radians(phi[:, None])
+        T = NDDataset(2 * w[:-1] * np.sin(angles), dims=["y", "x"])
         T.set_coordset(
             y=Coord(phi, title="demodulation phase angle", units="degrees"),
             x=time_coord.copy(),
         )
         T.title = "Demodulation coefficients"
         T.history = "Computed PSD demodulation coefficients"
-
         return T
 
     def _compute_psd_matrix(self, A, T_data):
@@ -499,81 +462,22 @@ class PSD(BaseConfigurable):
         return np.dot(T_data, A)
 
     def _compute_psd_integration(self, A, n_spectra, time_coord_data):
-        """
-        Compute PSD using explicit integration on cycle-averaged 2D data.
-
-        Parameters
-        ----------
-        A : np.ndarray
-            Cycle-averaged data with shape (n_spectra, n_channels).
-        n_spectra : int
-            Number of spectra per cycle.
-        time_coord_data : np.ndarray
-            Time coordinate data.
-
-        Returns
-        -------
-        np.ndarray
-            Phase-resolved spectra (PRS) with shape (n_phi, n_channels).
-        """
-        n = n_spectra
-        phi = self._get_phi()
-        n_phi = len(phi)
-        harmonic = self.harmonic
-        integration_rule = self.integration_rule.lower()
-
-        # Get time coordinate data
-        time_data = time_coord_data
-        if time_data is None:
-            time_data = np.arange(n)
-
-        # Period (must be non-zero)
-        if n > 1:
-            T_period = time_data[-1] - time_data[0]
-            if T_period == 0:
+        """Integrate the periodically closed waveform over one complete cycle."""
+        t = self._cycle_grid(n_spectra, time_coord_data)
+        phi = np.radians(self._get_phi())
+        angles = 2 * np.pi * self.harmonic * t + phi[:, None]
+        closed = np.concatenate((A, A[:1]), axis=0)
+        integrand = closed[None, :, :] * np.sin(angles)[:, :, None]
+        if self.integration_rule == "riemann":
+            return 2 * np.sum(integrand[:, :-1] * np.diff(t)[None, :, None], axis=1)
+        if self.integration_rule == "simpson":
+            if n_spectra < 3 or n_spectra % 2 == 0:
                 raise ValueError(
-                    "Time coordinate has zero span (all values are identical). "
-                    "Cannot perform PSD demodulation with a constant time coordinate."
+                    "Simpson's rule requires an odd number of points >= 3. "
+                    f"Got n={n_spectra}."
                 )
-        else:
-            T_period = 1.0
-
-        # Normalized time grid depends on the integration rule.
-        # Riemann uses a right-endpoint rectangular rule: t = (i+1)/n.
-        # Trapezoid and Simpson use the coordinate-derived grid.
-        if integration_rule == "riemann":
-            t_norm = (np.arange(n) + 1) / n
-        else:
-            t_norm = (time_data - time_data[0]) / T_period
-
-        # Convert phi to radians
-        phi_rad = phi * np.pi / 180.0  # Shape: (n_phi,)
-
-        channels = A.shape[1]
-
-        # Result array: (n_phi, n_channels)
-        psd = np.zeros((n_phi, channels))
-
-        # angle: (n_phi, n_spectra)
-        angle = (
-            harmonic * 2.0 * np.pi * t_norm + phi_rad[:, np.newaxis]
-        )  # (n_phi, n_spectra)
-        # integrand: (n_phi, n_spectra, n_channels)
-        integrand = A[np.newaxis, :, :] * np.sin(angle)[:, :, np.newaxis]
-
-        # Integrate over spectra dimension (axis=1)
-        if integration_rule == "simpson":
-            # `x` must be passed by keyword: it only became positional in
-            # SciPy 1.15.0, and the declared minimum is 1.14.1.
-            psd = (2.0 / T_period) * simpson(integrand, x=time_data, axis=1)
-        elif integration_rule == "riemann":
-            # Right-endpoint rectangular rule: sum * (T_period / n)
-            # Combined with global factor (2 / T_period) gives scaling 2/n.
-            psd = (2.0 / T_period) * np.sum(integrand, axis=1) * (T_period / n)
-        else:  # trapezoid
-            psd = (2.0 / T_period) * np.trapezoid(integrand, time_data, axis=1)
-
-        return psd
+            return 2 * simpson(integrand, x=t, axis=1)
+        return 2 * np.trapezoid(integrand, x=t, axis=1)
 
     def _extract_components(self, prs, phi):
         """
