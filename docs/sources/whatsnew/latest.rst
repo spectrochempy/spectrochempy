@@ -211,6 +211,10 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- PSD uses endpoint-exclusive acquisition times and a complete periodic cycle,
+  removing the one-sample period and phase bias. Matrix and integration routes
+  share the same time convention (:issue:`2012`).
+
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
   axes. Overlays preserve earlier bars and cumulative curves without clipping
   their ranges, and neighboring panels remain unchanged. (:pr:`2094`)
