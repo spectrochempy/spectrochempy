@@ -48,11 +48,13 @@ Choose a workflow
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_simplisma>`
    * - Separate components using statistical independence
      - FastICA
-     - :doc:`Independent component analysis example
+     - :doc:`Factorization guide <factorization>` and the
+       :doc:`independent component analysis example
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_fast_ica>`
    * - Factorize non-negative data into non-negative profiles
      - NMF
-     - :doc:`Non-negative matrix factorization example
+     - :doc:`Factorization guide <factorization>` and the
+       :doc:`non-negative matrix factorization example
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_nmf>`
    * - Compare spectral changes along an external perturbation
      - 2D correlation spectroscopy (2D-COS)
@@ -89,6 +91,7 @@ Tutorials
    pipeline
    cross_validation
    pca
+   factorization
    pls
    mcr_als
    iris
