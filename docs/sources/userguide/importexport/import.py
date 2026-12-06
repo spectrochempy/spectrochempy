@@ -214,8 +214,8 @@ X
 #       X = scp.read('wodger.spg', directory='C:/users/Brian/s/Life')
 #       X = scp.read('Life/wodger.spg', directory='C:\\users\\Brian\\s')
 #
-# - The `os` or `pathlib` modules can be used to work with pathnames.
-#   See the "Use os or pathlib packages" section below.
+# - Use `scp.pathclean(...)` to construct paths and combine directories.
+#   See the "Work with paths using SpectroChemPy" section below.
 # - The `preferences.datadir` variable can be used to set a default directory where to look for data.
 #   See the "Another default search directory: datadir" section below.
 #
@@ -254,28 +254,22 @@ X
 #
 #     X = scp.read('wodger.spg', directory='Life')
 #
-# ### Use os or pathlib packages
+# ### Work with paths using SpectroChemPy
 #
-# In python, working with pathnames is classically done with dedicated modules such as
-# `os` or `pathlib` python modules.
-# With `os` we mention the following methods that can be particularly useful:
+# `scp.pathclean(...)` constructs a path object, handles Windows and Unix
+# separators, and expands `~` to the home directory. No separate `Path` import
+# is needed:
 #
-#     import os
-#     os.getcwd()              # returns the absolute path of the current working directory
-#     os.path.expanduser("~")  # returns the home directory of the user
-#     os.path.join('path1', 'path2', 'path3', ...)
+#     scp.pathclean(".").resolve()        # current working directory
+#     scp.pathclean("~")                  # user home directory
+#     scp.pathclean("path1") / "path2" / "path3"
 #
-# Using `Pathlib` is even simpler:
+# The returned object is a standard `pathlib.Path`; its methods such as
+# `glob`, `open` and `relative_to` remain available. Existing paths from
+# `os` or `pathlib` can also be passed to SpectroChemPy readers.
 #
-#     from pathlib import Path
-#     Path.cwd()               # returns the absolute path of the current working directory
-#     Path.home()              # returns the home directory of the user
-#     Path('path1') / 'path2' / 'path3' / '...'
-#
-# The interested readers will find more details on the use of these modules here:
-#
-# - [os](https://docs.python.org/3/library/os.html)
-# - [pathlib](https://docs.python.org/3/library/pathlib.html)
+# See the [pathlib documentation](https://docs.python.org/3/library/pathlib.html)
+# for additional path operations.
 #
 # #### Another default search directory: datadir
 #
@@ -292,7 +286,7 @@ DATADIR
 # DATADIR is already a pathlib object and so can be used easily
 
 # %%
-scp.read_omnic(DATADIR / "wodger.spg")
+scp.omnic.read(DATADIR / "wodger.spg")
 
 # %% [markdown]
 # It can be set to another pathname *permanently* (i.e., even after computer restart)
@@ -388,7 +382,7 @@ scp.read_dir(folder, recursive=True)
 # %% [markdown]
 # A specific reader can equivalently read the folder recursively:
 # %%
-scp.read_omnic(folder, recursive=True)
+scp.omnic.read(folder, recursive=True)
 
 # %% [markdown]
 # Let's see an example with the `pattern` option:
@@ -411,7 +405,7 @@ scp.read_dir(folder, recursive=True, pattern="*.spa")
 scp.read(folder, recursive=True, pattern="*.spa")  # equivalent
 
 # %%
-scp.read_omnic(folder, recursive=True, pattern="*4.spa")  # equivalent
+scp.omnic.read(folder, recursive=True, pattern="*4.spa")  # equivalent
 
 # %% [markdown]
 # This way the ".srs" file is ignored.

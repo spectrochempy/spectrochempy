@@ -76,9 +76,8 @@ _ = dataset_list[-3].plot()
 _ = dataset_list[-4].plot()
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

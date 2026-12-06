@@ -9,7 +9,6 @@ example writes a real absorbance spectrum on an evenly spaced wavenumber axis.
 
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version
-from tempfile import TemporaryDirectory
 
 from packaging.version import Version
 
@@ -26,6 +25,8 @@ spectrum.units = "absorbance"
 
 # %%
 # Write the .jdx file and read it back before removing the temporary directory.
+from tempfile import TemporaryDirectory
+
 with TemporaryDirectory() as directory:
     filename = spectrum.write_jcamp(scp.pathclean(directory) / "spectrum.jdx")
     restored = scp.read_jcamp(filename)
@@ -69,3 +70,10 @@ if nmr_version is not None and nmr_version >= Version("0.3"):
         proton = scp.read_jcamp(filename)
 
     _ = proton.plot()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

@@ -61,3 +61,10 @@ proj.save()
 # %%
 newproj = scp.Project.load("project_1", allow_unsafe_legacy=True)
 newproj
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

@@ -31,15 +31,15 @@
 # ---
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# ## Import of Bruker OPUS files
+# # Import of Bruker OPUS files
 #
 # [Bruker OPUS](https://www.bruker.com/en/products-and-solutions/infrared-and-raman/opus-spectroscopy-software.html)
-# files have also a proprietary file format. The Opus reader (`read_opus()` ) of spectrochempy is essentially a wrapper of the python module
+# files have also a proprietary file format. The Opus reader (`scp.opus.read()` ) of spectrochempy is essentially a wrapper of the python module
 # [brukeropus](https://github.com/joshduran/brukeropus) developed by Josh Duran.
-# The use of `read_opus()` is similar to that of  `read_omnic()`.
+# The use of `scp.opus.read()` is similar to that of  `scp.omnic.read()`.
 
 # %% [markdown]
-# ### Basic loading of OPUS file
+# ## Basic loading of OPUS file
 
 # %% [markdown]
 # Individual Opus files can be opened and loaded as a new NDDataset using:
@@ -48,69 +48,57 @@
 import spectrochempy as scp
 
 # %% {"editable": true, "slideshow": {"slide_type": ""}}
-Z = scp.read_opus("irdata/OPUS/test.0002")
-Z
-
-# %% [markdown]
-# The namespace API is equivalent:
-
-# %% {"editable": true, "slideshow": {"slide_type": ""}}
 Z = scp.opus.read("irdata/OPUS/test.0002")
 Z
 
-# %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# <div class='alert alert-info'>
-# <b>Note:</b><br/>
-# In the previous use of <strong>read_opus()</strong>, we have assumed that the file is in <strong>datadir</strong> folder (see the <a href="../import.html">import tutorial</a> or more details on this). <br/>If this not the case, you should use an absolute path or a relative path to the current notebook folder.
-# </div>
+# %% [markdown]
+# The historical `scp.read_opus(...)` alias remains available for compatibility.
+# This guide uses the namespace form.
+#
+# Relative filenames are resolved using the current directory and configured
+# data directory; see the [import guide](import.rst). An absolute path can be
+# used for a file stored elsewhere.
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
 # For multifile loading, one can use:
 
 # %% {"editable": true, "slideshow": {"slide_type": ""}}
-Z1 = scp.read_opus("test.0000", "test.0001", "test.0002", directory="irdata/OPUS")
+Z1 = scp.opus.read("test.0000", "test.0001", "test.0002", directory="irdata/OPUS")
 Z1
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# <div class='alert alert-info'>
-# <b>Note:</b><br/>
-#     By default all files in the given directory are merged as a single dataset if they are compatibles (*i.e.*, same shape, same type of experiment...).<br/>
-#     If they cannot be merged due to incompatible shape or type, separate datasets are returned with dataset merged in different groups.
+# Compatible files are merged by default. Files with incompatible shapes or
+# experiment types form separate datasets. Inspect each group in the rich
+# collection output.
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# For instance in the following, two dataset will be returned:
+# The following input combines sample files and a background; compatible
+# samples are grouped separately from the background.
 
 # %% {"editable": true, "slideshow": {"slide_type": ""}}
-LZ1 = scp.read_opus(
+LZ1 = scp.opus.read(
     "test.0000", "test.0001", "test.0002", "background.0", directory="irdata/OPUS"
 )
 LZ1
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# Multifile loading can also be achieved by only specifying the directory to read, if all files in a directory must be read:
+# To read every file in a directory while keeping datasets separate, pass
+# `merge=False`. This is useful when the folder mixes sample and reference
+# measurements with different coordinates.
 
-# %% {"editable": true, "slideshow": {"slide_type": ""}}
-LZ = scp.read_opus("irdata/OPUS")
+# %%
+LZ = scp.opus.read("irdata/OPUS", merge=False)
 LZ
 
-# %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# As previously two datasets are returned due to the incompatible types and shapes of the experiments.
-#
-# If one desire to load of files into separate datasets, then set the **merge** attribute to False.
-
-# %% {"editable": true, "slideshow": {"slide_type": ""}}
-LZ1 = scp.read_opus("irdata/OPUS", merge=False)
-LZ1
+# %% [markdown]
+# ## Loading given type of OPUS spectra
 
 # %% [markdown]
-# ### Loading given type of OPUS spectra
-
-# %% [markdown]
-# By default absortion spectra (**AB**) are load, if present in the file.
+# By default absorption spectra (**AB**) are loaded, if present in the file.
 #
-# Opus file however can contain several types of spectra and they can be retrieved eventually using the correct type in the call to `read_opus`:
+# Opus file however can contain several types of spectra and they can be retrieved eventually using the correct type in the call to `scp.opus.read`:
 #
-# Types possibly availables and readables by `read_opus` are listed here:
+# Types possibly availables and readables by `scp.opus.read` are listed here:
 #
 # - `AB`: Absorbance (default if present in the file)
 # - `TR`: Transmittance
@@ -138,11 +126,11 @@ Z.meta.other_data_types
 # Thus if one wants to load the single-channel sample spectra, the read function syntax would be:
 
 # %%
-ZSM = scp.read_opus("irdata/OPUS/test.0002", type="SM")
+ZSM = scp.opus.read("irdata/OPUS/test.0002", type="SM")
 ZSM
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# ### Reading OPUS file Metadata
+# ## Reading OPUS file Metadata
 #
 # As just seen above, more information can be obtained on the experiment and spectrometer parameters using the dataset metadata (**meta** attribute).
 #
@@ -168,7 +156,7 @@ Z.meta.params.optical.bms
 Z.meta.params.optical.bms.value
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
-# ### Acting on a parameter
+# ## Acting on a parameter
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
 # Metadata modification, addition, deletion are forbidden by default (`readonly=True`).
@@ -179,7 +167,7 @@ Z.meta.params.optical.bms.value
 try:
     Z.meta.xxx = "forbidden"
 except ValueError:
-    scp.error_("meta data dictionary is read only!")
+    print("The metadata are read-only; the attempted change was rejected.")
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
 # To add a new value (or to modify/delete an existing value), the `readonly` flag must be unset before the operation:
@@ -191,3 +179,10 @@ Z.meta
 
 # %% [markdown] {"editable": true, "slideshow": {"slide_type": ""}}
 # It is advised to set back the `readonly` flag to True.
+
+# %%
+Z.meta.readonly = True
+
+# %% [markdown]
+# Continue with the [processing guides](../processing/index.rst), or choose a
+# format in [saving and export](export.rst).
