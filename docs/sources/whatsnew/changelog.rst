@@ -19,6 +19,10 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``scp.close(ax)`` and ``scp.close(fig)`` explicitly close one whole figure
+  without importing ``matplotlib.pyplot`` in user code. A target is required;
+  unrelated figures remain open.
+
 - ``Optimize.result.peaks`` displays a compact notebook table while retaining
   list access to resolved peak configurations. The full fit display uses smaller
   text and groups interpretation notes in a collapsed section. (:pr:`2110`)
