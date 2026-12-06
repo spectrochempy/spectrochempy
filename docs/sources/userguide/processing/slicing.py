@@ -17,8 +17,10 @@
 # %% [markdown]
 # # Slicing NDDatasets
 #
-# This tutorial shows how to handle NDDatasets using Python slicing. As a
-# prerequisite, the user is expected to have read the [Import tutorial](../importexport/import.rst).
+# Select observations or spectral regions with integer indices or physical
+# coordinates. The rich outputs below show the selected values, dimensions
+# and coordinates. See the [short slicing example](../../gettingstarted/examples/gallery/auto_examples_core/a_nddataset/plot_d_slicing.rst)
+# for one experimental time-window selection.
 
 # %%
 import spectrochempy as scp
@@ -26,122 +28,126 @@ import spectrochempy as scp
 # %% [markdown]
 # ## What is slicing?
 #
-# Slicing an NDDataset means taking elements from a given index
-# (or set of indices) to another index (or set of indices).
-# Slicing is specified using the colon operator `:` with a `from` and `to` index
-# before and after the first colon, and a `step` after the second colon.
-# Hence, a slice of the object `X` will be set as:
-#
-# `X[from:to:step]`
-#
-# and extends from the `from` index, ends one item before the `to` index,
-# and uses increments of `step` between indices. When not given, the default
-# values are respectively 0 (i.e. start at the 1st index),
-# the length of the dimension (stop at the last index), and 1.
-#
-# Let's first illustrate the concept on a 1D example:
+# `X[start:stop:step]` selects indices starting at `start` and stopping before
+# `stop`. The default positive step is 1. Negative indices count from the end;
+# a negative step reverses the traversal direction.
 
 # %%
 X = scp.arange(10)
-print(X)
-print(X[2:5])  # selects all elements from 2 to 4
-print(X[::2])  # selects one out of two elements
-print(X[:-3])  # a negative index will be counted from the end of the array
-print(
-    X[::-2]
-)  # a negative step will slice backward, starting from 'to', ending at 'from'
+X
 
 # %% [markdown]
-# The same applies to multidimensional arrays by indicating slices separated by commas:
+# Select indices 2, 3 and 4. The stop index 5 is excluded.
 
 # %%
-X = scp.arange(100).reshape((10, 10))
-print(X.shape)
-print(X[2:5, :].shape)  # slices along the 1st dimension, X[2:5,] is equivalent
-print(
-    X[2:5, ::2].shape
-)  # same slice along the 1st dimension and takes one column out of two along the second
+X[2:5]
+
+# %% [markdown]
+# Keep every second sample, or traverse backwards with a negative step.
+
+# %%
+X[::2]
+
+# %%
+X[::-2]
+
+# %% [markdown]
+# A negative stop counts from the end: this excludes the final three samples.
+
+# %%
+X[:-3]
+
+# %% [markdown]
+# ### Two dimensions
+#
+# A comma separates the selections for successive axes. `:` keeps all entries
+# on an axis. The first selection below keeps rows 2 through 4, while the
+# second also keeps every other column.
+
+# %%
+matrix = scp.arange(100).reshape((10, 10))
+matrix[2:5, :]
+
+# %%
+matrix[2:5, ::2]
 
 # %% [markdown]
 # ## Slicing of NDDatasets
 #
-# Let's import a group of IR spectra, look at its content and plot it:
+# Read an infrared series and express elapsed time in minutes.
 
 # %%
-X = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG", description="CO adsorption, diff spectra")
-X.y = (X.y - X[0].y).to("minute")
-X
+series = scp.omnic.read(
+    "irdata/CO@Mo_Al2O3.SPG", description="CO adsorption, difference spectra"
+)
+series.y = (series.y - series[0].y).to("minute")
+series
 
 # %%
-subplot = X.plot()  # assignment avoids displaying the object address (<matplotlib.axes._subplots.AxesSubplot ...>)
+_ = series.plot()
 
 # %% [markdown]
 # ### Slicing with indexes
 #
-# Classical slicing using integers can be used. For instance, along the 1st dimension:
+# Integer selections apply to sample positions. These select the first four
+# spectra, the last three spectra, and every second spectrum, respectively.
 
 # %%
-print(X[:4])  # selects the first four spectra
-print(X[-3:])  # selects the last three spectra
-print(X[::2])  # selects one spectrum out of 2
+series[:4]
+
+# %%
+series[-3:]
+
+# %%
+series[::2]
 
 # %% [markdown]
-# The same can be done along the second dimension, either together with the first
-# one or independently. For instance:
+# Select the first three spectra and every second spectral sample between
+# indices 200 and 999. Inspect `x` to see which wavenumbers were selected.
 
 # %%
-print(
-    X[:, ::2]
-)  # all spectra, one wavenumber out of 2 (note: X[,::2] generates an error)
-print(
-    X[0:3, 200:1000:2]
-)  # first 3 spectra, one wavenumber out of 2, from index 200 to 1000
-
-# %% [markdown]
-# Would you easily guess which wavenumber range has actually been selected?
-# Probably not, because the relationship between the index and the wavenumber
-# is not straightforward as it depends on the value of the first wavenumber,
-# the wavenumber spacing, and whether the wavenumbers are arranged in ascending
-# or descending order...
-# Here is the answer:
+indexed = series[:3, 200:1000:2]
+indexed
 
 # %%
-X[
-    :, 200:1000:2
-].x  # as the Coord can be sliced, the same is obtained with: X.x[200:1000:2]
+indexed.x
 
 # %% [markdown]
 # ### Slicing with coordinates
 #
-# Now the spectroscopist is generally interested in a particular region of the
-# spectrum, for instance, 2300-1900 cm$^{-1}$. Can you easily guess the indices
-# that should be used to select this region? Probably not without a calculator.
-#
-# Fortunately, a simple mechanism has been implemented in SpectroChemPy
-# for this purpose: the use of floats instead of integers will slice the
-# NDDataset at the corresponding coordinates. For instance, to select the
-# 2300-1900 cm$^{-1}$ region:
+# Float bounds select coordinate values in the coordinate's current unit.
+# Write `2300.0:1900.0` for wavenumbers, rather than `2300:1900`, which would
+# select indices. Coordinate bounds map to the nearest available samples;
+# both endpoint samples are included, unlike an integer slice's stop index.
+# This also works for the descending wavenumber coordinate below.
 
 # %%
-subplot = X[:, 2300.0:1900.0:].plot()
-
-# %% [markdown]
-# The same mechanism can be used along the first dimension (`y`).
-# For instance, to select and plot the same region and the spectra recorded
-# between 80 and 180 minutes:
+carbonyl = series[:, 2300.0:1900.0]
+carbonyl
 
 # %%
-subplot = X[
-    80.0:180.0, 2300.0:1900.0
-].plot()  # Note that a decimal point is enough to create a float
-# a warning is raised if one or several values are beyond the limits
+_ = carbonyl.plot()
 
 # %% [markdown]
-# Similarly, the spectrum recorded closest to 60 minutes can be selected using a float:
+# Combine a time interval with the same spectral region. The chosen time
+# bounds are within this series; inspect the coordinate range before using
+# bounds from another experiment.
 
 # %%
-X[60.0].y  # X[60.] slices the spectrum; .y returns the corresponding `y` axis.
+window = series[80.0:137.0, 2300.0:1900.0]
+window
+
+# %%
+_ = window.plot()
 
 # %% [markdown]
-# --- End of Tutorial ---
-#    (todo: add advanced slicing by array of indices, array of bool, ...)
+# A single float selects the observation nearest to that coordinate value.
+# Inspect its retained time coordinate rather than assuming an exact match.
+
+# %%
+selected = series[60.0]
+selected.y
+
+# %% [markdown]
+# To change units, mask samples or transpose dimensions after selecting a
+# region, continue with [Basic transformations](transformations.ipynb).
