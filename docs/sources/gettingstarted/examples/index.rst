@@ -15,6 +15,7 @@ For explanations of the methods and their parameters, follow the
 :doc:`guides </userguide/index>`. If you are new to SpectroChemPy, start with
 the :doc:`quickstart </gettingstarted/quickstart>`.
 
+########################
 Run a downloaded example
 ########################
 
