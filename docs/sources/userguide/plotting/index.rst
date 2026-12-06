@@ -1,23 +1,33 @@
 Plotting
 ========
 
-SpectroChemPy provides a high-level plotting interface built on top of
-Matplotlib, tailored for scientific spectroscopy workflows.
+Plot spectra and spectral series with coordinates, units and labels from the
+dataset. Start with a task below, then use the detailed pages for settings.
 
-.. seealso::
+Choose a plotting task
+----------------------
 
-   :doc:`Executable plotting examples </gettingstarted/examples/gallery/auto_examples_core/d_plotting/index>`
-   and the :func:`~spectrochempy.plot_multiple` API for comparing datasets.
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
 
-Most scientific plots in SpectroChemPy require only **one line of code**.
+   * - Your task
+     - Start here
+   * - Draw a first spectrum or spectral series
+     - :doc:`Plotting overview <overview>`
+   * - Compare curves on one axes or in separate panels
+     - :ref:`Overlays and panels <plotting-overlays-and-panels>`
+   * - Select lines, contours, images or surfaces
+     - :doc:`Plot types <plot_types>`
+   * - Set limits, labels, widths or markers
+     - :doc:`Customization <customization>`
+   * - Choose a visual style or persistent defaults
+     - :doc:`Styles <styles>` and :doc:`preferences <preferences>`
+   * - Save a complete figure or compose advanced panels
+     - :doc:`Advanced plotting <advanced>`
 
-The goal is simple:
-
-   **Produce clear, publication-quality scientific plots with minimal code,
-   while remaining fully compatible with Matplotlib.**
-
-This approach is built on three core principles.
-
+For short executable examples, browse the
+:doc:`plotting gallery </gettingstarted/examples/gallery/auto_examples_core/d_plotting/index>`.
 
 Sensible Defaults
 -----------------
@@ -53,9 +63,9 @@ Full Matplotlib Compatibility
 
 SpectroChemPy does not replace Matplotlib — it builds on it.
 
-Each plotting function returns a Matplotlib ``Axes`` object,
-so advanced users retain full control over figure customization
-and integration into complex layouts.
+Dataset plotting calls normally return a Matplotlib ``Axes`` object.
+``multiplot()`` returns an array of axes; some calls also support a dictionary
+return. Use the documented return value when composing or customizing figures.
 
 Current Plotting Contract
 -------------------------
@@ -102,9 +112,6 @@ SpectroChemPy plotting is aware of:
 - Analysis and decomposition outputs
 
 This reduces boilerplate code and keeps the focus on scientific interpretation.
-
-In short, SpectroChemPy plotting should feel like Matplotlib —
-but smarter, cleaner, and more efficient for spectroscopy.
 
 
 Structure of This Section

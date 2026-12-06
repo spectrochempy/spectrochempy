@@ -55,16 +55,8 @@ Processing guides
    transformations
    math_operations
    smoothing
-   baseline
-   reweighted_baseline
-   denoising
-   wavelet_denoising
-   modulation_excitation
-   modulation_raman
-   apodization
-   td_baseline
-   fourier
-   NMR processing in 1D <https://www.spectrochempy.fr/projects/nmr/latest/userguide/processing_1d.html>
-   NMR processing in 2D <https://www.spectrochempy.fr/projects/nmr/latest/userguide/processing_2d.html>
-   interferogram
+   baseline_index
+   denoising_index
+   modulation_index
+   time_domain_index
    alignment
