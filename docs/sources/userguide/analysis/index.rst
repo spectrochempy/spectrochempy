@@ -3,21 +3,80 @@
 Analysis
 ********
 
-Here you'll find some tutorials on the analysis methods provided by SpectroChemPy.
+Choose an analysis method from the question you want to answer, then follow
+its tutorial or a worked example. The
+:doc:`analysis gallery </gettingstarted/examples/gallery/auto_examples_analysis/index>`
+shows these methods on spectroscopic datasets.
 
-The `analysis` category includes all methods and classes designed to extract properties and features from one or more NDDatasets.
-The information given on these tutorial pages can be effectively supplemented by a review of the examples
-in the :doc:`analysis gallery </gettingstarted/examples/gallery/auto_examples_analysis/index>`.
+Choose a workflow
+=================
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 23 45
+
+   * - Your goal
+     - Method
+     - Start here
+   * - Locate peaks and measure their positions or widths
+     - Peak finding
+     - :doc:`Peak finding <peak_finding>` and the
+       :doc:`peak analysis workflow <peak_analysis_workflow>`
+   * - Measure a signal over a selected region
+     - Integration
+     - :doc:`Peak and region integration <peak_integration>`
+   * - Fit peak shapes or a model of spectral evolution
+     - Curve fitting
+     - :doc:`Choose a fitting workflow <fitting_index>`
+   * - Explore the main sources of variation in a spectral series
+     - PCA
+     - :doc:`Principal component analysis <pca>`
+   * - Predict measured properties from spectra
+     - PLS regression
+     - :doc:`PLS regression <pls>` and
+       :doc:`cross-validation <cross_validation>`
+   * - Resolve a mixture into spectral and concentration profiles
+     - MCR-ALS
+     - :doc:`Multivariate curve resolution <mcr_als>`
+   * - Explore how the number of contributing factors changes along a series
+     - EFA
+     - :doc:`Evolving factor analysis example
+       </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_efa>`
+   * - Estimate initial component profiles from a mixture
+     - SIMPLISMA
+     - :doc:`SIMPLISMA example
+       </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_simplisma>`
+   * - Separate components using statistical independence
+     - FastICA
+     - :doc:`Independent component analysis example
+       </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_fast_ica>`
+   * - Factorize non-negative data into non-negative profiles
+     - NMF
+     - :doc:`Non-negative matrix factorization example
+       </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_nmf>`
+   * - Compare spectral changes along an external perturbation
+     - 2D correlation spectroscopy (2D-COS)
+     - :doc:`IR activation series example
+       </gettingstarted/examples/gallery/auto_examples_analysis/d_peak_analysis/plot_2d_cos_ir>`
+   * - Recover an affinity distribution from adsorption spectra
+     - IRIS (optional plugin)
+     - :doc:`IRIS tutorial <iris>` and
+       :doc:`plugin installation </userguide/plugins/iris>`
+
+The methods answer different questions and make different assumptions about
+the data. Use the linked pages to check preprocessing, parameter choices and
+interpretation before applying an example to your own measurements.
+For reusable sequences of processing and estimation steps, see
+:doc:`analysis pipelines <pipeline>`.
 
 .. seealso::
 
-   API reference: :class:`~spectrochempy.PCA`, :class:`~spectrochempy.MCRALS`,
-   and :class:`~spectrochempy.PLSRegression`.
-   :doc:`Plugin examples </gettingstarted/examples/gallery/auto_examples_plugins/index>`
-   identify the optional packages needed for additional methods.
+   The :doc:`API reference </reference/index>` lists the analysis classes and
+   their parameters. :doc:`Plugin guides </userguide/plugins/index>` cover
+   optional methods such as tensor decomposition and NMR workflows.
 
-.. note::
-   This part is under work and for now very limited. We are working to improve this.
+Tutorials
+=========
 
 .. toctree::
    :glob:
