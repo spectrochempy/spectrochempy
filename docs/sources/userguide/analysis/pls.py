@@ -33,20 +33,24 @@ import spectrochempy as scp
 # %% [markdown]
 # ## Introduction
 #
-# PLSRegression (standing for Partial Least Squares regression ) is a statistical method to estimate
-# $n \times l$ dependent or predicted variables $Y$ from $n \times m$ explanatory or observed
-# variables $X$ by projecting both of them on new spaces spanned by $k$ latent variables,
-# according to the master equations :
-# $$ X = S_X L_X^T + E_X $$
-# $$ Y = S_Y L_Y^T + E_Y $$
-# $$ S_X, S_y = \textrm{argmax}_{S_X, S_Y}(\textrm{cov}(S_X, S_Y)) $$
-# $S_X$ and $S_Y$ are $n \times k$ matrices often called score matrices, and $L_X^T$ and $L_Y^T$ are,
-# respectively, $k \times m$ and $k \times l$ loading matrices (so that $X = S_X L_X^T$ is
-# $(n \times k)(k \times m) = n \times m$ and $Y = S_Y L_Y^T$ is $(n \times k)(k \times l) = n \times l$).
-# Matrices $E_X$ and $E_Y$ are the error
-# terms or residuals.
-# As indicated by the third equation, the decompositions of $X$ and $Y$ are made to maximise
-# the covariance of the score matrices.
+# PLSRegression estimates an $n \times l$ response matrix $Y$ from an
+# $n \times m$ predictor matrix $X$ using $k$ latent components.
+# The backend centers both blocks and, by default, scales each variable.
+# Write these preprocessed matrices as $X_*$ and $Y_*$. In regression mode,
+# the fitted decompositions use the X-score matrix $S_X$:
+# $$ X_* = S_X L_X^T + E_X $$
+# $$ Y_* = S_X L_Y^T + E_Y $$
+# $S_X$ has shape $n \times k$, while $L_X^T$ and $L_Y^T$ have shapes
+# $k \times m$ and $k \times l$. The residual matrices are $E_X$ and $E_Y$.
+# Latent directions are extracted sequentially using covariation between
+# predictors and responses. The estimator also exposes Y scores; the
+# regression-mode approximation of Y above uses X scores.
+#
+# These expressions concern preprocessed data. Prediction and inverse
+# transformation restore the fitted scales and means. With scale=False,
+# centering still applies. See the backend's
+# [PLSRegression algorithm](https://scikit-learn.org/stable/modules/cross_decomposition.html#plsregression)
+# for the deflation convention.
 #
 # The implementation of PLSRegression in spectrochempy is based on the [Scikit-Learn implementation of
 # PLSRegression](https://scikit-learn.org/stable/modules/generated/sklearn.cross_decomposition.PLSRegression.html)
@@ -56,7 +60,7 @@ import spectrochempy as scp
 # Here we show how PLSRegression is implemented in Scpy on a dataset consisting of 80 samples of corn measured
 # on 3 different NIR spectrometers, together with moisture, oil,
 # protein and starch values for each of the samples. This dataset (and others) can be loaded from
-# [http://www.eigenvector.com](http://www.eigenvector.com/data/).
+# [Eigenvector data](https://www.eigenvector.com/data/).
 # %% tags=["requires-corn"]
 A = scp.read(
     "https://www.eigenvector.com/data/Corn/corn.mat",
@@ -65,10 +69,10 @@ A = scp.read(
 
 # %% [markdown]
 # The .mat file contains 7 eigenvectors's datasets which are thus returned in A as a list of 7
-# NDDatasets. We print the names and dimensions of these datasets:
+# NDDatasets. Inspect their names and shapes:
 # %% tags=["requires-corn"]
-for a in A:
-    print(f"{a.name} : {a.shape}")
+by_name = {dataset.name: dataset for dataset in A}
+scp.Meta(matrices={name: list(dataset.shape) for name, dataset in by_name.items()})
 
 # %% [markdown]
 # In this tutorial, we are first interested in the dataset named `'m5spec'`, corresponding to the 80 spectra
@@ -80,7 +84,7 @@ for a in A:
 # intensity unit is imposed:
 
 # %% tags=["requires-corn"]
-X = A[-3]
+X = by_name["m5spec"]
 X.title = "NIR spectra"
 X.x.title = "Wavelength"
 X.x.units = "nm"
@@ -93,7 +97,7 @@ _ = X_.plot(cmap=None)
 # Let's plot the properties of the sample:
 
 # %% tags=["requires-corn"]
-Y = A[3]
+Y = by_name["propvals"]
 _ = Y.T.plot(cmap=None, legend=Y.x.labels)
 
 # %% [markdown]
@@ -106,7 +110,10 @@ _ = Y_std.T.plot(cmap=None, legend=Y.x.labels)
 # %% [markdown]
 # ## Running PLSRegression
 # First we select the first 57 samples (out of the 80 total) to train/calibrate the model and the remaining ones
-# to test/validate the model, and we restrict first our analysis to the moisture content:
+# to evaluate the model, using moisture as the response. This fixed split
+# reproduces the example; choose a validation design suited to future use in
+# a calibration study. Keep experimental replicates together when they exist.
+# Select model complexity using calibration data before held-out evaluation:
 
 # %% tags=["requires-corn"]
 X_train = X[:57]
@@ -120,6 +127,7 @@ y_test = Y[57:, "Moisture"]
 # %% tags=["requires-corn"]
 pls = scp.PLSRegression(n_components=5)
 _ = pls.fit(X_train, y_train)
+pls.result
 
 # %% [markdown]
 # Grouped fitted outputs are also available from `pls.result`, for example
@@ -138,6 +146,9 @@ _ = pls.x_loadings.plot()
 
 # %% tags=["requires-corn"]
 y_test_hat = pls.predict(X_test)
+y_test_hat
+
+# %% tags=["requires-corn"]
 _ = y_test_hat.T.plot(title="predicted moisture for $X_{test}$", marker="o")
 
 # %% [markdown]
@@ -146,7 +157,7 @@ _ = y_test_hat.T.plot(title="predicted moisture for $X_{test}$", marker="o")
 
 # %% tags=["requires-corn"]
 ax = pls.plot_parity(label="calibration")
-pls.plot_parity(
+_ = pls.plot_parity(
     y_test,
     y_test_hat,
     ax=ax,
@@ -162,8 +173,13 @@ _ = ax.legend(loc="lower right")
 # passed.
 
 # %% tags=["requires-corn"]
-print(f"R-squared training dataset: {pls.score():.3}")
-print(f"R-squared test dataset: {pls.score(X_test, y_test):.3}")
+scp.Meta(calibration_r2=pls.score(), test_r2=pls.score(X_test, y_test))
 
 # %% [markdown]
-# As expected, the goodness of fit is slightly lower for the validation than for the calibration.
+# Compare calibration and held-out R² with the parity plot. Points on the
+# diagonal have matching measured and predicted values; systematic departures
+# help identify a bias over the reference range. These scores describe this
+# fixed split and do not establish independence of samples.
+#
+# The [short gallery example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_pls.rst)
+# keeps the calibration, prediction and held-out parity view.

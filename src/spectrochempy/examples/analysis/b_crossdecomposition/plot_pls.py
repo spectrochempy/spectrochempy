@@ -3,82 +3,43 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-# ruff: noqa
+# ruff: noqa: B018, D205, D400, D415
 """
-PLS regression example
-======================
-In this example, we perform a PLS regression to predict the moisture of corn samples
-from their NIR spectra.
+Predict corn moisture from NIR spectra
+======================================
 
+Keep the original 57/23 calibration/test split and five PLS components.
+See the :doc:`PLS guide </userguide/analysis/pls>` for loading matrices,
+calibration plots and interpretation.
 """
 
-# %%
-# Import the package
 import spectrochempy as scp
 
 # %%
-# Load the corn NIR dataset
-# -------------------------
-# The data is available from the Eigenvector archive:
-ds_list = scp.read(
-    "https://www.eigenvector.com/data/Corn/corn.mat",
-    merge=False,
-)
-
-# %%
-# Inspect the spectra
-# ^^^^^^^^^^^^^^^^^^^
-# The 5th dataset ``m5spec`` contains NIR spectra from 80 corn samples
-# recorded on the same instrument. The ``corn.mat`` archive does not
-# record whether the intensities are stored as reflectance or as
-# ``log(1/R)`` absorbance, so the series is labeled with the neutral title
-# "NIR spectra" and no intensity unit is imposed:
-X = ds_list[4]
+# Inspect the M5 spectra
+# ----------------------
+datasets = scp.read("https://www.eigenvector.com/data/Corn/corn.mat", merge=False)
+by_name = {dataset.name: dataset for dataset in datasets}
+X = by_name["m5spec"]
 X.title = "NIR spectra"
 X.x.title = "Wavelength"
 X.x.units = "nm"
-_ = X.plot(cmap=None)
+y = by_name["propvals"][:, "Moisture"]
+X
 
 # %%
-# The properties to predict are in the ``propval`` dataset:
-Y = ds_list[3]
-_ = Y.T.plot(cmap=None, legend=Y.x.labels)
+_ = X[::10].plot(title="Measured corn NIR spectra")
 
 # %%
-# Predict moisture content
-# ^^^^^^^^^^^^^^^^^^^^^^^^
-y = Y[:, "Moisture"]
+# Fit the calibration and inspect held-out predictions
+# ----------------------------------------------------
+model = scp.PLSRegression(n_components=5)
+_ = model.fit(X[:57], y[:57])
+predicted = model.predict(X[57:])
+predicted
 
 # %%
-# Split into training and test sets
-# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-# Use the first 57 samples (out of 80) for calibration and the rest for
-# validation:
-X_train = X[:57]
-X_test = X[57:]
-y_train = y[:57]
-y_test = y[57:]
-
-# %%
-# Fit the PLS model
-# ^^^^^^^^^^^^^^^^^
-pls = scp.PLSRegression(n_components=5)
-_ = pls.fit(X_train, y_train)
-
-# %%
-# Validate with a parity plot
-# ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-ax = pls.plot_parity(label="calibration", s=150)
-_ = pls.plot_parity(
-    y_test,
-    pls.predict(X_test),
-    ax=ax,
-    s=150,
-    c="red",
-    label="validation",
-    clear=False,
-)
-_ = ax.legend(loc="lower right")
+_ = model.plot_parity(y[57:], predicted, label="Held-out samples")
 
 # %%
 

@@ -123,7 +123,7 @@ regression_pipeline = scp.Pipeline(
     ]
 )
 
-regression_pipeline.fit(X_cal, y_cal)
+_ = regression_pipeline.fit(X_cal, y_cal)
 evaluation = regression_pipeline.evaluate(
     X_test, y_test, metrics=("rmsep", "r2", "bias", "mae")
 )
@@ -199,11 +199,15 @@ scores
 # and ``fitted_named_steps_``.
 
 # %%
-print(
-    regression_pipeline.named_steps["scale"]
-    is regression_pipeline.fitted_named_steps_["scale"]
+scp.Meta(
+    template_is_fitted_scaler=(
+        regression_pipeline.named_steps["scale"]
+        is regression_pipeline.fitted_named_steps_["scale"]
+    ),
+    template_step_is_fitted_step=(
+        regression_pipeline.steps[0][1] is regression_pipeline.fitted_steps_[0][1]
+    ),
 )
-print(regression_pipeline.steps[0][1] is regression_pipeline.fitted_steps_[0][1])
 
 # %% [markdown]
 # Nested parameters
@@ -216,8 +220,8 @@ print(regression_pipeline.steps[0][1] is regression_pipeline.fitted_steps_[0][1]
 
 # %%
 regression_pipeline.get_params(deep=True)["pls__n_components"]
-regression_pipeline.set_params(pls__n_components=1)
-regression_pipeline.fit(X_cal, y_cal)
+_ = regression_pipeline.set_params(pls__n_components=1)
+_ = regression_pipeline.fit(X_cal, y_cal)
 regression_pipeline.predict(X_test)
 
 # %% [markdown]
@@ -243,8 +247,10 @@ spectral_pipeline = scp.Pipeline(
     ]
 )
 spectral_cv = scp.cross_validate(spectral_pipeline, X_cal, y_cal, cv=3)
-print(spectral_cv.metric("rmsecv").values)
-spectral_pipeline.fit(X_cal, y_cal)
+spectral_cv.metric("rmsecv").values
+
+# %%
+_ = spectral_pipeline.fit(X_cal, y_cal)
 spectral_evaluation = spectral_pipeline.evaluate(X_test, y_test)
 spectral_evaluation.metric("rmsep").values
 
@@ -296,3 +302,174 @@ spectral_evaluation.metric("rmsep").values
 # functional processing wrappers, ``MCRALS``, ``Optimize``, optional steps,
 # branching, caching, persistence guarantees and arbitrary fit-parameter
 # routing.
+
+
+# %% [markdown]
+# ## Corn: calibration, OOF and held-out evaluation
+#
+# This retains the current 60/20 split, five components, fold seed and
+# preprocessing of the existing Corn pipeline example. The
+# [short example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_pls_pipeline.rst)
+# focuses on the separately fitted model and its held-out predictions.
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+#
+# This example predicts corn moisture from NIR spectra using a SpectroChemPy
+# ``Pipeline``. The pipeline learns preprocessing from the calibration spectra
+# only, then reuses the fitted preprocessing when evaluating test spectra.
+# Cross-validation and held-out evaluation keep predictions, residuals and
+# unit-bearing metrics together without reaching into the final PLS step.
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Load the Corn NIR data
+# ^^^^^^^^^^^^^^^^^^^^^^
+# Read the public Corn archive. A downloaded local file can be used as the input path for offline work.
+
+# %% tags=["requires-corn"]
+ds_list = scp.read("https://www.eigenvector.com/data/Corn/corn.mat", merge=False)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Inspect the spectra and select moisture
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# The 5th dataset ``m5spec`` contains NIR spectra from 80 corn samples
+# recorded on the same instrument. The properties to predict are in the
+# ``propval`` dataset. The ``corn.mat`` archive does not record whether the
+# intensities are stored as reflectance or as ``log(1/R)`` absorbance, so
+# the series is labeled with the neutral title "NIR spectra":
+
+# %% tags=["requires-corn"]
+corn_X = next(item for item in ds_list if item.name == "m5spec")
+corn_X.title = "NIR spectra"
+corn_X.x.title = "Wavelength"
+corn_X.x.units = "nm"
+_ = corn_X.plot(cmap=None, show=False)
+
+Y = next(item for item in ds_list if item.name == "propvals")
+corn_y = Y[:, "Moisture"]
+# The archive does not specify reference units. The moisture values are
+# taken as percentages, consistently with their range and the publication
+# workflow; predictions, residuals and error metrics retain that unit.
+corn_y.title = "Moisture content"
+corn_y.units = "%"
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Split calibration and test samples
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# Use regularly spaced samples after sorting by moisture so the test
+# set spans the concentration range instead of becoming a simple high-index
+# holdout. This deterministic split is used only for demonstration;
+# real validation splits should follow the experimental design. Equal
+# moisture values retain original file order through the stable SCP sort.
+# Both subsets are restored to original row order. This same-instrument
+# split establishes neither experimental independence nor performance on
+# other batches, populations or instruments.
+
+# %% tags=["requires-corn"]
+corn_moisture_order = corn_y.squeeze().argsort()
+corn_test_indices = sorted(corn_moisture_order[3::4].tolist())
+corn_calibration_indices = [
+    i for i in range(corn_X.shape[0]) if i not in corn_test_indices
+]
+
+corn_X_cal = corn_X[corn_calibration_indices]
+corn_y_cal = corn_y[corn_calibration_indices]
+corn_X_test = corn_X[corn_test_indices]
+corn_y_test = corn_y[corn_test_indices]
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Define preprocessing and PLS together
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# ``AutoscaleTransformer`` owns the centering/scaling step, so the internal
+# scaling of ``PLSRegression`` is disabled to keep responsibilities clear.
+
+# %% tags=["requires-corn"]
+corn_pipeline = scp.Pipeline(
+    [
+        ("scale", scp.AutoscaleTransformer(dim="y")),
+        ("pls", scp.PLSRegression(n_components=5, scale=False)),
+    ]
+)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Cross-validate the fixed pipeline
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# The five components are fixed before validation. Only the 60 calibration
+# observations enter CV. Every fold learns its own scaling statistics,
+# and OOF predictions return in the original calibration order.
+
+# %% tags=["requires-corn"]
+splitter = scp.KFold(n_splits=5, shuffle=True, random_state=7)
+corn_cv_result = scp.cross_validate(
+    corn_pipeline, corn_X_cal, corn_y_cal, cv=splitter, metrics=("rmsecv", "r2")
+)
+corn_rmsecv = corn_cv_result.metric("rmsecv").values
+corn_cv_result
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Fit the final model and evaluate the test set
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# Cross-validation leaves the supplied pipeline unfitted. Fit the final
+# model separately on all calibration rows. Evaluation applies a copy of
+# that fitted chain without refitting it, retaining target units,
+# coordinates, predictions, residuals and per-target metric validity.
+
+# %% tags=["requires-corn"]
+_ = corn_pipeline.fit(corn_X_cal, corn_y_cal)
+corn_test_result = corn_pipeline.evaluate(corn_X_test, corn_y_test)
+corn_rmsep = corn_test_result.metric("rmsep").values
+corn_test_result
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Compare OOF and test predictions
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# OOF errors and errors from the separately fitted final model answer
+# different questions. Neither establishes independence of this split.
+
+# %% tags=["requires-corn"]
+ax = scp.plot_parity(
+    corn_cv_result.observed,
+    corn_cv_result.oof_predictions,
+    label="cross-validation (OOF)",
+    s=22,
+    facecolors="none",
+    edgecolors="#7a8790",
+    show=False,
+)
+_ = ax.set_title(
+    f"Corn moisture prediction, RMSEP = {corn_rmsep.magnitude.item():.3f} {corn_rmsep.units}"
+)
+_ = scp.plot_parity(
+    corn_test_result.observed,
+    corn_test_result.predictions,
+    ax=ax,
+    s=28,
+    marker="s",
+    color="#1f5a7a",
+    label="test",
+    clear=False,
+    show=False,
+)
+_ = ax.legend(loc="upper left")
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Template and fitted steps
+# ^^^^^^^^^^^^^^^^^^^^^^^^^
+# The public ``steps`` and ``named_steps`` are templates. The fitted scaler
+# used for test evaluation is a fitted clone.
+
+# %% tags=["requires-corn"]
+scp.Meta(
+    template_is_fitted_scaler=corn_pipeline.named_steps["scale"]
+    is corn_pipeline.fitted_named_steps_["scale"]
+)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Updating a nested parameter
+# ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+# Any effective ``set_params()`` call invalidates fitted state. Fit again
+# before predicting with the updated configuration.
+
+# %% tags=["requires-corn"]
+_ = corn_pipeline.set_params(pls__n_components=4)
+_ = corn_pipeline.fit(corn_X_cal, corn_y_cal)
+_ = corn_pipeline.predict(corn_X_test)
