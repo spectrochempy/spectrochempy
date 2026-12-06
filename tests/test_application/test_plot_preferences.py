@@ -245,12 +245,13 @@ def test_makestyle_to_mpl_style_usable_by_name(monkeypatch, tmp_path, fake_mpl_d
     try:
         prefs.stylesheets = str(tmp_path)
 
+        prefs.lines.linewidth = 4.5
         with mpl.rc_context({"lines.linewidth": 7.5}):
             prefs.makestyle("tmpstyle_usable", to_mpl=True)
 
         assert "tmpstyle_usable" in plt.style.available
         with plt.style.context("tmpstyle_usable"):
-            assert mpl.rcParams["lines.linewidth"] == 7.5
+            assert mpl.rcParams["lines.linewidth"] == 4.5
     finally:
         prefs.stylesheets = original_stylesheets
         monkeypatch.undo()

@@ -87,7 +87,7 @@ class TestScpyStyleContent:
         ]
 
         modified_count = 0
-        with plt.style.context("scpy"):
+        with plt.style.context("spectrochempy.plotting.stylesheets.scpy"):
             for param in params_to_check:
                 current = mpl.rcParams[param]
                 default = mpl.rcParamsDefault.get(param, None)
@@ -139,7 +139,7 @@ class TestPaperStyleContent:
 
     def test_paper_changes_dpi(self):
         """Verify paper style changes DPI from default."""
-        with plt.style.context("paper"):
+        with plt.style.context("spectrochempy.plotting.stylesheets.paper"):
             dpi = mpl.rcParams["figure.dpi"]
 
         assert dpi >= 150, f"paper style should have DPI >= 150, got {dpi}"
@@ -148,7 +148,7 @@ class TestPaperStyleContent:
         """Verify paper style changes figsize from default."""
         default_figsize = mpl.rcParamsDefault["figure.figsize"]
 
-        with plt.style.context("paper"):
+        with plt.style.context("spectrochempy.plotting.stylesheets.paper"):
             paper_figsize = mpl.rcParams["figure.figsize"]
 
         assert (
