@@ -431,6 +431,9 @@ class NDIO(tr.HasTraits):
                     if val is None:
                         pass
 
+                    elif key == "_created" and isinstance(obj, NDDataset):
+                        obj._created = val if val.tzinfo else val.replace(tzinfo=UTC)
+
                     elif key == "_modified" and isinstance(obj, NDDataset):
                         # Restore the saved value after the other trait assignments.
                         # Older files serialized UTC timestamps without an offset.
