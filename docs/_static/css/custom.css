@@ -101,3 +101,21 @@ div.nbinput.container div.prompt,
 div.nboutput.container div.prompt {
     display: none;
 }
+
+.scp-output .scp-fit-result {
+    font-size: 10pt;
+    line-height: 1.4;
+}
+
+.scp-output .scp-fit-result table,
+.scp-output .scp-fit-result th,
+.scp-output .scp-fit-result td,
+.scp-output .scp-fit-result summary {
+    font-size: inherit;
+}
+
+.scp-output .scp-fit-result .scp-fit-note {
+    font-size: 9pt;
+    line-height: 1.4;
+    margin: 0.5em 0;
+}

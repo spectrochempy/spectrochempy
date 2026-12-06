@@ -85,10 +85,12 @@ Fitting and physical models
   unavailable (:pr:`2065`, :pr:`1984`, :issue:`1989`).
 
 - ``Optimize.result`` displays a notebook fit summary and parameter table with
-  units, uncertainty statuses and reasons. Detailed diagnostics, free-parameter
-  uncertainty and initial configuration are collapsible. Solver success and
-  physical stationarity remain distinct; ``Optimize.report()`` stays plain text.
-  (:pr:`2102`)
+  units, uncertainty statuses and reasons. Scientific interpretation, detailed
+  diagnostics, free-parameter uncertainty and initial configuration are
+  collapsible, with compact typography. ``Optimize.result.peaks`` provides a
+  separate table of resolved peak values and units while retaining list access.
+  Solver success and physical stationarity remain distinct;
+  ``Optimize.report()`` stays plain text (:pr:`2102`, :pr:`2110`).
 
 - ``Optimize(model="saturation_recovery" or "exponential_decay", parameters=...)``
   fits a native 1D curve from an amplitude and a positive time constant, without
