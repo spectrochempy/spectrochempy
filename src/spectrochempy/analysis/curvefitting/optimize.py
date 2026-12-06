@@ -2834,6 +2834,10 @@ class Optimize(DecompositionAnalysis):
         their native linear Jacobian is labelled ``backend_physical`` and keeps
         the explicit calculation units. ``result.parameter_units`` follows
         the free ``result.parameter_names`` order.
+        In notebooks, ``result.peaks`` displays a compact table of resolved peak
+        values while retaining list access. Native values use dataset and coordinate
+        units; uncertainty remains in the full result display. ``print(result.peaks)``
+        retains the ordinary list representation.
         Python 1D Model results additionally provide read-only named estimates
         through ``result.params``. Qualified linked errors are local first-order
         approximations; the existing free-array order and eligibility are unchanged.
@@ -2871,6 +2875,15 @@ class Optimize(DecompositionAnalysis):
                 diagnostics=fit["diagnostics"].copy(),
                 covariance=fit["covariance"],
                 parameter_values=fit["values"],
+            )
+            from spectrochempy.analysis._base._fit_display import _FittedPeaks
+
+            result.outputs["peaks"] = _FittedPeaks(
+                result.outputs["peaks"],
+                intensity_unit=fit["fitted"].units,
+                axis_units={
+                    dim: getattr(fit["fitted"], dim).units for dim in fit["fitted"].dims
+                },
             )
             result._display_free_names = tuple(fit["names"])
             return result

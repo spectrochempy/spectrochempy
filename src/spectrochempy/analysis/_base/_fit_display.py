@@ -1,5 +1,6 @@
 """HTML presentation of existing Optimize result values; no fitting operations."""
 
+from collections.abc import Mapping
 from html import escape
 
 import numpy as np
@@ -152,6 +153,79 @@ def _parameter_rows(result):
     return rows
 
 
+class _FittedPeaks(list):
+    """Resolved peak configuration with a notebook table and ordinary list behavior."""
+
+    def __init__(self, peaks=(), *, intensity_unit=None, axis_units=None):
+        super().__init__(peaks)
+        self._intensity_unit = intensity_unit
+        self._axis_units = dict(axis_units or {})
+
+    def _repr_html_(self):
+        from spectrochempy.analysis.curvefitting._profile_models import _BUILTINS
+        from spectrochempy.core.units import ur
+
+        rows = []
+
+        def add(index, axis, model, name, value, unit=None):
+            if hasattr(value, "magnitude") and hasattr(value, "units"):
+                unit, value = value.units, value.magnitude
+            rows.append((index, axis, model, name, value, _unit_text(unit)))
+
+        for index, peak in enumerate(self):
+            if not isinstance(peak, Mapping):
+                add(index, None, None, None, peak)
+                continue
+            for key, value in peak.items():
+                if key != "axes" or not isinstance(value, Mapping):
+                    add(
+                        index,
+                        None,
+                        None,
+                        key,
+                        value,
+                        self._intensity_unit if key == "height" else None,
+                    )
+                    continue
+                for dim, axis in value.items():
+                    if not isinstance(axis, Mapping):
+                        add(index, dim, None, None, axis)
+                        continue
+                    model = axis.get("model")
+                    native = isinstance(model, str) and model in _BUILTINS
+                    if callable(model):
+                        model = getattr(model, "__name__", type(model).__name__)
+                    parameters = axis.get("parameters", axis)
+                    if not isinstance(parameters, Mapping):
+                        add(index, dim, model, "parameters", parameters)
+                        continue
+                    for name, parameter in parameters.items():
+                        if name != "model":
+                            unit = (
+                                (
+                                    ur.dimensionless
+                                    if name == "ratio"
+                                    else self._axis_units.get(dim)
+                                )
+                                if native
+                                else None
+                            )
+                            add(index, dim, model, name, parameter, unit)
+        return (
+            '<div class="scp-output"><details class="scp-fit-result" open>'
+            "<summary>Fitted peaks</summary>"
+            + _table(
+                "Resolved peak values",
+                ("Peak", "Axis", "Profile", "Parameter", "Value", "Unit"),
+                rows,
+            )
+            + '<p class="scp-fit-note">Values follow the resolved peak configuration; '
+            "native profiles use the fitted dataset and coordinate units. "
+            "Uncertainty is available separately in the full fit result.</p>"
+            + "</details></div>"
+        )
+
+
 def _fit_result_html(result):
     diagnostics = result.diagnostics
     summary = [
@@ -206,16 +280,17 @@ def _fit_result_html(result):
     )
     reasons[str(diagnostics.get("covariance_reason"))] = None
     notes = [(reason, _REASONS[reason]) for reason in reasons if reason in _REASONS]
-    if notes:
-        body += _table("Uncertainty notes", ("Reason", "Explanation"), notes)
-    body += (
-        "<p>— means unavailable or not applicable, never zero uncertainty. "
+    limitations = (
+        '<p class="scp-fit-note">— means unavailable or not applicable, never zero uncertainty. '
         "Solver success does not establish physical stationarity or identifiability. "
         "Linked errors, when qualified, are local first-order approximations; "
         "confidence intervals and joint matrices remain free-only.</p>"
     )
+    if notes:
+        limitations += _table("Uncertainty notes", ("Reason", "Explanation"), notes)
+    body += _details("Interpretation and limitations", limitations)
     if "peaks" in result.outputs:
-        body += "<p>Fixed and linked peak configuration remains in result.peaks.</p>"
+        body += '<p class="scp-fit-note">Resolved peak values: result.peaks.</p>'
     amplitudes = result.outputs.get("amplitudes")
     if amplitudes:
         body += _table(
@@ -244,7 +319,7 @@ def _fit_result_html(result):
             ("Confidence intervals (free only)", result.confidence_intervals),
         ],
     )
-    uncertainty += "<p>Array previews may be abbreviated; inspect the result properties for all entries. NaN marks undefined matrix entries. Covariance entries use products of the free parameters' magnitude units, where declared.</p>"
+    uncertainty += '<p class="scp-fit-note">Array previews may be abbreviated; inspect the result properties for all entries. NaN marks undefined matrix entries. Covariance entries use products of the free-parameter magnitude units, where declared.</p>'
     correlation = result.correlation
     if correlation is not None:
         matrix = np.asarray(correlation)
@@ -264,7 +339,7 @@ def _fit_result_html(result):
                 ("Quantity", "Value"),
                 [("Correlation", matrix)],
             )
-            uncertainty += "<p>Large or unnamed matrices are abbreviated; inspect result.correlation for all entries.</p>"
+            uncertainty += '<p class="scp-fit-note">Large or unnamed matrices are abbreviated; inspect result.correlation for all entries.</p>'
     body += _details("Uncertainty and correlations", uncertainty)
     body += _details(
         "Diagnostics", _table("Fit diagnostics", ("Name", "Value"), diagnostics.items())
@@ -281,7 +356,7 @@ def _fit_result_html(result):
     body += _details(
         "Outputs",
         _table("Available outputs", ("Name", "Description"), outputs)
-        + "<p>Inspect result.fitted, result.components or result.residuals for the datasets.</p>",
+        + '<p class="scp-fit-note">Datasets: result.fitted, result.components, result.residuals.</p>',
     )
     body += _details(
         "Initial configuration",
@@ -290,10 +365,10 @@ def _fit_result_html(result):
             ("Name", "Value"),
             result.parameters.items(),
         )
-        + "<p>Long values may be abbreviated; inspect result.parameters for the complete configuration.</p>",
+        + '<p class="scp-fit-note">Complete configuration: result.parameters.</p>',
     )
     return (
-        '<div class="scp-output"><details open><summary>FitResult — Optimize</summary>'
+        '<div class="scp-output"><details class="scp-fit-result" open><summary>FitResult — Optimize</summary>'
         + body
         + "</details></div>"
     )
