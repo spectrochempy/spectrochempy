@@ -8,7 +8,9 @@ squares). Existing models and defaults are unchanged. Both implementations
 use NumPy and SciPy; installing pybaselines is not required.
 
 For a measured dataset ``X``, choose a model and inspect its estimated baseline
-before interpreting the corrected peak areas:
+before interpreting the corrected peak areas. For the common fit/inspect/correct
+workflow and polynomial, rubberband, AsLS and SNIP examples, see the
+:doc:`baseline guide <baseline>`:
 
 .. code-block:: python
 
@@ -17,7 +19,7 @@ before interpreting the corrected peak areas:
     processor = scp.Baseline(
         model="arpls", lamb=1e6, tol=1e-3, max_iter=100
     )
-    processor.fit(X)
+    _ = processor.fit(X)
     baseline = processor.baseline
     corrected = processor.corrected
 
@@ -25,7 +27,7 @@ before interpreting the corrected peak areas:
         model="aspls", lamb=1e7, aspls_asymmetry=0.5,
         tol=1e-3, max_iter=100
     )
-    adaptive.fit(X)
+    _ = adaptive.fit(X)
     adaptive_corrected = adaptive.corrected
 
 These parameter values illustrate the syntax; they are not universal presets.
@@ -84,10 +86,7 @@ selection or shared fitting across acquisitions.
 References
 -----------
 
-* Baek et al., *Analyst* 140 (2015), 250–257,
-  `arPLS <https://doi.org/10.1039/C4AN01061B>`_.
-* Zhang et al., *Spectroscopy Letters* 53 (2020), 222–233,
-  `asPLS <https://doi.org/10.1080/00387010.2020.1730908>`_.
-* The weighting conventions follow
-  `pybaselines 1.2.1 <https://pybaselines.readthedocs.io/en/stable/algorithms/whittaker.html>`_.
+* arPLS: :cite:t:`baek:2015`.
+* asPLS: :cite:t:`zhang:2020`.
+* The weighting conventions follow pybaselines 1.2.1 :cite:p:`erb:2025`.
   Its BSD notice is retained in the numerical module.

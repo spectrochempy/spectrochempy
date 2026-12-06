@@ -26,21 +26,29 @@
 # ---
 
 # %% [markdown]
-# # Denoising
+# # Denoising and spike removal
+#
+# Use smoothing for local noise, PCA reconstruction for a spectral series, and
+# spike detection for isolated outliers. These operations serve different
+# purposes; compare each result with the original before combining them.
+# See [Filtering and smoothing](smoothing.ipynb) for window choices.
 
 # %%
 import spectrochempy as scp
 
 # %% [markdown]
 # ## Denoising 2D spectra
-# Denoising 2D spectra can be done using the above filtering techniques which can be applied sequentially
-# to each rows of a 2D dataset.
+# Filtering can be applied along the spectral dimension of each row in a 2D
+# dataset. Here a Raman series contains noise and cosmic-ray spikes.
 #
 # e.g., let's take a series of Raman spectra for demonstration: These spectra present both a significant noise and cosmic rays spikes.
 
 # %%
 # Load the data
 dataset = scp.read("ramandata/labspec/serie190214-1.txt")
+dataset
+
+# %%
 # select the useful region (in particular spectra are 0 after 6500 s)
 nd = dataset[0.0:6500.0, 70.0:]
 # baseline correction the data (for a easier comparison)
@@ -63,15 +71,18 @@ _ = nd2.plot()
 # %% [markdown]
 # A better way to simply denoise this spectra is to use the `denoise` dataset method.
 #
-# The ratio parameter fix the amount of variance we want to preserve in % (default 99.8%)
+# This method fits PCA and reconstructs the series from the selected components.
+# `ratio` is the requested percentage of explained variance (default 99.8%).
+# It is not a percentage of noise removed. A lower value can discard weak
+# chemical variation as well as noise; inspect the reconstruction carefully.
 
 # %%
 nd3 = nd1.denoise(ratio=90)
 _ = nd3.plot()
 
 # %% [markdown]
-# This clearly help to increase the signal-to-noise ratio.
-# However, it apparently has in the present case a poor effect on eliminating cosmic ray peaks.
+# Compare the reconstructed series with the input. PCA reconstruction is not
+# a dedicated cosmic-ray detector, and spikes may remain.
 
 # %% [markdown]
 # ## Removing cosmic rays spike from Raman spectra
@@ -93,9 +104,9 @@ _ = nd4.plot()
 # %% [markdown]
 # ### `despike` method
 #
-# To obtain better results, one can use the despike methods. The default method ('katsumo') is based on
-# :cite:t:`katsumoto:2003`. The second one ('whitaker') is based on :cite:t:`Whitaker:2018`
-# For both methods, only two parameters needs to be tuned: `delta`, a threshold for the detection of spikes, and
+# For isolated spikes, inspect the despike methods. The default method ('katsumoto') is based on
+# `katsumoto:2003`{.interpreted-text role="cite:t"}. The second one ('whitaker') is based on `whitaker:2018`{.interpreted-text role="cite:t"}
+# For both methods, tune `delta`, a threshold for the detection of spikes, and
 # `size` the size of the window to consider around the spike to estimate the original intensity.
 
 # %%
@@ -130,7 +141,8 @@ nd6 = scp.despike(nd1, size=11, delta=5)
 _ = nd6.plot()
 
 # %% [markdown]
-# It is however rarely perfect as the setting of size and delta may be depending on the row.
+# The choice of size and delta can depend on the spectrum. Inspect the changed
+# samples rather than treating every correction as a confirmed cosmic ray.
 #
 # A possibility to improve it is to apply a denoise filter afterward.
 

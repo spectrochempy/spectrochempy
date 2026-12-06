@@ -26,13 +26,14 @@
 # ---
 
 # %% [markdown]
-# # Filtering, Smoothing and Denoising
+# # Filtering and smoothing
 #
-# In this tutorial, we show how to filter/smooth 1D and 2D spectra and gives information
-# on the algorithms used in Spectrochempy.
+# Smooth a Raman spectrum, compare window choices, and compute a derivative
+# with physical spacing and units. For series reconstruction and cosmic-ray
+# spikes, continue with [Denoising](denoising.ipynb).
 #
-# We first import spectrochempy, the other libraries used in this tutorial, and a sample
-# raman dataset:
+# Window sizes count sample points, not coordinate units. Compare processed
+# spectra with the original: a stronger filter can also flatten real peaks.
 
 # %%
 import spectrochempy as scp
@@ -43,6 +44,7 @@ import spectrochempy as scp
 # %%
 # use the generic read function. Note that read_labspec would be equivalent for this file format.
 X = scp.read("ramandata/labspec/SMC1-Initial_RT.txt")
+X
 
 # %% [markdown]
 # and plot it:
@@ -77,15 +79,11 @@ _ = Xn.plot()
 # %% [markdown]
 # ### Moving average
 #
-# In its simplest form of smoothing is a unweighted moving average - each absorbance at
-# a given wavenumber of the smoothed spectrum is the average of the absorbance at the
-# absorbance at the considered wavenumber and the N neighboring wavenumbers
-# (i.e. N/2 before and N/2 after), hence the conventional use of an odd number of
-# N+1 points to define the window length. For the points located at both end of the
-# spectra, the extremities of the spectrum are mirrored beyond the initial limits to
-# minimize boundary effects.
+# A moving average replaces each point by the mean within a window of `size`
+# samples, including the point itself. `size` must be a positive odd integer.
+# At the boundaries, the default moving-average handling reflects the data.
 #
-# Let's create a filter processor with a moving average (method `avg`) of 3 points
+# Let's create a filter processor with a moving average (method `avg`) of 5 points
 # (default size is 5).
 
 # %%
@@ -96,6 +94,7 @@ filter = scp.Filter(method="avg", size=5)
 
 # %%
 Xsm = filter.transform(Xn)
+Xsm
 
 # %% [markdown]
 # Note that the above syntax can be simplified to the equivalent:
@@ -107,7 +106,9 @@ Xsm = filter(Xn)
 # Now, let's plot the result. The `plot_compare' method can be used to plot the original, smoothed spectra and
 # difference on the same figure.
 #
-# scp.plot_compare(Xn, Xsm, title='Moving average (5 points)')
+
+# %%
+_ = scp.plot_compare(Xn, Xsm, title="Moving average (5 points)")
 
 # %% [markdown]
 # ### Convolution with window filters
@@ -236,17 +237,17 @@ analytical = 6.0 * x.data
 # Plot comparison
 ax = ds_deriv.plot(color="r", lw=2, label="SG derivative")
 ax.plot(x.data, analytical, color="b", ls="--", lw=1, label="analytical")
-ax.set_title("Savitzky-Golay derivative vs. analytical")
-ax.set_xlabel("wavenumber / cm⁻¹")
-ax.set_ylabel(f"derivative / ({ds_deriv.units})")
+_ = ax.set_title("Savitzky-Golay derivative vs. analytical")
+_ = ax.set_xlabel("wavenumber / cm⁻¹")
+_ = ax.set_ylabel(f"derivative / ({ds_deriv.units})")
 _ = ax.legend(loc="best")
 
 # %% [markdown]
 # ### Whittaker-Eilers filter
 #
-# As good alternative to the Savitzky-Golay filter want can choose to use the
+# As an alternative to Savitzky-Golay filtering, use the
 # Whittaker-Eilers smoother described in:
-# P. H. C. Eilers, "A perfect smoother", Anal. Chem. 2003, 75, 3631-3636.
+# `eilers:2003`{.interpreted-text role="cite:t"}.
 # The implementation in SpectroChemPy is based on the work by H. V. Werts
 # (https://github.com/mhvwerts/whittaker-eilers-smoother). The main parameter to be
 # changed is the `lamb` ('λ' in the Eilers paper), which determines the strength
@@ -329,7 +330,7 @@ for window in ["flat", "bartlett", "han", "hamming", "blackman"]:
 # Close examination of the spectra shows that the flat window leads to the stronger
 # smoothing. This is
 # because the other window functions are used as weighting functions for the
-# N+1 points, with the largest weight on the central point and smaller weights for
+# `size` points, with the largest weight on the central point and smaller weights for
 # external points.
 #
 # The code below displays the corresponding normalized functions for size=27 points.

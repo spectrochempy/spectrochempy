@@ -3,6 +3,44 @@
 Processing
 **********
 
+Choose a processing step from the task below. Check each result against the
+original data before combining steps: smoothing can distort narrow peaks,
+and spike detection can flag real features.
+
+Find a processing method
+========================
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Your task
+     - Start here
+   * - Select a spectral or time region
+     - :doc:`Slicing <slicing>`
+   * - Scale, normalize or correct scatter
+     - :doc:`Transformations <transformations>`
+   * - Reduce noise along a spectrum
+     - :doc:`Filtering and smoothing <smoothing>`
+   * - Remove a background
+     - :doc:`Baseline correction <baseline>` or
+       :doc:`reweighted baseline methods <reweighted_baseline>`
+   * - Reduce noise in a series or inspect spikes
+     - :doc:`Denoising and spike removal <denoising>`
+   * - Put spectra on compatible coordinates
+     - :doc:`Alignment <alignment>`
+   * - Process time-domain signals
+     - :doc:`Apodization <apodization>`, :doc:`Fourier transforms <fourier>`
+       and :doc:`interferograms <interferogram>`
+
+For short worked examples, browse the
+:doc:`processing gallery </gettingstarted/examples/gallery/auto_examples_processing/index>`.
+For preprocessing learned from training data, see the
+:doc:`Pipeline guide </userguide/analysis/pipeline>` before applying it to test data.
+
+Processing guides
+=================
+
 .. seealso::
 
    :doc:`Executable processing examples </gettingstarted/examples/gallery/auto_examples_processing/index>`,
