@@ -8,48 +8,32 @@
 Choose an explicit plot type for a 2D IR dataset
 ================================================
 
-This example compares a few explicit plotting methods available for the same
-infrared dataset.
+Show the same prepared series as lines and contours. The
+:doc:`plot-type guide </userguide/plotting/plot_types>` covers the other
+geometries, colorbars, projections and panel layouts.
 """
 
 import spectrochempy as scp
 
 # %%
-# Load and prepare the dataset
-# -----------------------------
-dataset = scp.read("irdata/nh4y-activation.spg")
+# Inspect the prepared series
+# ----------------------------
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 dataset = dataset[:, 4000.0:650.0]
 dataset.y -= dataset.y[0]
 dataset.y.ito("hour")
 dataset.y.title = "Time on stream"
 dataset[:, 1290.0:920.0] = scp.MASKED
-
-prefs = scp.preferences
-prefs.figure.figsize = (7, 4)
+dataset
 
 # %%
-# Single-spectrum line plot
-# --------------------------
-single = dataset[0]
-_ = single.plot()
+# Use explicit geometries
+# -------------------------
+# The data and mask are the same in both views.
+_ = dataset.plot_lines(figsize=(7, 3))
 
 # %%
-# 2D dataset plots
-# -----------------
-# Explicit methods make the intended representation clear:
-_ = dataset.plot_lines()
-_ = dataset.plot_image(colorbar=True)
-_ = dataset.plot_contour(colorbar=True)
-
-# %%
-# Customize plot options
-# -----------------------
-_ = dataset.plot_image(
-    cmap="plasma",
-    xlim=(2000, 1300),
-    ylim=(1, 5),
-    colorbar=True,
-)
+_ = dataset.plot_contour(colorbar=True, figsize=(7, 3))
 
 # %%
 

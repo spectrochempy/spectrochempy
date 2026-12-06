@@ -1,27 +1,55 @@
-# ruff: noqa: D205, D400, D415
+# ruff: noqa: B018, D205, D400, D415
 """
 Add projections to a 2D contour plot
 ====================================
 
-Use ``plot_2D`` to show marginal traces beside a contour plot.
+Use the public ``plot_contour`` helper with marginal curves. See the
+:doc:`plot-type guide </userguide/plotting/plot_types>` for reducer choices
+and the distinction between pointwise sums and integration.
 """
 
 import spectrochempy as scp
 
+# %%
+# Inspect the separable synthetic peak
+# -------------------------------------
 x = scp.Coord.linspace(0.0, 10.0, 101, title="direct dimension", units="ppm")
 y = scp.Coord.linspace(0.0, 10.0, 81, title="indirect dimension", units="ppm")
-direct = scp.gaussian(x.data, pos=6.0, width=1.5, normalized=False)
-indirect = scp.gaussian(y.data, pos=4.0, width=2.0, normalized=False)
-spectrum = scp.NDDataset(indirect[:, None] * direct, coordset=[y, x])
+direct = scp.gaussian(
+    x,
+    center=6,
+    height=1,
+    sigma=1.5 / 2.3548,
+    axis_unit="ppm",
+    signal_unit="dimensionless",
+)
+indirect = scp.gaussian(
+    y,
+    center=4,
+    height=1,
+    sigma=2 / 2.3548,
+    axis_unit="ppm",
+    signal_unit="dimensionless",
+)
+spectrum = scp.dot(indirect.reshape((81, 1)), direct.reshape((1, 101)))
+spectrum.set_coordset(y=y, x=x)
+spectrum
 
 # %%
-# Keep both axes. Each marginal trace sums the intensities along the other
-# dimension.
-_ = spectrum.plot_2D(method="contour", projections=True)
+# Each marginal sums intensities along the other dimension.
+_ = spectrum.plot_contour(
+    projections=True,
+    projection_reducer="sum",
+    figsize=(7, 4),
+)
 
 # %%
-# Keep only the x projection and show the maximum along y at each x value.
-_ = spectrum.plot_2D(method="contour", projections="x", projection_reducer="max")
+# Retain x and show the maximum along y at each x value.
+_ = spectrum.plot_contour(
+    projections="x",
+    projection_reducer="max",
+    figsize=(7, 4),
+)
 
 # %%
 

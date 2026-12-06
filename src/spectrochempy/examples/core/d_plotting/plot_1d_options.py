@@ -1,29 +1,47 @@
-# ruff: noqa: D205, D400, D415
+# ruff: noqa: B018, D205, D400, D415
 """
 Show complex components and masks in 1D
 =======================================
 
-Use ``plot_1D`` to display the real and imaginary components of a spectrum
-or highlight a masked interval.
+Use the public ``plot_pen`` helper to show complex components and a masked
+interval. See the :doc:`plot-type guide </userguide/plotting/plot_types>`.
 """
 
 import spectrochempy as scp
 
+# %%
+# Inspect the synthetic complex spectrum
+# ----------------------------------------
 x = scp.Coord.linspace(1800.0, 1400.0, 201, title="wavenumber", units="cm^-1")
-real = scp.gaussian(x.data, pos=1650.0, width=45.0, normalized=False)
-imaginary = scp.gaussian(x.data, pos=1620.0, width=45.0, normalized=False)
-spectrum = scp.NDDataset(real + 0.5j * imaginary, coordset=[x], title="intensity")
+real = scp.gaussian(
+    x,
+    center=1650,
+    height=1,
+    sigma=45 / 2.3548,
+    axis_unit="cm^-1",
+    signal_unit="dimensionless",
+)
+imaginary = scp.gaussian(
+    x,
+    center=1620,
+    height=1,
+    sigma=45 / 2.3548,
+    axis_unit="cm^-1",
+    signal_unit="dimensionless",
+)
+spectrum = real + 0.5j * imaginary
+spectrum.title = "intensity"
+spectrum
 
 # %%
-# Display both components and zoom in on the absorption bands.
-_ = spectrum.plot_1D(show_complex=True, xlim=(1730.0, 1550.0))
+_ = spectrum.plot_pen(show_complex=True, xlim=(1730.0, 1550.0), figsize=(7, 3))
 
 # %%
-# Mask a wavenumber interval on a copy of the real component. The plot leaves
-# a gap at the masked points and shades the excluded interval.
+# Show a masked interval on a copy
+# ---------------------------------
 masked = spectrum.real.copy()
 masked[1590.0:1550.0] = scp.MASKED
-_ = masked.plot_1D(show_mask=True)
+_ = masked.plot_pen(show_mask=True, figsize=(7, 3))
 
 # %%
 
