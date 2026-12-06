@@ -9,51 +9,41 @@
 Chemometric preprocessing
 =========================
 
-This example demonstrates the standard preprocessing operations
-available in SpectroChemPy: normalization, mean-centering, autoscaling,
-Standard Normal Variate (SNV), and Multiplicative Scatter Correction (MSC).
+Apply Standard Normal Variate (SNV) to an infrared series. Each spectrum is
+centered and scaled using its own mean and standard deviation. This changes
+relative amplitudes; it does not estimate a baseline or remove peaks.
+
+For normalization methods, scaling dimensions, MSC and training statistics,
+see the :doc:`transformation guide </userguide/processing/transformations>`.
 """
 
 import spectrochempy as scp
 
 # %%
-# Load the dataset
-# -----------------
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
+# Select a spectral region
+# ------------------------
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 region = dataset[:, 4000.0:2000.0]
 
 # %%
-# Normalization
-# --------------
-# Scales each spectrum.  The default is ``method='max'``:
-norm = region.normalize(method="max", dim="x")
-_ = norm.plot(title="Max-normalized")
+# Normalize each spectrum with SNV
+# --------------------------------
+# SNV is equivalent to autoscaling along the spectral dimension, dim="x".
+# The current implementation retains the input unit label; these scaled
+# amplitudes should be interpreted as relative values.
+corrected = region.snv()
+corrected
 
 # %%
-# Mean-centering
-# ---------------
-# Subtracts the mean along a chosen dimension:
-centered = region.center(dim="x")
-_ = centered.plot(title="Mean-centered per spectrum")
-
-# %%
-# Autoscaling
-# ------------
-# Mean-centers and divides by the standard deviation (z-score):
-scaled = region.autoscale(dim="x")
-_ = scaled.plot(title="Autoscaled (z-score) per spectrum")
-
-# %%
-# SNV and MSC
-# ------------
-# Standard Normal Variate (SNV) — equivalent to ``autoscale(dim='x')``:
-snv = region.snv()
-_ = snv.plot(title="SNV corrected")
-
-# %%
-# Multiplicative Scatter Correction (MSC):
-msc = region.msc()
-_ = msc.plot(title="MSC corrected")
+# Compare the original and scaled series
+# --------------------------------------
+_ = scp.multiplot(
+    [region, corrected],
+    method="lines",
+    ncol=2,
+    labels=["Original series", "SNV (relative amplitudes)"],
+    figsize=(10, 3.5),
+)
 
 # %%
 
