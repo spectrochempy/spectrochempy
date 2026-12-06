@@ -21,7 +21,7 @@ New Features
 
 - ``Optimize.result.peaks`` displays a compact notebook table while retaining
   list access to resolved peak configurations. The full fit display uses smaller
-  text and groups interpretation notes in a collapsed section.
+  text and groups interpretation notes in a collapsed section. (:pr:`2110`)
 
 - ``Pipeline.evaluate()`` evaluates an already fitted PLS pipeline without
   refitting or changing it. ``RegressionEvaluationResult`` groups predictions,
