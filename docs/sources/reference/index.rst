@@ -290,6 +290,7 @@ Plotting
     multiplot_with_transposed
     subplots
     show
+    close
 
 .. autosummary::
     :nosignatures:

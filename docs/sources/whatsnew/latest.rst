@@ -15,6 +15,10 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- ``scp.close(ax)`` and ``scp.close(fig)`` explicitly close one whole figure
+  without importing ``matplotlib.pyplot`` in user code. A target is required;
+  unrelated figures remain open. (:pr:`2112`)
+
 - ``Optimize.result.peaks`` displays a compact notebook table while retaining
   list access to resolved peak configurations. The full fit display uses smaller
   text and groups interpretation notes in a collapsed section. (:pr:`2110`)

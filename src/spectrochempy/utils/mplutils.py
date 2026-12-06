@@ -22,6 +22,7 @@ from os import PathLike
 
 __all__ = [
     "show",
+    "close",
     "subplots",
     "get_figure",
     "figure",  # backward compatibility
@@ -196,6 +197,58 @@ def get_figure(**kwargs):
     _apply_window_position(fig, prefs)
 
     return fig
+
+
+def close(target):
+    """
+    Close the figure explicitly identified by an axes or figure.
+
+    Parameters
+    ----------
+    target : matplotlib.axes.Axes or matplotlib.figure.Figure
+        Figure to close, or an axes belonging to it. An axes closes its whole
+        figure, including all panels. Axes in a subfigure close the root figure.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    TypeError
+        If target is not an axes or figure. A target is required: figure
+        numbers, names, ``None``, ``"all"`` and collections are not accepted.
+
+    See Also
+    --------
+    subplots : Create an empty figure and axes grid.
+    show : Display figures.
+
+    Notes
+    -----
+    Closing unregisters the figure from Matplotlib and closes its window when
+    present. It does not erase the figure's artists or invalidate references
+    held by Python code. Closing an already closed figure does nothing.
+    Unrelated figures are preserved, regardless of which figure is current.
+
+    Examples
+    --------
+    >>> import spectrochempy as scp
+    >>> fig, ax = scp.subplots()
+    >>> scp.close(ax)
+    >>> scp.close(fig)
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
+    if isinstance(target, Axes):
+        target = target.figure
+        while target is not None and not isinstance(target, Figure):
+            target = target.figure
+    if not isinstance(target, Figure):
+        raise TypeError("target must be a matplotlib Axes or Figure")
+    plt.close(target)
 
 
 def subplots(
