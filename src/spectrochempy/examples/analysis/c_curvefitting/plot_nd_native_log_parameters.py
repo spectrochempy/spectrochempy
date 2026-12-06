@@ -66,11 +66,17 @@ fit = scp.Optimize(
         },
     },
 ).fit(observed)
-print(fit.result.peaks)
-print(fit.result.parameter_names)
-print(fit.result.stderr)
-print(fit.result.parameters["parameter_coordinates"])
-print(fit.report())
+# %%
+# Inspect the resolved peaks
+# --------------------------
+# Display the resolved values without the full fit report. Native values use
+# the dataset units (V) and each coordinate's units (Hz and s).
+result = fit.result
+result.peaks  # noqa: B018
+
+# %%
+# Compare the fitted spectrum and residuals
+# -----------------------------------------
 _ = scp.plot_multiple(
     [observed[-1].squeeze(), fit.result.fitted[-1].squeeze()],
     labels=["Observed", "Fitted"],

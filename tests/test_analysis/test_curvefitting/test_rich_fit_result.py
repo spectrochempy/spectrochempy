@@ -1,5 +1,6 @@
 """Notebook rendering reads canonical estimates without altering fit contracts."""
 
+import json
 from copy import deepcopy
 from html.parser import HTMLParser
 
@@ -228,7 +229,12 @@ def test_rank_deficiency_and_distinct_solver_stationarity_status():
 @pytest.mark.parametrize("fixed", [False, True])
 def test_peak_nd_uses_free_order_and_preserves_peak_configuration(fixed):
     grid = scp.zeros(
-        (7, 9), coordset=[scp.Coord.linspace(-2, 2, 7), scp.Coord.linspace(-2, 2, 9)]
+        (7, 9),
+        units="V",
+        coordset=[
+            scp.Coord.linspace(-2, 2, 7, units="s"),
+            scp.Coord.linspace(-2, 2, 9, units="Hz"),
+        ],
     )
     peaks = [
         {
@@ -253,10 +259,34 @@ def test_peak_nd_uses_free_order_and_preserves_peak_configuration(fixed):
         }
     ]
     data = scp.simulate_peaks(grid, truth)
-    data += scp.normal(scale=0.001, size=data.shape, seed=3)
+    data += scp.normal(scale=0.001, size=data.shape, seed=3, units="V")
     result = scp.Optimize(peaks=peaks).fit(data).result
     html = result._repr_html_()
     assert "result.peaks" in html
+    assert isinstance(result.peaks, list)
+    assert result.peaks is result.outputs["peaks"]
+    peak_html = result.peaks._repr_html_()
+    table = Tables(peak_html).tables["Resolved peak values"]
+    assert table[0] == ["Peak", "Axis", "Profile", "Parameter", "Value", "Unit"]
+    assert [row[3] for row in table[1:]] == [
+        "center",
+        "width",
+        "center",
+        "width",
+        "height",
+    ]
+    assert [row[-1] for row in table[1:]] == ["Hz", "Hz", "s", "s", "V"]
+    assert float(table[-1][-2]) == pytest.approx(result.peaks[0]["height"], rel=1e-7)
+    for transport in (deepcopy, pickle_roundtrip):
+        assert transport(result.peaks)._repr_html_() == peak_html
+        assert transport(result)._repr_html_() == html
+    assert json.loads(json.dumps(result.peaks)) == result.peaks
+    assert str(result.peaks) == str(list(result.peaks))
+    assert scp.simulate_peaks(grid, result.peaks).shape == grid.shape
+    result.peaks[0]["height"] = 7
+    assert (
+        Tables(result.peaks._repr_html_()).tables["Resolved peak values"][-1][-2] == "7"
+    )
     assert not hasattr(result, "params")
     if not fixed:
         table = rows(result)
@@ -361,3 +391,49 @@ def test_zero_errors_are_distinct_from_missing_and_undefined_correlations():
     table = Tables(result._repr_html_()).tables["Free-parameter correlations"]
     assert table[1][2] == "nan"
     assert "NaN marks undefined matrix entries" in result._repr_html_()
+
+
+def test_peak_table_nested_units_mutations_and_escaping():
+    from spectrochempy.analysis._base._fit_display import _FittedPeaks
+
+    attack = '<script>alert("unsafe")</script>'
+    peaks = _FittedPeaks(
+        [
+            {
+                "height": 2,
+                "axes": {
+                    "x": {
+                        "model": attack,
+                        "parameters": {
+                            "center": 3 * scp.ur.Hz,
+                            "width": 1,
+                        },
+                    }
+                },
+            },
+            {"height": 5, "axes": {"y": {"model": np.exp, "parameters": {"rate": 4}}}},
+        ]
+    )
+    html = peaks._repr_html_()
+    assert "<script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "hertz" in html or "Hz" in html
+    assert "exp" in html
+    for transport in (deepcopy, pickle_roundtrip):
+        assert transport(peaks)._repr_html_() == html
+    peaks.reverse()
+    assert Tables(peaks._repr_html_()).tables["Resolved peak values"][1][-2] == "5"
+    peaks.append({"height": 9, "axes": {"x": {"model": attack, "parameters": None}}})
+    assert "None" not in peaks._repr_html_()
+    del peaks[:]
+    assert Tables(peaks._repr_html_()).tables["Resolved peak values"] == [
+        ["Peak", "Axis", "Profile", "Parameter", "Value", "Unit"]
+    ]
+
+
+def test_interpretation_is_collapsed_and_fit_font_is_scoped():
+    html = python_fit().result._repr_html_()
+    assert "<details><summary>Interpretation and limitations</summary>" in html
+    assert '<details class="scp-fit-result" open>' in html
+    assert '<p class="scp-fit-note">' in html
+    assert "Solver success does not establish physical stationarity" in html
