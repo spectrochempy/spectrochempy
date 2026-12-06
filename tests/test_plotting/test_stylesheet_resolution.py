@@ -195,3 +195,24 @@ def test_native_preferences_survive_snapshot(user_styles):
     assert scp.preferences.axes3d.azim == 80
     assert scp.preferences.figure.window_position == (25, 30)
     assert scp.preferences.latex_preamble == "some # text\nnext line"
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_quoted_comment_text_survives_style_loading(
+    user_styles, monkeypatch, registered
+):
+    expected = "%b # %d"
+    if registered:
+        monkeypatch.setitem(
+            plt.style.library, "datehash", {"date.autoformatter.day": expected}
+        )
+    else:
+        scp.preferences.date.autoformatter_day = expected
+        scp.preferences.makestyle("datehash")
+        values = mpl.rc_params_from_file(
+            user_styles / "datehash.mplstyle", use_default_template=False
+        )
+        assert values["date.autoformatter.day"] == expected
+    scp.preferences.date.autoformatter_day = "changed"
+    scp.preferences.style = "datehash"
+    assert scp.preferences.date.autoformatter_day == expected

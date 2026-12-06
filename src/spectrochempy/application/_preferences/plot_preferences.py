@@ -1646,6 +1646,7 @@ class PlotPreferences(MetaConfigurable):
         from pathlib import Path
         from urllib.request import urlopen
 
+        from matplotlib import cbook
         from matplotlib import pyplot as plt
 
         from spectrochempy.plotting._stylesheets import _resolve_style
@@ -1728,7 +1729,7 @@ class PlotPreferences(MetaConfigurable):
                             UserWarning,
                         )
                 continue
-            value = value.split(" # ")[0].strip()
+            value = cbook._strip_comment(value)
             if value.startswith('"') and value.endswith('"'):
                 value = value[1:-1]
 
