@@ -259,3 +259,10 @@ phase_ax.set_xlim(odd_frequencies[0] / 1.12, odd_frequencies[-1] * 1.12)
 for ax in (gain_ax, phase_ax):
     ax.minorticks_off()
     ax.grid(alpha=0.25)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

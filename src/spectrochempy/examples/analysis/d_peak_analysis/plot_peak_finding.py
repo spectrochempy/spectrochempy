@@ -95,9 +95,8 @@ evolution.units = "cm^-1"
 _ = evolution.plot(ls=":", marker="o", ms=3)
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

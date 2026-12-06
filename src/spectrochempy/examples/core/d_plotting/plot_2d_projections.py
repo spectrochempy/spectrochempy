@@ -22,3 +22,10 @@ _ = spectrum.plot_2D(method="contour", projections=True)
 # %%
 # Keep only the x projection and show the maximum along y at each x value.
 _ = spectrum.plot_2D(method="contour", projections="x", projection_reducer="max")
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

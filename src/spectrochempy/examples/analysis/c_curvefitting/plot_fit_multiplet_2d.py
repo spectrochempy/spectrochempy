@@ -92,3 +92,10 @@ for dataset, title in [
 ]:
     ax = dataset.plot_image(figsize=(5, 3.5), colorbar=True)
     _ = ax.set_title(title)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

@@ -8,8 +8,7 @@
 """
 SIMPLISMA example
 =================
-In this example, we perform the PCA dimensionality reduction of a spectra
-dataset
+Apply SIMPLISMA to a spectral dataset from :cite:t:`jaumot:2005`.
 
 """
 
@@ -20,7 +19,6 @@ import spectrochempy as scp
 # %%
 # Load and annotate the dataset
 # ------------------------------
-print("Dataset (Jaumot et al., Chemometr. Intell. Lab. 76 (2005) 101-110)):")
 lnd = scp.read_matlab("matlabdata/als2004dataset.MAT", merge=False)
 for mat in lnd:
     print("    " + mat.name, str(mat.shape))
@@ -60,9 +58,8 @@ _ = simpl.components.plot(title="Pure profiles")
 _ = simpl.plot_merit(offset=0, nb_traces=5)
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

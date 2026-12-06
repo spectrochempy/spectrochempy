@@ -36,3 +36,10 @@ shapes.y = scp.Coord(labels=["gaussian", "lorentzian", "voigt", "asym. voigt"])
 # %%
 ax = shapes.T.plot()
 _ = ax.legend()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

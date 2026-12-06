@@ -63,3 +63,10 @@ _ = fit.result.residuals.plot(method="lines", colorbar=True, title="Residuals")
 # inference scale and is not reused as the dimensionless log conditioning.
 # Without an explicit normalization_scale, log conditioning is 1. Solver
 # success does not by itself prove physical stationarity or identifiability.
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

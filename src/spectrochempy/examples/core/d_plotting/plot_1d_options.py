@@ -24,3 +24,10 @@ _ = spectrum.plot_1D(show_complex=True, xlim=(1730.0, 1550.0))
 masked = spectrum.real.copy()
 masked[1590.0:1550.0] = scp.MASKED
 _ = masked.plot_1D(show_mask=True)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

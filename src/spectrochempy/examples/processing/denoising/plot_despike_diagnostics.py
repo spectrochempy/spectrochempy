@@ -113,3 +113,10 @@ _ = scp.plot_multiple(
 # structure, but may confuse real fast transients with spikes; see the Raman
 # acquisition-neighbor example. These synthetic cases do not rank methods
 # universally or replace validation on the measurement of interest.
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

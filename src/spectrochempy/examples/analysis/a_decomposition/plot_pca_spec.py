@@ -139,9 +139,8 @@ scores.y.labels = labels  # Note this does not replace previous labels,
 _ = pca.plot_score(scores=scores, show_labels=True, labels_column=2)
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

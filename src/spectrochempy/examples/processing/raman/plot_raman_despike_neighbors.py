@@ -81,3 +81,10 @@ raw[row, window].plot(ax=ax, label="Raw", show=False)
 cleaned[row, window].plot(ax=ax, label="Despiked", show=False)
 ax.legend()
 ax.set_title("Largest correction in the Raman series")
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

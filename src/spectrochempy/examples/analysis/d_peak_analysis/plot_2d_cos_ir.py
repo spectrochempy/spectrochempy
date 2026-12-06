@@ -13,10 +13,7 @@ changes of spectral intensities along an external perturbation, here acquisition
 time. Both axes of the resulting maps are wavenumbers; time is the ordered
 sequence over which correlations are calculated.
 
-The method follows I. Noda, *Generalized Two-Dimensional Correlation Method
-Applicable to Infrared, Raman, and Other Types of Spectroscopy*, Applied
-Spectroscopy **47**, 1329–1336 (1993),
-`doi:10.1366/0003702934067694 <https://doi.org/10.1366/0003702934067694>`_.
+The method follows :cite:t:`noda:1993`.
 
 We use an NH4Y activation series, remove its saturated low-wavenumber region,
 and illustrate a multivariate polynomial baseline correction before calculating
@@ -34,9 +31,7 @@ import spectrochempy as scp
 # one interval along time is twice as long as the others.
 # ``correlation_spectroscopy`` accepts such unevenly spaced perturbation
 # values: each spectrum is weighted by the time interval it represents
-# (I. Noda, *Two-Dimensional Correlation Analysis of Unevenly Spaced Spectral
-# Data*, Applied Spectroscopy **57**, 1049–1051 (2003),
-# `doi:10.1366/000370203322259039 <https://doi.org/10.1366/000370203322259039>`_).
+# (:cite:t:`noda:2003`).
 # The data therefore do not need to be interpolated onto a regular time grid.
 spectra = scp.read("irdata/nh4y-activation.spg")
 spectra.y.title = "acquisition time"
@@ -186,9 +181,8 @@ panels = scp.multiplot(
 )
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

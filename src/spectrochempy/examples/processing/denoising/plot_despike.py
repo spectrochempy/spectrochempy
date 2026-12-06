@@ -59,11 +59,9 @@ X4 = scp.despike(X1, size=21, delta=2)
 _ = X1.plot()
 _ = X4.plot(clear=False, ls="-", c="r")
 
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
-
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

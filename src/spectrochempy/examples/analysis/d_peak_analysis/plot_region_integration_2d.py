@@ -70,3 +70,10 @@ if result.valid:
         print(f"Uncertainty unavailable: {result.uncertainty_status}")
 else:
     print(f"Integral unavailable: {result.reason}")
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

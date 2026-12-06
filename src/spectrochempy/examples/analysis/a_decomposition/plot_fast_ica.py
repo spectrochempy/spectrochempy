@@ -85,10 +85,10 @@ _ = X_hat_b.plot(title=r"$\hat{X} =$ ica.inverse_transform()")
 # Finally, the quality of the reconstriction can be checked by ``plot_merit()``
 
 _ = ica.plot_merit(nb_traces=15)
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore
