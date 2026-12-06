@@ -10,9 +10,9 @@ from spectrochempy.analysis._base._fit_display import _table
 from spectrochempy.analysis._base._fit_display import _text
 
 
-def _unit(dataset):
+def _unit(dataset, *, dimensionless=False):
     if dataset.units is None:
-        return "unitless"
+        return "dimensionless" if dimensionless else "not specified"
     return format(dataset.units, "~") or "dimensionless"
 
 
@@ -48,7 +48,7 @@ def _metric_table(metrics, counts, title):
                     target,
                     metric.name,
                     values[index] if metric.defined[index] else "undefined",
-                    _unit(metric.values),
+                    _unit(metric.values, dimensionless=metric.name == "r2"),
                     metric.defined[index],
                     metric.reasons[index],
                     valid[index],
