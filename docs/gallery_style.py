@@ -7,6 +7,13 @@ from sphinx_gallery.sorting import FileNameSortKey
 
 class GalleryExampleSortKey(FileNameSortKey):
     orders = {
+        "transformations": (
+            "plot_masking_transpose_units.py",
+            "plot_align_coordinates.py",
+            "plot_preprocessing.py",
+            "plot_transformers_sklearn.py",
+            "plot_markdown_report.py",
+        ),
         "d_plotting": (
             "plot_plotting.py",
             "plot_plot_types.py",

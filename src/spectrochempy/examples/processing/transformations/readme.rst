@@ -3,5 +3,5 @@
 Transformations
 ---------------
 
-This section contains examples of common masking, transposition, and unit
-conversion workflows on NDDatasets.
+Select, mask, align and transform NDDatasets. Start with coordinates and units,
+then explore normalization and preprocessing fitted on training data.
