@@ -18,7 +18,10 @@
 # # Advanced Plotting and Matplotlib Integration
 #
 # SpectroChemPy plots return Matplotlib Axes objects, giving you full
-# access to Matplotlib's capabilities.
+# access to Matplotlib's capabilities. Prefer the public SCP plotting options
+# when they cover the task; use the returned axes for annotations or other
+# Matplotlib features. See [plot types](plot_types.ipynb) for geometry choices
+# and [styles](styles.ipynb) for themes applied to one figure.
 
 # %% [markdown]
 # ## Modifying the Axes
@@ -28,8 +31,9 @@
 # %%
 import spectrochempy as scp
 
-ds = scp.read("irdata/nh4y-activation.spg")
-ds1 = ds[0]
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
+ds1 = ds[0].squeeze()
+ds1
 
 # %%
 ax = ds1.plot()
@@ -114,7 +118,7 @@ panel = deviations.plot_contour(
 # rather than accessing Matplotlib collections.
 
 # %%
-print(sorted(panel["axes"]))
+scp.Meta(panel_axes=sorted(panel["axes"]))
 
 # %% [markdown]
 # ## Composing Complete Panels with scp
@@ -202,6 +206,14 @@ _ = ax.set_title(r"Beer-Lambert: $A = \epsilon c l$")
 # %% [markdown]
 # ## Saving Figures
 #
+# A temporary directory lets this guide demonstrate writing files without
+# leaving exports in your working directory. Files disappear when each
+# `with` block ends; use your own persistent path for work you want to keep.
+# The rich summaries below record the generated names and sizes before cleanup.
+# Matplotlib closes these export-only figures so the notebook does not repeat
+# the same plots. The old dataset close_figure compatibility stub does not
+# manage figures; keep the axes or figure returned by the public plotting call.
+#
 # The dataset plotting path and the figure-level helpers accept an `output`
 # argument, which writes the finished figure to a file:
 #
@@ -233,10 +245,14 @@ _ = ax.set_title(r"Beer-Lambert: $A = \epsilon c l$")
 # %%
 from tempfile import TemporaryDirectory
 
+import matplotlib.pyplot as plt
+
 with TemporaryDirectory() as tmpdir:
     png_path = scp.pathclean(tmpdir) / "spectrum.png"
-    _ = ds1.plot_pen(output=png_path, show=False)
-    print(f"wrote {png_path.name}: {png_path.stat().st_size} bytes")
+    export_ax = ds1.plot_pen(output=png_path, show=False)
+    plt.close(export_ax.figure)
+    png_export = scp.Meta(filename=png_path.name, bytes=png_path.stat().st_size)
+png_export
 
 # %% [markdown]
 # Export a composite with `output` on the composing call. All map, reference,
@@ -244,16 +260,18 @@ with TemporaryDirectory() as tmpdir:
 
 # %%
 with TemporaryDirectory() as tmpdir:
-    _ = scp.multiplot(
+    export_panel = scp.multiplot(
         [deviations, deviations],
         ncol=2,
         method="contour",
         projections="x",
         projection_data={"x": references},
         projection_kwargs={"x": reference_options},
+        return_dict=True,
         output=scp.pathclean(tmpdir) / "complete_panels.png",
         show=False,
     )
+    plt.close(export_panel["fig"])
 
 # %% [markdown]
 # Matplotlib decides the file format from the extension, and vector formats
@@ -261,9 +279,15 @@ with TemporaryDirectory() as tmpdir:
 
 # %%
 with TemporaryDirectory() as tmpdir:
-    _ = ds1.plot(output=scp.pathclean(tmpdir) / "spectrum.svg", show=False)
-    _ = ds1.plot(output=scp.pathclean(tmpdir) / "spectrum.pdf", show=False)
-    print(sorted(p.name for p in scp.pathclean(tmpdir).iterdir()))
+    for extension in ("svg", "pdf"):
+        export_ax = ds1.plot(
+            output=scp.pathclean(tmpdir) / f"spectrum.{extension}", show=False
+        )
+        plt.close(export_ax.figure)
+    vector_exports = scp.Meta(
+        files={p.name: p.stat().st_size for p in scp.pathclean(tmpdir).iterdir()}
+    )
+vector_exports
 
 # %% [markdown]
 # The resolution, background, and bounding box of the written files come from
@@ -272,15 +296,28 @@ with TemporaryDirectory() as tmpdir:
 
 # %%
 prefs = scp.preferences
-print("savefig dpi:", prefs.savefig_dpi)
-print("savefig format:", prefs.savefig_format)
-print("savefig transparent:", prefs.savefig_transparent)
+scp.Meta(
+    dpi=prefs.savefig_dpi,
+    format=prefs.savefig_format,
+    transparent=prefs.savefig_transparent,
+)
 
-# %%
-prefs.savefig_dpi = 150
-with TemporaryDirectory() as tmpdir:
-    _ = ds1.plot(output=scp.pathclean(tmpdir) / "high_resolution.png", show=False)
-prefs.savefig_dpi = 300  # restore the default
+# %% [markdown]
+# Run this optional snippet only if you want to change the session setting for
+# an export. Restore the actual previous value, including if saving fails:
+#
+# ```python
+# previous_dpi = prefs.savefig_dpi
+# try:
+#     prefs.savefig_dpi = 150
+#     with TemporaryDirectory() as tmpdir:
+#         export_ax = ds1.plot(
+#             output=scp.pathclean(tmpdir) / "resolution_150.png", show=False
+#         )
+#         plt.close(export_ax.figure)
+# finally:
+#     prefs.savefig_dpi = previous_dpi
+# ```
 
 # %% [markdown]
 # For anything the `output` argument does not cover, keep using Matplotlib
@@ -290,6 +327,7 @@ prefs.savefig_dpi = 300  # restore the default
 with TemporaryDirectory() as tmpdir:
     ax = ds1.plot(show=False)
     ax.figure.savefig(scp.pathclean(tmpdir) / "manual.pdf", bbox_inches="tight")
+    plt.close(ax.figure)
 
 # %% [markdown]
 # ## Reproducibility
@@ -297,7 +335,8 @@ with TemporaryDirectory() as tmpdir:
 # Avoid modifying global Matplotlib state. Instead:
 #
 # - Use **kwargs** for per-plot settings
-# - Use **preferences** for session defaults
+# - Use **preferences** for intentional session defaults; preserve previous
+#   values when a change is temporary
 # - Use **styles** for theme changes
 
 # %% [markdown]
