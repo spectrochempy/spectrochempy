@@ -224,6 +224,10 @@ Bug Fixes
   share the same time convention (:issue:`2012`, :pr:`2105`).
 
 
+- Native ``.scp`` saves retain the creation timestamp's UTC offset, avoiding
+  a time shift when reopening a dataset. Older offset-free creation timestamps
+  are restored as UTC, including datasets stored in ``.pscp`` projects.
+
 - Plot styles shipped with SpectroChemPy are loaded directly from the package,
   without installing copies in Matplotlib. Plotting and ``preferences.style``
   share style lookup, including user styles. Style discovery no longer modifies

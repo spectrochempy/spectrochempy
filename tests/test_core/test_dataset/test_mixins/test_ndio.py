@@ -11,6 +11,7 @@ import base64
 import copy
 import json
 import pickle
+import time
 import zipfile
 from datetime import UTC
 from datetime import datetime
@@ -1001,6 +1002,74 @@ def test_native_load_accepts_dataset_without_acquisition_date(tmp_path):
 
     assert restored._acquisition_date is None
     assert restored.acquisition_date is None
+
+
+@pytest.mark.parametrize("offset", [0, 120, -330])
+def test_native_roundtrip_preserves_created_instant_and_offset(tmp_path, offset):
+    created = datetime(
+        2024, 7, 2, 3, 4, 5, 678901, tzinfo=timezone(timedelta(minutes=offset))
+    )
+    dataset = NDDataset([1.0, 2.0, 3.0], name="created_timestamp")
+    dataset._created = created
+    dataset[1] = scp.MASKED
+    filename = dataset.write(tmp_path / "created_timestamp.scp")
+    source_modified = dataset._modified
+    source_history = copy.deepcopy(dataset._history)
+    with zipfile.ZipFile(filename) as archive:
+        document = json.loads(archive.read(archive.namelist()[0]))
+    assert document["created"]["isoformat"] == created.isoformat()
+
+    restored = scp.read(filename)
+    assert restored._created == created
+    assert restored._created.utcoffset() == created.utcoffset()
+    assert restored.created == dataset.created
+    assert restored._modified == source_modified
+    assert restored._history == source_history
+    assert_array_equal(restored.data, dataset.data)
+    assert_array_equal(restored.mask, dataset.mask)
+    assert dataset._created == created
+    assert dataset._modified == source_modified
+
+
+@pytest.mark.parametrize("local_timezone", [None, "UTC0", "EST5", "JST-9"])
+@pytest.mark.parametrize("project", [False, True])
+@pytest.mark.parametrize("suffix", ["", "UTC", "+00:00"])
+def test_native_created_legacy_utc_is_independent_of_host_timezone(
+    tmp_path, monkeypatch, local_timezone, project, suffix
+):
+    if local_timezone is not None and not hasattr(time, "tzset"):
+        pytest.skip("Requires POSIX TZ control")
+    created = datetime(2024, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
+    dataset = NDDataset([1.0, 2.0, 3.0], name="legacy_created")
+    dataset._created = created
+    container = Project(dataset) if project else dataset
+    extension = ".pscp" if project else ".scp"
+    filename = container.dump(tmp_path / ("legacy_created" + extension))
+    with zipfile.ZipFile(filename) as archive:
+        member = archive.namelist()[0]
+        document = json.loads(archive.read(member))
+    target = document["datasets"][0] if project else document
+    target["created"]["isoformat"] = "2024-01-02T03:04:05.678901" + suffix
+    with zipfile.ZipFile(filename, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(member, json.dumps(document))
+
+    try:
+        with monkeypatch.context() as patch:
+            if local_timezone is not None:
+                patch.setenv("TZ", local_timezone)
+                time.tzset()
+            restored = (
+                Project.load(filename).datasets[0] if project else scp.read(filename)
+            )
+            assert restored._created == created
+            assert restored._created.tzinfo == UTC
+            restored._timezone = timezone(timedelta(hours=2))
+            assert datetime.fromisoformat(restored.created) == created.replace(
+                microsecond=0
+            )
+    finally:
+        if hasattr(time, "tzset"):
+            time.tzset()
 
 
 if __name__ == "__main__":
