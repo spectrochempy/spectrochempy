@@ -40,11 +40,13 @@ Choose a workflow
      - :doc:`Multivariate curve resolution <mcr_als>`
    * - Explore how the number of contributing factors changes along a series
      - EFA
-     - :doc:`Evolving factor analysis example
+     - :doc:`Initial-profile guide <initialization>` and the
+       :doc:`evolving factor analysis example
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_efa>`
    * - Estimate initial component profiles from a mixture
      - SIMPLISMA
-     - :doc:`SIMPLISMA example
+     - :doc:`Initial-profile guide <initialization>` and the
+       :doc:`SIMPLISMA example
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_simplisma>`
    * - Separate components using statistical independence
      - FastICA
@@ -92,6 +94,7 @@ Tutorials
    cross_validation
    pca
    factorization
+   initialization
    pls
    mcr_als
    iris
