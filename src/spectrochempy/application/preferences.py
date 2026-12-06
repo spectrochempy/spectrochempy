@@ -3,6 +3,7 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
+import json
 import re
 import textwrap
 
@@ -235,17 +236,36 @@ class PreferencesSet(Meta):
 
     def makestyle(self, stylename="mydefault", to_mpl=False):
         """
-        Create Matplotlib Style files.
+        Save the current plotting preferences as a Matplotlib style.
+
+        The snapshot includes supported Matplotlib preferences and SpectroChemPy
+        settings, including values inherited from the active style. It does not
+        capture Matplotlib's global runtime settings.
 
         Parameters
         ----------
-        stylename :
-        to_mpl :
+        stylename : str, default: "mydefault"
+            Style filename without a directory.
+        to_mpl : bool, default: False
+            Also register the style in Matplotlib's user style library.
+
+        Notes
+        -----
+        Files are saved in ``~/.spectrochempy/stylesheets/`` by default, or in
+        ``stylesheets/`` under a custom configuration directory such as
+        ``SCP_CONFIG_HOME``. An explicitly configured ``preferences.stylesheets``
+        directory is also supported. The installed package is never a destination.
 
         Returns
         -------
         stylename
             Name of the style
+
+        Raises
+        ------
+        ValueError
+            A text value cannot be represented faithfully in Matplotlib's
+            line-based style format. Existing style files are left untouched.
 
         """
         # Lazy import to avoid triggering matplotlib at module load time
@@ -260,98 +280,70 @@ class PreferencesSet(Meta):
             )
             return None
 
-        txt = ""
-        sline = ""
+        from matplotlib import cbook
+        from matplotlib.style.core import STYLE_BLACKLIST
 
-        for key in mpl.rcParams:
-            if key in [
-                "animation.avconv_args",
-                "animation.avconv_path",
-                "animation.html_args",
-                "keymap.all_axes",
-                "mathtext.fallback_to_cm",
-                "validate_bool_maybe_none",
-                "savefig.jpeg_quality",
-                "text.latex.preview",
-                "backend",
-                "backend_fallback",
-                "date.epoch",
-                "docstring.hardcopy",
-                "figure.max_open_warning",
-                "figure.raise_window",
-                "interactive",
-                "savefig.directory",
-                "timezone",
-                "text.hinting_factor",
-                "text.kerning_factor",
-                "tk.window_focus",
-                "toolbar",
-                "webagg.address",
-                "webagg.open_in_browser",
-                "webagg.port",
-                "webagg.port_retries",
-            ]:
+        from spectrochempy.plotting._stylesheets import _SHIPPED_STYLES
+        from spectrochempy.plotting._stylesheets import _style_value_text
+        from spectrochempy.plotting._stylesheets import _user_stylesheets
+
+        self._ensure_app_ready()
+        if not stylename or pathclean(stylename).name != stylename or "\\" in stylename:
+            raise ValueError("A style name must be a filename without a directory")
+        plot_preferences = app.plot_preferences
+        lines = []
+        extra = []
+        for name, value in plot_preferences.trait_values(config=True).items():
+            if name in ("style", "stylesheets"):
                 continue
-
-            val = str(mpl.rcParams[key])
-            if val.startswith("CapStyle") or val.startswith("JoinStyle"):
-                val = val.split(".")[-1]
-
-            previous = ""
-            while val != previous:
-                previous = val
-                val = val.replace("  ", " ")
-            line = f"{key:40s} : {val}\n"
-            if line[0] != sline:
-                txt += "\n"
-                sline = line[0]
-            if key not in ["axes.prop_cycle"]:
-                line = (
-                    line.replace("[", "")
-                    .replace("]", "")
-                    .replace("'", "")
-                    .replace('"', "")
-                )
-            if key == "savefig.bbox":
-                line = f"{key:40s} : standard\n"
-            txt += line.replace("#", "")
-
-        # Non matplotlib parameters,
-        # some parameters are not saved in matplotlib style sheets so we willa dd them
-        # here
-        nonmplpars = [
-            "colorbar",
-            "show_projections",
-            "show_projection_x",
-            "show_projection_y",
-            "colormap",
-            "max_lines_in_stack",
-            "number_of_x_labels",
-            "number_of_y_labels",
-            "number_of_z_labels",
-            "number_of_contours",
-            "contour_alpha",
-            "contour_start",
-            "antialiased",
-            "rcount",
-            "ccount",
-        ]
-        txt += "\n\n##\n## ADDITIONAL PARAMETERS FOR SPECTROCHEMPY\n##\n"
-        for par in nonmplpars:
-            txt += f"##@{par:37s} : {getattr(self, par)}\n"
-
-        stylesheet = (pathclean(self.stylesheets) / stylename).with_suffix(".mplstyle")
-        stylesheet.write_text(txt)
+            key = plot_preferences.to_rc_key(name)
+            if key in mpl.rcParams:
+                if key in STYLE_BLACKLIST or key in (
+                    "text.hinting_factor",
+                    "text.kerning_factor",
+                ):
+                    continue
+                value = mpl.RcParams({key: value})[key]
+                if key == "savefig.bbox" and value is None:
+                    value = "standard"
+                text = _style_value_text(value)
+                if isinstance(value, str):
+                    try:
+                        if "\n" in value or "\r" in value:
+                            raise ValueError("Multiline value")
+                        decoded = cbook._strip_comment(text)
+                        if decoded.startswith('"') and decoded.endswith('"'):
+                            decoded = decoded[1:-1]
+                        if decoded != value:
+                            raise ValueError("Lossy style syntax")
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"{key} cannot be represented faithfully in a Matplotlib stylesheet"
+                        ) from exc
+                lines.append(f"{key:40s} : {text}\n")
+            elif name not in (
+                "mathtext_fallback_to_cm",
+                "savefig_jpeg_quality",
+            ):
+                extra.append(f"##@{name:37s} : {json.dumps(value)}\n")
+        txt = "".join(lines + extra)
+        directory = pathclean(self.stylesheets)
+        if directory.resolve().is_relative_to(_SHIPPED_STYLES.resolve().parents[1]):
+            directory = _user_stylesheets(plot_preferences.cfg.config_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        filename = (
+            stylename if stylename.endswith(".mplstyle") else f"{stylename}.mplstyle"
+        )
+        stylesheet = directory / filename
+        stylesheet.write_text(txt, encoding="utf-8")
 
         if to_mpl:
             # make it also accessible to pyplot
             from matplotlib import pyplot as plt
 
-            stylelib = (
-                pathclean(mpl.get_configdir()) / "stylelib" / stylename
-            ).with_suffix(".mplstyle")
+            stylelib = pathclean(mpl.get_configdir()) / "stylelib" / filename
             stylelib.parent.mkdir(parents=True, exist_ok=True)
-            stylelib.write_text(txt)
+            stylelib.write_text(txt, encoding="utf-8")
             plt.style.reload_library()
 
         return stylename

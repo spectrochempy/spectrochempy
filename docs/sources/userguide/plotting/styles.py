@@ -30,11 +30,9 @@ import spectrochempy as scp
 
 ds = scp.read("irdata/nh4y-activation.spg")
 
-# List style files in the stylesheets directory
-styles_dir = scp.pathclean(scp.preferences.stylesheets)
 print("Available styles:")
-for f in sorted(styles_dir.glob("*.mplstyle")):
-    print(f"  - {f.stem}")
+for name in scp.preferences.available_styles:
+    print(f"  - {name}")
 
 # %% [markdown]
 # ## Applying a Style
@@ -89,7 +87,17 @@ scp.preferences.style = original_style
 # %% [markdown]
 # ## Creating Custom Styles
 #
-# You can create your own style based on current preferences:
+# Save a snapshot of the current plotting preferences. This includes settings
+# inherited from the active style, rather than only settings changed explicitly.
+# Global Matplotlib settings are not included.
+#
+# Files go to `~/.spectrochempy/stylesheets/`, or `stylesheets/` under a custom
+# configuration directory (`SCP_CONFIG_HOME`). An explicitly configured
+# `prefs.stylesheets` directory is also supported. The installed package is
+# never used as the output directory.
+#
+# Text that Matplotlib's line-based style format cannot preserve, such as a
+# multiline date format, raises `ValueError` before any style file is written.
 
 # %%
 # Set preferences
@@ -99,14 +107,25 @@ prefs.font.family = "monospace"
 prefs.font.size = 30
 prefs.axes.grid = True
 
-# Create a custom style, also registered with Matplotlib
-prefs.makestyle("mycustom", to_mpl=True)
+# Save the custom style in the user directory
+_ = prefs.makestyle("mycustom")
 
 # Reset to defaults
 prefs.reset()
 
-# Now use your custom style
-_ = ds.plot(style="mycustom")
+# Load both appearance and SpectroChemPy settings from the custom style
+prefs.style = "mycustom"
+_ = ds.plot()
+
+# %% [markdown]
+# `ds.plot(style="mycustom")` applies the Matplotlib appearance for one plot.
+# SpectroChemPy-specific settings, such as `colormap_sequential`, are stored as
+# `##@` entries and loaded through `prefs.style`.
+#
+# To also register a style for use by name in plain Matplotlib, pass
+# `to_mpl=True` to `makestyle()`. SpectroChemPy otherwise leaves Matplotlib's
+# style directories unchanged. Shipped styles can be used in plain Matplotlib
+# by their dotted name, for example `spectrochempy.plotting.stylesheets.scpy`.
 
 # %% [markdown]
 # ## How Styles Affect Colormaps

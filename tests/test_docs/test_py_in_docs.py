@@ -222,7 +222,6 @@ def nbsphinx_script_run(path):
                 inspect.getsource(_exception_chain_text)
                 + """
 import runpy
-import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -232,9 +231,6 @@ sys.path.insert(0, sys.argv.pop(1))
 from corn_data import remote_inputs
 
 scp.preferences.datadir = sys.argv.pop(1)
-stylesheets = Path(sys.argv.pop(1)) / "stylesheets"
-shutil.copytree(scp.preferences.stylesheets, stylesheets)
-scp.preferences.stylesheets = str(stylesheets)
 sys.argv = sys.argv[1:]
 sys.path.insert(0, str(Path(sys.argv[0]).resolve().parent))
 try:
@@ -253,7 +249,6 @@ except Exception as error:
                     bootstrap,
                     str(repo / "docs"),
                     str(scp.preferences.datadir),
-                    directory,
                     str(path),
                     "--nodisplay",
                 ],
@@ -582,18 +577,24 @@ def test_doc_script_inherits_data_directory(tmp_path):
     assert status == 0, output + errors
 
 
-def test_doc_script_generated_styles_are_isolated(tmp_path):
+@pytest.mark.parametrize("to_mpl", [False, True])
+def test_doc_script_generated_styles_are_isolated(tmp_path, to_mpl):
     script = tmp_path / "generate_style.py"
     script.write_text(
+        "import os\n"
         "import sys\n"
         "from pathlib import Path\n"
         "import matplotlib as mpl\n"
         "import spectrochempy as scp\n"
         "assert sys.argv == [__file__, '--nodisplay']\n"
-        "scp.preferences.makestyle('runner_isolation', to_mpl=True)\n"
-        "generated = Path(scp.preferences.stylesheets) / 'runner_isolation.mplstyle'\n"
+        "scp.preferences.font.size = 23\n"
+        f"scp.preferences.makestyle('runner_isolation', to_mpl={to_mpl!r})\n"
+        "generated = Path(os.environ['SCP_CONFIG_HOME']) / 'stylesheets' / 'runner_isolation.mplstyle'\n"
         "assert generated.is_file()\n"
-        "assert (Path(mpl.get_configdir()) / 'stylelib' / generated.name).is_file()\n"
+        f"assert (Path(mpl.get_configdir()) / 'stylelib' / generated.name).is_file() == {to_mpl!r}\n"
+        "scp.preferences.reset()\n"
+        "scp.preferences.style = 'runner_isolation'\n"
+        "assert scp.preferences.font.size == 23\n"
         "print('GENERATED_STYLE=' + str(generated))\n"
     )
     original = Path(scp.preferences.stylesheets) / "runner_isolation.mplstyle"

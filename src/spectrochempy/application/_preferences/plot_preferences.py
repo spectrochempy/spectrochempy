@@ -133,20 +133,9 @@ def available_styles():
     -------
     A list of matplotlib styles
     """
-    import matplotlib as mpl
-    from matplotlib import pyplot as plt
+    from spectrochempy.plotting._stylesheets import _available_styles
 
-    from spectrochempy.utils.file import pathclean
-
-    # Todo: Make this list extensible programmatically (adding files to stylelib)
-    cfgdir = mpl.get_configdir()
-    stylelib = pathclean(cfgdir) / "stylelib"
-    styles = plt.style.available
-    if stylelib.is_dir():
-        listdir = stylelib.glob("*.mplstyle")
-        for style in listdir:
-            styles.append(style.stem)
-    return list(set(styles))  # in order to remove possible duplicates
+    return _available_styles()
 
 
 def _canonical_cmap_name(name: str) -> str:
@@ -1275,7 +1264,9 @@ class PlotPreferences(MetaConfigurable):
 
     @property
     def available_styles(self):
-        return available_styles()
+        from spectrochempy.plotting._stylesheets import _available_styles
+
+        return _available_styles(self.stylesheets, self.cfg.config_dir)
 
     @property
     def members(self):
@@ -1564,7 +1555,7 @@ class PlotPreferences(MetaConfigurable):
         # - faithful round-tripping of mplstyle files
         # - compatibility with Matplotlib's string-based semantics
         if trait is not None and isinstance(trait, Unicode):
-            return raw.strip()
+            return raw
 
         # --------------------------------------------------
         # Integer traits
@@ -1635,10 +1626,6 @@ class PlotPreferences(MetaConfigurable):
         # BEFORE any filesystem access. Matplotlib does not ship
         # a default.mplstyle file. # Attempting to load it from disk will fail
 
-        import matplotlib as mpl
-
-        from spectrochempy.utils.file import pathclean
-
         # --------------------------------------------------
         # Logical (non-file) Matplotlib styles
         # --------------------------------------------------
@@ -1656,24 +1643,47 @@ class PlotPreferences(MetaConfigurable):
         # --------------------------------------------------
         # File-based styles (.mplstyle)
         # --------------------------------------------------
-        stylesheets_path = self.stylesheets
-        if hasattr(stylesheets_path, "__fspath__"):
-            stylesheets_path = str(stylesheets_path)
+        from pathlib import Path
+        from urllib.request import urlopen
 
-        f = (pathclean(stylesheets_path) / _style).with_suffix(".mplstyle")
+        from matplotlib import cbook
+        from matplotlib import pyplot as plt
 
-        if not f.exists():
-            f = (
-                pathclean(mpl.__file__).parent
-                / "mpl-data"
-                / "stylelib"
-                / f"{_style}.mplstyle"
-            )
+        from spectrochempy.plotting._stylesheets import _resolve_style
+        from spectrochempy.plotting._stylesheets import _style_value_text
 
-        if not f.exists():
+        resolved = _resolve_style(
+            _style,
+            stylesheets=self.stylesheets,
+            config_dir=self.parent.config_manager.config_dir,
+        )
+        f = Path(resolved).expanduser()
+        if f.is_file():
+            txt = f.read_text(encoding="utf-8")
+        elif resolved in plt.style.library:
+            for lineno, (name, value) in enumerate(
+                plt.style.library[resolved].items(), 1
+            ):
+                self._apply_style_value(
+                    name, _style_value_text(value, quoted=False), _style, lineno
+                )
+            return
+        elif str(resolved).startswith(("https://", "http://", "file://")):
+            with urlopen(resolved) as stream:  # noqa: S310
+                txt = stream.read().decode("utf-8")
+        elif "." in resolved:
+            from importlib.resources import files
+
+            package, name = resolved.rsplit(".", 1)
+            try:
+                txt = (files(package) / f"{name}.mplstyle").read_text(encoding="utf-8")
+            except (ImportError, OSError, TypeError) as exc:
+                raise FileNotFoundError(
+                    f"Matplotlib style '{_style}' not found"
+                ) from exc
+        else:
             raise FileNotFoundError(f"Matplotlib style '{_style}' not found")
 
-        txt = f.read_text()
         pars = txt.split("\n")
 
         for lineno, line in enumerate(pars, start=1):
@@ -1695,42 +1705,64 @@ class PlotPreferences(MetaConfigurable):
                     "Expected format: key: value"
                 )
 
-            name, value = line.split(":", maxsplit=1)
-
+            native = stripped.startswith("##@")
+            name, value = (stripped[3:] if native else line).split(":", maxsplit=1)
             name = name.strip()
-            value = value.split(" # ")[0].strip()
+            value = value.strip()
+            if native:
+                import json
 
-            # Font size handling
-            if "size" in name and "figsize" not in name and "papersize" not in name:
-                value = self._get_fontsize(value)
+                try:
+                    parsed = json.loads(value)
+                except ValueError:
+                    parsed = self._coerce_style_value(name, value.split(" # ")[0])
+                if name in self.trait_names(config=True) and name not in (
+                    "style",
+                    "stylesheets",
+                ):
+                    if isinstance(self.traits()[name], Tuple) and isinstance(
+                        parsed, list
+                    ):
+                        parsed = tuple(parsed)
+                    try:
+                        setattr(self, name, parsed)
+                    except TraitError as exc:
+                        warning_(
+                            f"Style '{_style}', line {lineno}: '{name}' is ignored: {exc}",
+                            UserWarning,
+                        )
+                continue
+            value = cbook._strip_comment(value)
+            if value.startswith('"') and value.endswith('"'):
+                value = value[1:-1]
 
-            # Color normalization
-            elif name.endswith("color") and "force_" not in name:
-                value = self._get_color(value)
+            self._apply_style_value(name, value, _style, lineno)
 
-            trait_name = name.replace(".", "_")
+    def _apply_style_value(self, name, value, _style, lineno):
+        # Font size handling
+        if "size" in name and "figsize" not in name and "papersize" not in name:
+            value = self._get_fontsize(value)
 
-            raw_value = value
-            parsed = self._coerce_style_value(name, raw_value)
+        # Color normalization
+        elif name.endswith("color") and "force_" not in name:
+            value = self._get_color(value)
 
-            trait = self.traits().get(trait_name)
-            coerced = self._coerce_for_trait(trait, raw_value, parsed)
+        trait_name = name.replace(".", "_")
 
-            try:
-                setattr(self, trait_name, coerced)
+        raw_value = value
+        parsed = self._coerce_style_value(name, raw_value)
 
-                # SpectroChemPy-only parameters
-                if line.strip().startswith("##@"):
-                    name, value = line[3:].split(":", maxsplit=1)
-                    name = name.strip()
-                    value = value.strip()
-                    value = self._coerce_style_value(name, value)
-                    setattr(self, name, value)
-            except TraitError as exc:
-                warning_(
-                    f"Style '{_style}', line {lineno}: '{name}' is ignored: {exc}",
-                    UserWarning,
-                )
+        trait = self.traits().get(trait_name)
+        coerced = self._coerce_for_trait(trait, raw_value, parsed)
+
+        try:
+            setattr(self, trait_name, coerced)
+
+        except TraitError as exc:
+            warning_(
+                f"Style '{_style}', line {lineno}: '{name}' is ignored: {exc}",
+                UserWarning,
+            )
 
     def to_rc_key(self, key):
         """

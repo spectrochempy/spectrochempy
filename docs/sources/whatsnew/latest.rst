@@ -220,6 +220,21 @@ Bug Fixes
   share the same time convention (:issue:`2012`, :pr:`2105`).
 
 
+- Plot styles shipped with SpectroChemPy are loaded directly from the package,
+  without installing copies in Matplotlib. Plotting and ``preferences.style``
+  share style lookup, including user styles. Style discovery no longer modifies
+  Matplotlib's available-style list. Identifiable, unmodified legacy copies
+  are cleaned up when writable; customized files are preserved (:issue:`1797`, :pr:`2108`).
+
+- ``preferences.makestyle()`` saves the current plotting preferences instead of
+  global Matplotlib settings, and defaults to the user styles directory rather
+  than the installed package. The snapshot contains supported Matplotlib
+  preferences and SpectroChemPy settings; exporting only explicitly chosen
+  settings remains deferred. Text that cannot be represented faithfully in a
+  Matplotlib stylesheet is rejected before writing. Matplotlib registration
+  requires ``to_mpl=True``
+  (:issue:`1798`, :pr:`2108`).
+
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
   axes. Overlays preserve earlier bars and cumulative curves without clipping
   their ranges, and neighboring panels remain unchanged. (:pr:`2094`)
@@ -494,6 +509,11 @@ Bug Fixes
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
+
+- In plain Matplotlib, use the dotted name
+  ``spectrochempy.plotting.stylesheets.scpy`` instead of ``scpy`` for a shipped
+  SpectroChemPy style (and similarly for ``paper``, ``talk``, etc.). Short names
+  continue to work in SpectroChemPy (:issue:`1797`, :pr:`2108`).
 
 - Reading a single unreadable file with ``read`` or a format reader now raises
   the reader's exception instead of emitting a warning and returning ``None``;

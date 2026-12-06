@@ -45,6 +45,8 @@ def normalize_style_argument(
     """Normalize a style argument to the local plotting convention."""
     if style is None:
         style = default
+    from spectrochempy.plotting._stylesheets import _resolve_style
+
     if isinstance(style, str):
-        return [style]
-    return style
+        style = [style]
+    return _resolve_style(style)
