@@ -60,6 +60,7 @@ Processing guides
    denoising
    wavelet_denoising
    modulation_excitation
+   modulation_raman
    apodization
    td_baseline
    fourier
