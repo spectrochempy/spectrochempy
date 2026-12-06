@@ -18,6 +18,7 @@ New Features
 - ``CrossValidationResult`` and ``RegressionEvaluationResult`` display compact
   notebook summaries and per-target metrics with units, definedness and reasons.
   Dataset descriptions, folds and non-executable configurations are collapsible.
+  (:pr:`2113`)
 
 - ``scp.close(ax)`` and ``scp.close(fig)`` explicitly close one whole figure
   without importing ``matplotlib.pyplot`` in user code. A target is required;
