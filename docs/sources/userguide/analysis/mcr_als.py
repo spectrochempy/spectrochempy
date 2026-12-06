@@ -61,8 +61,8 @@
 # %% [markdown]
 # ### 1. Loading and inspecting the data
 #
-# We use the ALS2004 benchmark dataset from Jaumot et al.,
-# *Chemolab*, 76 (2005) 101–110 and *Chemolab*, 140 (2015) 1–12.
+# We use the ALS2004 benchmark dataset from `jaumot:2005`{.interpreted-text role="cite:t"}
+# and `jaumot:2015`{.interpreted-text role="cite:t"}.
 # It contains HPLC-DAD measurements of a mixture of four co-eluting species.
 
 # %%
