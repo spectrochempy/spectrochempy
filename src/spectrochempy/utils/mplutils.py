@@ -271,7 +271,9 @@ def subplots(
 
     import matplotlib.pyplot as plt
 
-    with plt.style.context("scpy"):
+    from spectrochempy.plotting._stylesheets import _resolve_style
+
+    with plt.style.context(_resolve_style("scpy")):
         fig = get_figure(figsize=figsize)
         try:
             if layout is not None:

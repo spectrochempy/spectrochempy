@@ -56,6 +56,15 @@ def test_shared_axes_and_ratios():
     fig.canvas.draw()
 
 
+def test_subplots_without_installed_styles(monkeypatch):
+    monkeypatch.delitem(plt.style.library, "scpy", raising=False)
+    with plt.rc_context({"axes.facecolor": "pink"}):
+        fig, ax = scp.subplots()
+        assert ax.figure is fig
+        assert ax.get_facecolor() == (1, 1, 1, 1)
+        assert plt.rcParams["axes.facecolor"] == "pink"
+
+
 def test_preferences_and_style_are_preserved():
     from spectrochempy.application.preferences import preferences
 
