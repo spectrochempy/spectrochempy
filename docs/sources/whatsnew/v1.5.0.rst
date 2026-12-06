@@ -279,6 +279,11 @@ Fitting and kinetics
 Imports, coordinates and metadata
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Native ``.scp`` saves retain the creation timestamp's UTC offset, avoiding
+  a time shift when reopening a dataset. Older offset-free creation timestamps
+  are restored as UTC, including datasets stored in ``.pscp`` projects.
+  (:pr:`2111`)
+
 - Automatic import merging keeps incompatible retained axes or ordered
   dimensions in separate groups with a warning, instead of assembling
   equal-size spectra under one coordinate. Contradictory named absorbance,

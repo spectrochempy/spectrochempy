@@ -348,7 +348,7 @@ def json_encoder(byte_obj, encoding=None, *, _root=True):
                 ):
                     dic[name] = json_encoder(val.tolist(), encoding=None, _root=False)
                     continue
-                if name in {"acquisition_date", "modified"} and isinstance(
+                if name in {"acquisition_date", "created", "modified"} and isinstance(
                     val, datetime.datetime
                 ):
                     dic[name] = {
