@@ -7,6 +7,11 @@ from sphinx_gallery.sorting import FileNameSortKey
 
 class GalleryExampleSortKey(FileNameSortKey):
     orders = {
+        "denoising": (
+            "plot_denoising.py",
+            "plot_despike.py",
+            "plot_despike_diagnostics.py",
+        ),
         "transformations": (
             "plot_masking_transpose_units.py",
             "plot_align_coordinates.py",
