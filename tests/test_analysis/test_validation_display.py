@@ -73,9 +73,11 @@ def result(request):
     if request.param.startswith("cv"):
         predictions = y.copy()
         if request.param == "cv-invalid":
-            predictions[0, 0] = scp.MASKED
+            mask = np.zeros(predictions.shape, dtype=bool)
+            mask[0, 0] = True
+            predictions.mask = mask
         splitter = scp.KFold(4)
-        return _cross_validation._build_cross_validation_result(
+        result = _cross_validation._build_cross_validation_result(
             estimator=scp.PLSRegression(n_components=1, scale=False),
             splitter=splitter,
             X=X.T,
@@ -84,6 +86,9 @@ def result(request):
             folds=list(splitter.split(X)),
             warnings=['<warning&"message">'],
         )
+        if request.param == "cv-invalid":
+            np.testing.assert_array_equal(result.n_valid.data, [7, 8])
+        return result
     pipeline = scp.Pipeline(
         [('<step&"name">', scp.PLSRegression(n_components=1, scale=False))]
     ).fit(X, y)
