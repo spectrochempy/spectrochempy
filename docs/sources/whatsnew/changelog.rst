@@ -239,7 +239,9 @@ Bug Fixes
   global Matplotlib settings, and defaults to the user styles directory rather
   than the installed package. The snapshot contains supported Matplotlib
   preferences and SpectroChemPy settings; exporting only explicitly chosen
-  settings remains deferred. Matplotlib registration requires ``to_mpl=True``
+  settings remains deferred. Text that cannot be represented faithfully in a
+  Matplotlib stylesheet is rejected before writing. Matplotlib registration
+  requires ``to_mpl=True``
   (:issue:`1798`, :pr:`2108`).
 
 - ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate

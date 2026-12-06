@@ -6,14 +6,14 @@ from pathlib import Path
 _SHIPPED_STYLES = Path(__file__).parent / "stylesheets"
 
 
-def _style_value_text(value):
+def _style_value_text(value, *, quoted=True):
     if isinstance(value, Enum):
         value = value.value
     if isinstance(value, (list, tuple)):
         text = ", ".join(str(item) for item in value)
     else:
         text = str(value)
-    if "#" in text:
+    if quoted and ("#" in text or (text.startswith('"') and text.endswith('"'))):
         text = '"' + text + '"'
     return text
 

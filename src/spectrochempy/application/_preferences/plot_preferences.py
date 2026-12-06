@@ -1555,7 +1555,7 @@ class PlotPreferences(MetaConfigurable):
         # - faithful round-tripping of mplstyle files
         # - compatibility with Matplotlib's string-based semantics
         if trait is not None and isinstance(trait, Unicode):
-            return raw.strip()
+            return raw
 
         # --------------------------------------------------
         # Integer traits
@@ -1661,10 +1661,13 @@ class PlotPreferences(MetaConfigurable):
         if f.is_file():
             txt = f.read_text(encoding="utf-8")
         elif resolved in plt.style.library:
-            values = plt.style.library[resolved]
-            txt = "\n".join(
-                f"{key}: {_style_value_text(value)}" for key, value in values.items()
-            )
+            for lineno, (name, value) in enumerate(
+                plt.style.library[resolved].items(), 1
+            ):
+                self._apply_style_value(
+                    name, _style_value_text(value, quoted=False), _style, lineno
+                )
+            return
         elif str(resolved).startswith(("https://", "http://", "file://")):
             with urlopen(resolved) as stream:  # noqa: S310
                 txt = stream.read().decode("utf-8")
@@ -1733,30 +1736,33 @@ class PlotPreferences(MetaConfigurable):
             if value.startswith('"') and value.endswith('"'):
                 value = value[1:-1]
 
-            # Font size handling
-            if "size" in name and "figsize" not in name and "papersize" not in name:
-                value = self._get_fontsize(value)
+            self._apply_style_value(name, value, _style, lineno)
 
-            # Color normalization
-            elif name.endswith("color") and "force_" not in name:
-                value = self._get_color(value)
+    def _apply_style_value(self, name, value, _style, lineno):
+        # Font size handling
+        if "size" in name and "figsize" not in name and "papersize" not in name:
+            value = self._get_fontsize(value)
 
-            trait_name = name.replace(".", "_")
+        # Color normalization
+        elif name.endswith("color") and "force_" not in name:
+            value = self._get_color(value)
 
-            raw_value = value
-            parsed = self._coerce_style_value(name, raw_value)
+        trait_name = name.replace(".", "_")
 
-            trait = self.traits().get(trait_name)
-            coerced = self._coerce_for_trait(trait, raw_value, parsed)
+        raw_value = value
+        parsed = self._coerce_style_value(name, raw_value)
 
-            try:
-                setattr(self, trait_name, coerced)
+        trait = self.traits().get(trait_name)
+        coerced = self._coerce_for_trait(trait, raw_value, parsed)
 
-            except TraitError as exc:
-                warning_(
-                    f"Style '{_style}', line {lineno}: '{name}' is ignored: {exc}",
-                    UserWarning,
-                )
+        try:
+            setattr(self, trait_name, coerced)
+
+        except TraitError as exc:
+            warning_(
+                f"Style '{_style}', line {lineno}: '{name}' is ignored: {exc}",
+                UserWarning,
+            )
 
     def to_rc_key(self, key):
         """

@@ -95,6 +95,9 @@ scp.preferences.style = original_style
 # configuration directory (`SCP_CONFIG_HOME`). An explicitly configured
 # `prefs.stylesheets` directory is also supported. The installed package is
 # never used as the output directory.
+#
+# Text that Matplotlib's line-based style format cannot preserve, such as a
+# multiline date format, raises `ValueError` before any style file is written.
 
 # %%
 # Set preferences

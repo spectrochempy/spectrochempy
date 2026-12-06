@@ -261,6 +261,12 @@ class PreferencesSet(Meta):
         stylename
             Name of the style
 
+        Raises
+        ------
+        ValueError
+            A text value cannot be represented faithfully in Matplotlib's
+            line-based style format. Existing style files are left untouched.
+
         """
         # Lazy import to avoid triggering matplotlib at module load time
         import matplotlib as mpl
@@ -274,6 +280,7 @@ class PreferencesSet(Meta):
             )
             return None
 
+        from matplotlib import cbook
         from matplotlib.style.core import STYLE_BLACKLIST
 
         from spectrochempy.plotting._stylesheets import _SHIPPED_STYLES
@@ -300,6 +307,19 @@ class PreferencesSet(Meta):
                 if key == "savefig.bbox" and value is None:
                     value = "standard"
                 text = _style_value_text(value)
+                if isinstance(value, str):
+                    try:
+                        if "\n" in value or "\r" in value:
+                            raise ValueError("Multiline value")
+                        decoded = cbook._strip_comment(text)
+                        if decoded.startswith('"') and decoded.endswith('"'):
+                            decoded = decoded[1:-1]
+                        if decoded != value:
+                            raise ValueError("Lossy style syntax")
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"{key} cannot be represented faithfully in a Matplotlib stylesheet"
+                        ) from exc
                 lines.append(f"{key:40s} : {text}\n")
             elif name not in (
                 "mathtext_fallback_to_cm",

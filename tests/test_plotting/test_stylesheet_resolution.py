@@ -216,3 +216,34 @@ def test_quoted_comment_text_survives_style_loading(
     scp.preferences.date.autoformatter_day = "changed"
     scp.preferences.style = "datehash"
     assert scp.preferences.date.autoformatter_day == expected
+
+
+@pytest.mark.parametrize("value", ['"%b # %d"', "%b\n%d", "%b\r%d"])
+def test_unrepresentable_text_is_rejected_before_writing(user_styles, value):
+    path = user_styles / "unsupported.mplstyle"
+    previous = "font.size: 18\n"
+    path.write_text(previous)
+    scp.preferences.date.autoformatter_day = value
+    with pytest.raises(
+        ValueError, match="date.autoformatter.day cannot be represented"
+    ):
+        scp.preferences.makestyle("unsupported")
+    assert path.read_text() == previous
+
+
+@pytest.mark.parametrize("value", ['"%b # %d"', "%b\n%d", "  %b # %d  "])
+def test_registered_style_text_is_not_reserialized(user_styles, monkeypatch, value):
+    monkeypatch.setitem(
+        plt.style.library, "literal_date", {"date.autoformatter.day": value}
+    )
+    scp.preferences.style = "literal_date"
+    assert scp.preferences.date.autoformatter_day == value
+
+
+@pytest.mark.parametrize("value", ['"%b %d"', "  %b # %d  "])
+def test_representable_quoted_text_roundtrips(user_styles, value):
+    scp.preferences.date.autoformatter_day = value
+    scp.preferences.makestyle("literal")
+    scp.preferences.date.autoformatter_day = "changed"
+    scp.preferences.style = "literal"
+    assert scp.preferences.date.autoformatter_day == value
