@@ -210,9 +210,10 @@ _ = ax.set_title(r"Beer-Lambert: $A = \epsilon c l$")
 # leaving exports in your working directory. Files disappear when each
 # `with` block ends; use your own persistent path for work you want to keep.
 # The rich summaries below record the generated names and sizes before cleanup.
-# Matplotlib closes these export-only figures so the notebook does not repeat
-# the same plots. The old dataset close_figure compatibility stub does not
-# manage figures; keep the axes or figure returned by the public plotting call.
+# scp.close closes these export-only figures so the notebook does not repeat
+# the same plots. Pass the axes or figure returned by the plotting call;
+# unrelated figures stay open. The old dataset close_figure compatibility
+# stub does not manage figures.
 #
 # The dataset plotting path and the figure-level helpers accept an `output`
 # argument, which writes the finished figure to a file:
@@ -245,12 +246,10 @@ _ = ax.set_title(r"Beer-Lambert: $A = \epsilon c l$")
 # %%
 from tempfile import TemporaryDirectory
 
-import matplotlib.pyplot as plt
-
 with TemporaryDirectory() as tmpdir:
     png_path = scp.pathclean(tmpdir) / "spectrum.png"
     export_ax = ds1.plot_pen(output=png_path, show=False)
-    plt.close(export_ax.figure)
+    scp.close(export_ax)
     png_export = scp.Meta(filename=png_path.name, bytes=png_path.stat().st_size)
 png_export
 
@@ -271,7 +270,7 @@ with TemporaryDirectory() as tmpdir:
         output=scp.pathclean(tmpdir) / "complete_panels.png",
         show=False,
     )
-    plt.close(export_panel["fig"])
+    scp.close(export_panel["fig"])
 
 # %% [markdown]
 # Matplotlib decides the file format from the extension, and vector formats
@@ -283,7 +282,7 @@ with TemporaryDirectory() as tmpdir:
         export_ax = ds1.plot(
             output=scp.pathclean(tmpdir) / f"spectrum.{extension}", show=False
         )
-        plt.close(export_ax.figure)
+        scp.close(export_ax)
     vector_exports = scp.Meta(
         files={p.name: p.stat().st_size for p in scp.pathclean(tmpdir).iterdir()}
     )
@@ -314,7 +313,7 @@ scp.Meta(
 #         export_ax = ds1.plot(
 #             output=scp.pathclean(tmpdir) / "resolution_150.png", show=False
 #         )
-#         plt.close(export_ax.figure)
+#         scp.close(export_ax)
 # finally:
 #     prefs.savefig_dpi = previous_dpi
 # ```
@@ -327,7 +326,7 @@ scp.Meta(
 with TemporaryDirectory() as tmpdir:
     ax = ds1.plot(show=False)
     ax.figure.savefig(scp.pathclean(tmpdir) / "manual.pdf", bbox_inches="tight")
-    plt.close(ax.figure)
+    scp.close(ax)
 
 # %% [markdown]
 # ## Reproducibility
