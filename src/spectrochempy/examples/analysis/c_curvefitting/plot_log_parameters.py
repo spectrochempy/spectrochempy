@@ -1,4 +1,4 @@
-# ruff: noqa: D205, D400, D415, T201
+# ruff: noqa: B018, D205, D400, D415, T201
 """
 Positive parameters in logarithmic coordinates
 ==============================================
@@ -7,9 +7,14 @@ Choose an explicit positive reference for a rate fitted in log coordinates.
 The rate and its bounds remain magnitudes in inverse seconds, since the
 coordinate is expressed in seconds. The callable receives NumPy coordinate
 magnitudes; the observations, masks and plotting use SpectroChemPy datasets.
+For parameter conventions and uncertainties, see the
+:doc:`Python models guide </userguide/analysis/python_models>`.
 This is a curve-fitting example, not a kinetic-mechanism engine.
 """
 
+# %%
+# Prepare a decay signal
+# -----------------------
 import spectrochempy as scp
 
 
@@ -26,6 +31,9 @@ time = scp.linspace(
 observed = 2.0 * scp.exp(-0.7 * time) + 0.1 + 0.002 * scp.sin(3.0 * time)
 observed.title = "Signal"
 observed[1.5:1.7] = scp.MASKED
+# %%
+# Fit a positive rate in log coordinates
+# --------------------------------------
 model = scp.Model(decay)
 params = model.make_params()
 params["amplitude"].set(min=0.1, max=5)
@@ -34,11 +42,19 @@ params["offset"].set(min=-0.5, max=0.5)
 fit = scp.Optimize(
     model=model, params=params, bounds_mode="native", method="least_squares"
 ).fit(observed)
-print(fit.result.fitted_parameters)
-print(fit.result.parameter_names)
-print(fit.result.stderr)
-print(fit.result.parameters["parameter_coordinates"]["rate"])
-print(fit.report())
-print("Initial rate:", params["rate"].value)
-print("Retained reference:", fit.initial_params["rate"].log_reference)
+# %%
+# Inspect the fit summary and parameter table
+# --------------------------------------------
+fit.result
+
+# %%
+# Compare the observed and fitted signal
+# ---------------------------------------
 _ = fit.plot()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore
