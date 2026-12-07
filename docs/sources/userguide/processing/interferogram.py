@@ -131,14 +131,24 @@ corrected
 
 # %% [markdown]
 # Pass the zero-filled input length directly to `fft(size=...)`. This public
-# path keeps the optical path calibration while padding internally. It avoids
-# the intermediate conversion to a time coordinate made by a separate `zf()`
-# call on this interferogram.
+# path pads the interferogram internally before transforming it.
 
 # %%
 transform_size = 2 * corrected.size
 spectrum = corrected.fft(dim="x", size=transform_size)
 spectrum
+
+# %% [markdown]
+# To inspect the padded interferogram before transforming, use `zf()` and
+# `fft()` separately. Zero filling exposes a time coordinate for this input;
+# the FTIR transform returns a finite, descending wavenumber coordinate,
+# including the zero-wavenumber (DC) bin. That bin is retained without a
+# division-by-zero warning.
+
+# %%
+padded = corrected.zf(dim="x", size=transform_size)
+padded_spectrum = padded.fft(dim="x")
+padded_spectrum
 
 # %% [markdown]
 # Select the nonzero wavenumber range of interest before plotting. The FFT
