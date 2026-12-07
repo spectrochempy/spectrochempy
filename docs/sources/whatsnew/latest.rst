@@ -232,6 +232,7 @@ Bug Fixes
 
 - Copied interferogram coordinates retain their zero-path-difference index and
   time-axis mode when recalibrated with ``Coord.set_laser_frequency()``.
+  (:pr:`2117`)
 
 - MCR-ALS closure targets retain their original observation alignment when
   fully masked rows are excluded from fitting. Public outputs restore the
