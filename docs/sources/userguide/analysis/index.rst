@@ -60,7 +60,8 @@ Choose a workflow
        </gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_nmf>`
    * - Compare spectral changes along an external perturbation
      - 2D correlation spectroscopy (2D-COS)
-     - :doc:`IR activation series example
+     - :doc:`2D-COS guide <correlation_2d>` and
+       :doc:`IR activation series example
        </gettingstarted/examples/gallery/auto_examples_analysis/d_peak_analysis/plot_2d_cos_ir>`
    * - Recover an affinity distribution from adsorption spectra
      - IRIS (optional plugin)
@@ -95,6 +96,7 @@ Tutorials
    pca
    factorization
    initialization
+   correlation_2d
    pls
    mcr_index
    iris

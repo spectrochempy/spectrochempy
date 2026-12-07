@@ -8,16 +8,11 @@
 Explore an IR activation series with Noda's 2D-COS
 ==================================================
 
-Generalized two-dimensional correlation spectroscopy (2D-COS) compares the
-changes of spectral intensities along an external perturbation, here acquisition
-time. Both axes of the resulting maps are wavenumbers; time is the ordered
-sequence over which correlations are calculated.
-
-The method follows :cite:t:`noda:1993`.
-
-We use an NH4Y activation series, remove its saturated low-wavenumber region,
-and illustrate a multivariate polynomial baseline correction before calculating
-synchronous and asynchronous maps with ``correlation_spectroscopy``.
+Calculate synchronous and asynchronous maps for a baseline-corrected NH4Y
+activation series. The acquisition times include a missing scan; the transform
+retains this uneven perturbation grid. The :doc:`2D-COS guide
+</userguide/analysis/correlation_2d>` explains weighting, baseline choices,
+interpretation and contours with reference spectra.
 """
 
 # sphinx_gallery_thumbnail_number = 2
@@ -25,36 +20,13 @@ synchronous and asynchronous maps with ``correlation_spectroscopy``.
 import spectrochempy as scp
 
 # %%
-# Read the series
-# ---------------
-# Spectra were recorded every 10 minutes, but one acquisition is missing, so
-# one interval along time is twice as long as the others.
-# ``correlation_spectroscopy`` accepts such unevenly spaced perturbation
-# values: each spectrum is weighted by the time interval it represents
-# (:cite:t:`noda:2003`).
-# The data therefore do not need to be interpolated onto a regular time grid.
-spectra = scp.read("irdata/nh4y-activation.spg")
+# Prepare the spectral region
+# ---------------------------
+# Exclude saturation below 1250 cm-1 before fitting the same illustrative
+# polynomial SVD baseline. Keep the temporal sampling unchanged.
+spectra = scp.omnic.read("irdata/nh4y-activation.spg")
 spectra.y.title = "acquisition time"
-
-# %%
-# Exclude saturation and estimate the baseline
-# --------------------------------------------
-# Retain 1250–4000 cm-1: the saturated region below 1250 cm-1 is excluded
-# before baseline fitting and correlation. Saturated intensities cannot be
-# recovered by baseline correction.
 region = spectra[:, 4000.0:1250.0]
-
-# A quadratic polynomial is fitted in three selected background windows.
-# With ``multivariate="svd"``, Baseline fits the first three SVD components
-# of the support data and reconstructs a baseline for every spectrum. This is
-# the existing multivariate SVD approach, without a separate centered PCA.
-# Only the reconstructed baseline is subtracted; the spectral series itself
-# is not replaced by a three-component reconstruction.
-#
-# These windows and the component count are illustrative choices for this
-# dataset. Inspect the before/after comparison, especially broad absorption
-# bands and extrapolation beyond the outer support windows. For another
-# sample, select background windows again rather than copying these values.
 baseline = scp.Baseline(
     model="polynomial",
     order=2,
@@ -63,121 +35,49 @@ baseline = scp.Baseline(
     ranges=[[3900.0, 3980.0], [2100.0, 2200.0], [1800.0, 1900.0]],
     include_limits=False,
 )
-baseline.fit(region)
+_ = baseline.fit(region)
 corrected = baseline.transform()
-
-_ = scp.multiplot(
-    [region[::5], corrected[::5]],
-    method="lines",
-    ncol=2,
-    labels=["Before baseline correction", "After polynomial SVD correction"],
-    cmap="viridis",
-    figsize=(11, 3.5),
-    x_reverse=True,
-)
+_ = corrected[::5].plot()
 
 # %%
-# Calculate the two correlation maps
-# ----------------------------------
-# The function subtracts the mean spectrum along time to form dynamic spectra
-# A. The synchronous map is A.T @ A / (n - 1), a covariance map: a positive
-# cross-peak indicates same-direction variations, and a negative one indicates
-# opposite-direction variations. Its diagonal contains the spectral variances.
-#
-# The asynchronous map uses A.T @ N @ A / (n - 1), where N is the discrete
-# Hilbert–Noda matrix. With unevenly spaced times, as here, the mean spectrum,
-# the sums and N include the time interval of each spectrum; for equal
-# intervals these weighted expressions reduce to the formulas above. The
-# asynchronous map is antisymmetric with a zero diagonal and can reveal
-# differences in the evolution of overlapping bands. Proportional variations
-# give no asynchronous signal. Reversing the perturbation order reverses its
-# sign while leaving the synchronous map unchanged.
-#
-# Noda's interpretation combines synchronous and asynchronous cross-peak signs
-# to discuss the sequence of spectral changes. Such interpretation requires
-# consistent axis and perturbation ordering and suitable spectral trajectories;
-# an asynchronous peak alone does not establish a reaction mechanism.
-# Downsample only the spectral axis, after baseline fitting, to keep the maps
-# compact. The temporal grid used for the transform is unchanged.
+# Inspect the maps
+# ----------------
+# Downsample the spectral axis only. The returned maps retain squared signal
+# units, with wavenumber on both axes.
 result = scp.correlation_spectroscopy(corrected[:, ::4], perturbation_dim="y")
+result.synchronous
 
 # %%
-# Contours with reference spectra above
-# -------------------------------------
-# Each display map is divided by its own maximum absolute intensity. This
-# keeps weak asynchronous features visible without suggesting that their
-# amplitudes equal synchronous amplitudes. The original result maps retain
-# their squared signal units; the panel titles report their absolute maxima.
-# Contours are at ±2.5, 5, 10, 20, 35, 50, 65, 80 and 90 percent of each
-# maximum. Zero is omitted; red solid contours are positive and blue dashed
-# contours are negative. Explicit sign colors keep weak contours legible on
-# white; all rendering and panel composition use the scp API.
+result.asynchronous
+
+# %%
+# Compare relative contours
+# -------------------------
+# Scale each display copy independently; the original maps remain unchanged.
+# Red solid contours are positive and blue dashed contours are negative.
 maps = [result.synchronous, result.asynchronous]
-maxima = [float(abs(dataset.data).max()) for dataset in maps]
-display_maps = []
-for dataset, maximum in zip(maps, maxima, strict=True):
-    display = dataset.copy()
-    display.data = dataset.data / maximum if maximum else dataset.data.copy()
-    display.units = None
-    display_maps.append(display)
-
-fractions = [0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
-levels = [-value for value in fractions[::-1]] + fractions
-indices = [0, corrected.shape[0] // 2, corrected.shape[0] - 1]
-references = [corrected[index].squeeze() for index in indices]
-reference_style = {
-    "labels": ["Start", "Middle", "End"],
-    "color": ["0.5", "#a08010", "0.1"],
-    "intensity_label": "Corrected\nabsorbance",
-}
-panel_options = [
-    {
-        "projection_kwargs": {
-            "x": {
-                **reference_style,
-                "title": f"{title}: max |C| = {maximum:.3g} {dataset.units:~P}",
-                "legend": "upper center" if index == 0 else False,
-            }
-        }
-    }
-    for index, (title, maximum, dataset) in enumerate(
-        zip(["Synchronous", "Asynchronous"], maxima, maps, strict=True)
-    )
+maxima = [float(abs(dataset).max()) for dataset in maps]
+display_maps = [
+    (dataset / maximum if maximum else dataset.copy()).to(None, force=True)
+    for dataset, maximum in zip(maps, maxima, strict=True)
 ]
-
-# ``projections=("x",)`` selects the retained spectral dimension. Supplying
-# ``projection_data`` puts the corrected reference spectra in its top panel;
-# these curves are not sums of the correlation maps. Without external data,
-# ``projection_reducer`` selects a sum, mean or maximum over the other axis.
-# The plotting API owns alignment, signed contour styles and the complete
-# figure lifecycle. Use ``output="correlation.png"`` to save the whole grid.
-panels = scp.multiplot(
+fractions = [0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
+_ = scp.multiplot(
     display_maps,
     method="contour",
     ncol=2,
-    levels=levels,
+    labels=["Synchronous (relative)", "Asynchronous (relative)"],
+    levels=[-value for value in fractions[::-1]] + fractions,
     positive_color="#b2182b",
     negative_color="#2166ac",
     positive_linestyle="-",
     negative_linestyle="--",
-    projections=("x",),
-    projection_data={"x": references},
-    projection_size=0.25,
-    panel_kwargs=panel_options,
     equal_aspect=True,
     diagonal=True,
     xlim=(4000, 1250),
     ylim=(4000, 1250),
-    xlabel="Wavenumber / cm$^{-1}$",
-    ylabel="Wavenumber / cm$^{-1}$",
     colorbar=False,
-    figsize=(12, 8),
-    suptitle=(
-        "NH4Y activation: 2D-COS\n"
-        "Red solid: positive; blue dashed: negative — levels scaled separately"
-    ),
-    return_dict=True,
-    show=False,
+    figsize=(10, 4),
 )
 
 # %%
