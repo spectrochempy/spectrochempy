@@ -68,31 +68,36 @@
 # %%
 import spectrochempy as scp
 
-datasets = scp.read("matlabdata/als2004dataset.MAT")
-for d in datasets:
-    print(f"{d.name}: {d.shape}")
+datasets = scp.matlab.read("matlabdata/als2004dataset.MAT", merge=False)
+by_name = {dataset.name: dataset for dataset in datasets}
+scp.Meta(datasets={dataset.name: dataset.shape for dataset in datasets})
 
 # %% [markdown]
 # We select the first chromatographic run (`m1`, 51 × 96) which contains the experimental data and the published
 # pure-component spectra (`spure`, 4 × 96) which will be used to initialize the MCRALS.
 
 # %%
-X = datasets[-1]
-St0 = datasets[3]
+X = by_name["m1"]
+St0 = by_name["spure"]
 
 X.title = "absorbance"
 X.set_coordset(None, None)
-X.set_coordtitles(y="elution time", x="wavelength")
+X.set_coordtitles(y="elution index", x="spectral channel")
 
 _ = X.plot(title="experimental spectra")
 _ = St0.plot(title="pure-component spectra")
 
 # %% [markdown]
-# The 51 rows of `X`are elution times; the 96 columns are wavelengths.
+# The archive has no physical time or wavelength coordinates: the 51 rows
+# retain their elution order and the 96 columns are spectral channels.
 # Overlapping bands cannot be resolved by inspection alone — this is
 # where curve resolution is needed.
 
 # %% [markdown]
+# The [short HPLC example](../../gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_mcrals_chrom1.rst)
+# focuses on initialization with the supplied pure spectra. The EFA-initialized
+# comparison remains below, using the same experimental matrix.
+#
 # ### 2. How many components? — PCA
 #
 # Principal Component Analysis (PCA) can be used to estimate the number of components.  In particular a scree plot
@@ -101,7 +106,7 @@ _ = St0.plot(title="pure-component spectra")
 
 # %%
 pca = scp.PCA(n_components=8)
-pca.fit(X)
+_ = pca.fit(X)
 _ = pca.plot_scree()
 
 # %% [markdown]
@@ -117,7 +122,7 @@ _ = pca.plot_scree()
 # PCA estimates the overall rank of the dataset but does not indicate where
 # individual chemical components are present along the elution axis.
 # **Evolving Factor Analysis** (EFA) addresses this question by performing a
-# sequence of singular value decompositions (or equivalently PCA) on
+# sequence of uncentered singular value decompositions on
 # progressively larger submatrices of the data.
 #
 # In the forward analysis, the decomposition is performed on submatrices
@@ -132,10 +137,10 @@ _ = pca.plot_scree()
 
 # %%
 efa = scp.EFA()
-efa.fit(X)
+_ = efa.fit(X)
 
 # Plot forward and backward eigenvalue curves on a log scale
-scp.log10(efa.f_ev.clip(1e-4)).T.plot(color="dodgerblue")
+_ = scp.log10(efa.f_ev.clip(1e-4)).T.plot(color="dodgerblue")
 _ = scp.log10(efa.b_ev.clip(1e-4)).T.plot(clear=False, color="limegreen")
 
 # %% [markdown]
@@ -188,7 +193,7 @@ _ = C0.T.plot()
 # Let's first run the MCR-ALS algorithm with the pure spectra as initial guess for $S^T$.
 
 # %%
-mcr_s = scp.MCRALS(log_level="INFO")
+mcr_s = scp.MCRALS()
 _ = mcr_s.fit(X, St0)
 
 # %% [markdown]
@@ -200,8 +205,12 @@ _ = mcr_s.fit(X, St0)
 C = mcr_s.C
 St = mcr_s.St
 
-print(f"C: {C.shape}")
-print(f"St: {St.shape}")
+C
+
+# %%
+St
+
+# %%
 
 _ = C.T.plot(title="Concentration profiles")
 _ = St.plot(title="Pure spectra")
@@ -216,16 +225,17 @@ _ = mcr_s.plot_merit(offset=5)
 # Numerical diagnostics confirm convergence:
 
 # %%
-print(f"Residual std: {mcr_s.result.diagnostics['residual_std']:.6f}")
-print(f"Converged: {mcr_s.result.converged}")
-print(f"Iterations: {mcr_s.result.n_iter}")
+mcr_s.result
 
 # %% [markdown]
-# Now let's run the MCR-ALS algorithm with the EFA initialization for $C$ and the pure spectra as initial guess for $S^T$ and compare the two approaches.
+# Now run MCR-ALS with the EFA profiles as the initial estimate of $C$,
+# instead of supplying the pure spectra as the initial estimate of $S^T$.
 # %%
-mcr_c = scp.MCRALS(log_level="INFO")
+mcr_c = scp.MCRALS()
 _ = mcr_c.fit(X, C0)
+mcr_c.result
 
+# %%
 _ = scp.multiplot(
     [mcr_c.C.T, mcr_s.C.T, mcr_c.St, mcr_s.St],
     labels=[
@@ -242,9 +252,10 @@ _ = mcr_c.plot_merit(offset=5, title="Reconstruction with EFA initialization")
 _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initialization")
 
 # %% [markdown]
-# The EFA initializations converges less rapidly but provides very
-# similar reconstruction, as shown by the comparable residuals in the merit
-# plots. This indicates that the bilinear model describes the experimental
+# With the current default budget of 50 iterations, the EFA-initialized
+# fit has not reached its convergence criterion. Its result exposes this
+# status; comparable residuals in the merit plots do not establish convergence.
+# The reconstructed matrices are nevertheless similar in this example. This indicates that the bilinear model describes the experimental
 # data consistently, regardless of whether the initial estimate is supplied
 # for $C$ or for $S^T$.
 #
@@ -308,8 +319,8 @@ _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initializ
 # problem using unconstrained least squares
 
 # %%
-mcr_nc = scp.MCRALS(log_level="INFO", constraints=[])
-mcr_nc.fit(X, C0)
+mcr_nc = scp.MCRALS(constraints=[])
+_ = mcr_nc.fit(X, C0)
 _ = mcr_nc.C.T.plot(title="Non-constrained concentration profiles")
 
 # %% [markdown]
@@ -336,8 +347,8 @@ _ = mcr_nc.C.T.plot(title="Non-constrained concentration profiles")
 # %%
 from spectrochempy.analysis import constraints as ct
 
-mcr_nn = scp.MCRALS(log_level="INFO", constraints=[ct.NonNegative("C")])
-mcr_nn.fit(X, C0)
+mcr_nn = scp.MCRALS(constraints=[ct.NonNegative("C")])
+_ = mcr_nn.fit(X, C0)
 _ = mcr_nn.C.T.plot(title="Non-negative concentration profiles (projection)")
 
 # %% [markdown]
@@ -364,10 +375,10 @@ _ = mcr_nn.C.T.plot(title="Non-negative concentration profiles (projection)")
 # %%
 from spectrochempy.analysis import constraints as ct
 
-mcr_nnl = scp.MCRALS(log_level="INFO", solver_C="nnls", constraints=[])
+mcr_nnl = scp.MCRALS(solver_C="nnls", constraints=[])
 
-mcr_nnl.fit(X, C0)
-_ = mcr_nnl.C.T.plot(title="Non-negative concentration profiles (NNSL solver)")
+_ = mcr_nnl.fit(X, C0)
+_ = mcr_nnl.C.T.plot(title="Non-negative concentration profiles (NNLS solver)")
 
 # %% [markdown]
 #
@@ -407,7 +418,6 @@ mcr = scp.MCRALS(
             "St", blocks=[0]
         ),  # e.g. only the first block has non-negative spectra
     ],
-    log_level="INFO",
 )
 
 # %% [markdown]
@@ -424,11 +434,9 @@ _ = ct.Unimodal("C", tolerance=1.0)  # no allowance for local violations
 # Here we illustrate the effect of unimodality with the NNLS solver.
 
 # %%
-mcr_nnl_u = scp.MCRALS(
-    log_level="INFO", solver_C="nnls", constraints=[ct.Unimodal("C")]
-)
+mcr_nnl_u = scp.MCRALS(solver_C="nnls", constraints=[ct.Unimodal("C")])
 
-mcr_nnl_u.fit(X, C0)
+_ = mcr_nnl_u.fit(X, C0)
 _ = mcr_nnl_u.C.T.plot(title="NNLS solver + unimodality")
 
 # %% [markdown]
@@ -537,21 +545,22 @@ _ = ct.Monotonic("C", "decreasing", components=[1])
 X2 = datasets[1]
 X2.title = "absorbance"
 X2.set_coordset(None, None)
-X2.set_coordtitles(y="elution time", x="wavelength")
+X2.set_coordtitles(y="elution index", x="spectral channel")
 
 X_blocks = [X2[i * 51 : (i + 1) * 51].copy() for i in range(4)]
 for i, b in enumerate(X_blocks):
     b.name = f"run {i + 1}"
     b.title = "absorbance"
-    print(f"{b.name}: {b.shape}")
+
+scp.Meta(block_shapes={block.name: block.shape for block in X_blocks})
 
 # %% [markdown]
 # The blocks share the same spectral variables (96 wavelengths) but have
-# their own elution-time axes.  When all blocks have identical dimensions
+# their own elution-index axes.  When all blocks have identical dimensions
 # (51 × 96), we must specify `augmentation="vertical"` explicitly.
 
 # %%
-mcr_v = scp.MCRALS(log_level="INFO")
+mcr_v = scp.MCRALS()
 _ = mcr_v.fit(X_blocks, St0, augmentation="vertical")
 
 # %% [markdown]
@@ -559,11 +568,7 @@ _ = mcr_v.fit(X_blocks, St0, augmentation="vertical")
 # $C_k$ blocks.  The `C_blocks` property restores the per-experiment view:
 
 # %%
-print(f"C (concatenated): {mcr_v.C.shape}")
-print(f"St (common): {mcr_v.St.shape}")
-
-for i, cb in enumerate(mcr_v.C_blocks):
-    print(f"C_blocks[{i}]: {cb.shape}")
+mcr_v.result
 
 # %%
 _ = scp.multiplot(
@@ -584,7 +589,6 @@ _ = scp.multiplot(
 # %%
 mcr_vt = scp.MCRALS(
     constraints=[ct.NonNegative("C"), ct.NonNegative("St"), ct.Trilinear("C")],
-    log_level="INFO",
 )
 _ = mcr_vt.fit(X_blocks, St0, augmentation="vertical")
 
@@ -594,12 +598,9 @@ _ = mcr_vt.fit(X_blocks, St0, augmentation="vertical")
 # substantially change the fit:
 
 # %%
-print(
-    f"Without trilinearity — residual std: {mcr_v.result.diagnostics['residual_std']:.4f}"
-)
-print(
-    f"With trilinearity    — residual std: {mcr_vt.result.diagnostics['residual_std']:.4f}"
-)
+mcr_vt.result
+
+# %%
 
 _ = scp.multiplot(
     [cb.T for cb in mcr_vt.C_blocks],
@@ -648,16 +649,15 @@ split_index = X.shape[1] // 2
 X_uv = X[:, :split_index].copy()
 X_uv.name = "Block A"
 X_uv.title = "absorbance"
-X_uv.x.title = "wavelength"
+X_uv.x.title = "spectral channel"
 
 X_cd = X[:, split_index:].copy()
 X_cd.name = "Block B"
 X_cd.title = "centered absorbance"
-X_cd.x.title = "wavelength"
+X_cd.x.title = "spectral channel"
 X_cd -= X_cd.mean(dim="x", keepdims=True)
 
-print(f"{X_uv.name}: {X_uv.shape}")
-print(f"{X_cd.name}: {X_cd.shape}")
+scp.Meta(block_shapes={block.name: block.shape for block in (X_uv, X_cd)})
 
 # %%
 
@@ -678,13 +678,13 @@ _ = scp.multiplot(
 # concatenate the two datasets
 combined = scp.concatenate(
     X_uv, X_cd
-)  # a warning is raised because we concatenate absorbances and ellipticities
+)  # Both synthetic blocks retain the original detector-response scale.
 
 # fit an EFA
 efa = scp.EFA().fit(combined)
 
-# and plot forward and backward curves to deternamlibne
-scp.log10(efa.f_ev.clip(1e-5)).T.plot(color="dodgerblue")
+# and plot forward and backward curves to determine
+_ = scp.log10(efa.f_ev.clip(1e-5)).T.plot(color="dodgerblue")
 _ = scp.log10(efa.b_ev.clip(1e-5)).T.plot(clear=False, color="limegreen")
 
 # %% [markdown]
@@ -713,13 +713,17 @@ mcr_h = scp.MCRALS(
         ct.NonNegative("St", blocks=[0]),
         ct.Closure("C"),
     ],
-    log_level="INFO",
     tol_reconstruction_error=1e-3,
 )
 _ = mcr_h.fit([X_uv, X_cd], C0, augmentation="horizontal")
+mcr_h.result
 
 # %% [markdown]
-# The concentration profiles $C$ carry the temperature coordinate.
+# This illustrative fit also reaches its 50-iteration budget without
+# satisfying the convergence criteria. Inspect the result before interpreting
+# the resolved profiles; the budget and constraints have not been adjusted here.
+#
+# The concentration profiles $C$ retain the shared elution-index coordinate.
 # The concatenated spectral matrix $S^T$ is split into technique-specific
 # blocks via `St_blocks`, each preserving its own wavelength coordinate.
 
