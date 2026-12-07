@@ -237,6 +237,7 @@ Bug Fixes
 - FTIR Fourier transforms of time coordinates retain the zero-frequency bin
   without a spurious division-by-zero warning when building the wavenumber
   axis. Spectral values and the retained frequency bins are unchanged.
+  (:pr:`2116`)
 
 - MCR-ALS closure targets retain their original observation alignment when
   fully masked rows are excluded from fitting. Public outputs restore the
