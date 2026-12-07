@@ -19,6 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Small, simply labelled diagnostic matrices display row and column identities,
+  metric units and masked values directly in notebook tables. Nested analysis
+  diagnostics expand by group and component, and ``Correlation2DResult``
+  summarizes retained map geometry and units with expandable rich maps.
+  (:pr:`2114`)
+
 - ``CrossValidationResult`` and ``RegressionEvaluationResult`` display compact
   notebook summaries and per-target metrics with units, definedness and reasons.
   Dataset descriptions, folds and non-executable configurations are collapsible.
