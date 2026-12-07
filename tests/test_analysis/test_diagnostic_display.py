@@ -56,6 +56,20 @@ def test_unlabeled_and_multicoordinate_matrices_keep_existing_display():
     assert "<table" not in dataset._repr_html_()
 
 
+@pytest.mark.parametrize("dimension", ["x", "y"])
+def test_partial_coordinates_fall_back_without_error_logging(monkeypatch, dimension):
+    from spectrochempy.application import application
+
+    dataset = scp.NDDataset([[1, 2], [3, 4]])
+    dataset.set_coordset(**{dimension: scp.Coord(labels=["a", "b"])})
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Display must not log errors for missing coordinates")
+
+    monkeypatch.setattr(application, "error_", forbidden)
+    assert "<table" not in dataset._repr_html_()
+
+
 def test_labeled_numeric_coordinates_and_complex_values():
     dataset = scp.NDDataset(
         [[1 + 2j, 3 + 4j]],

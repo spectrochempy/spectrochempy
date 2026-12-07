@@ -114,6 +114,7 @@ def _compact_dataset_html(dataset):
         or dataset.size > 100
         or max(dataset.shape) > 12
         or dataset.coordset is None
+        or any(dim not in dataset.coordset.names for dim in dataset.dims)
     ):
         return None
     coordinates = [dataset.coord(dim) for dim in dataset.dims]
