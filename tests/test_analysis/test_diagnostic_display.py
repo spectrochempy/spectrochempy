@@ -148,3 +148,41 @@ def test_correlation_summary_embeds_retained_maps_without_copy_or_calculation(
         assert_array_equal(item.mask, mask)
         assert repr(item) == text
     assert result.synchronous is synchronous and result.asynchronous is asynchronous
+
+
+def test_large_masked_correlation_maps_render_bounded_previews(monkeypatch):
+    dataset = scp.NDDataset(
+        np.ones((128, 128)),
+        units="absorbance ** 2",
+        coordset=[
+            scp.Coord.linspace(1000, 2000, 128, units="cm^-1"),
+            scp.Coord.linspace(1000, 2000, 128, units="cm^-1"),
+        ],
+    )
+    dataset[0, 0] = scp.MASKED
+    result = scp.Correlation2DResult(dataset, dataset, "y")
+    data, mask = dataset.data.copy(), dataset.mask.copy()
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Display must not allocate full masked maps")
+
+    class RetainedArray(np.ndarray):
+        def copy(self, *args, **kwargs):
+            forbidden()
+
+    monkeypatch.setitem(
+        dataset._trait_values, "_data", dataset.data.view(RetainedArray)
+    )
+    monkeypatch.setitem(
+        dataset._trait_values, "_mask", dataset.mask.view(RetainedArray)
+    )
+    monkeypatch.setattr(np.ma, "masked_where", forbidden)
+    monkeypatch.setattr(scp.NDDataset, "copy", forbidden)
+    html = result._repr_html_()
+    assert "(128, 128)" in html
+    assert html.count("first 4 × 4") == 2
+    assert "masked" in html
+    assert "1000" in html and "cm" in html
+    assert len(html) < 20000
+    assert_array_equal(dataset.data, data)
+    assert_array_equal(dataset.mask, mask)

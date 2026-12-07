@@ -15,8 +15,53 @@ from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.utils._html import _details
 from spectrochempy.utils._html import _table
 from spectrochempy.utils._html import _unit_text
+from spectrochempy.utils.print import _coordinate_identity
 
 __all__ = ["Correlation2DResult", "correlation_spectroscopy"]
+
+
+def _map_html(dataset):
+    """Render bounded retained values before any full masked-array formatting."""
+    if dataset.ndim != 2 or dataset.size <= 100:
+        return dataset._repr_html_()
+    row_count, column_count = (min(size, 4) for size in dataset.shape)
+    coordinates = [
+        dataset.coord(dim)
+        if dataset.coordset is not None and dim in dataset.coordset.names
+        else None
+        for dim in dataset.dims
+    ]
+    coordinates = [
+        None if getattr(coord, "_is_same_dim", False) else coord
+        for coord in coordinates
+    ]
+    data, mask = dataset.data, dataset.mask
+    rows = [
+        (
+            _coordinate_identity(coordinates[0], row),
+            *[
+                "masked"
+                if np.ndim(mask) > 0 and mask[row, column]
+                else data[row, column]
+                for column in range(column_count)
+            ],
+        )
+        for row in range(row_count)
+    ]
+    return (
+        "<p>Leading preview only; inspect the retained map for complete values and coordinates.</p>"
+        + _table(
+            f"NDDataset preview — first {row_count} × {column_count} of {dataset.shape}; unit: {_unit_text(dataset.units)}",
+            (
+                f"{dataset.dims[0]} / {dataset.dims[1]}",
+                *[
+                    _coordinate_identity(coordinates[1], column)
+                    for column in range(column_count)
+                ],
+            ),
+            rows,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -57,7 +102,7 @@ class Correlation2DResult:
             ],
         )
         body += "".join(
-            _details(name + " map", dataset._repr_html_()) for name, dataset in maps
+            _details(name + " map", _map_html(dataset)) for name, dataset in maps
         )
         return (
             '<div class="scp-output"><details open>'

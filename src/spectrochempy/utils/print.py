@@ -106,6 +106,18 @@ class DisplaySection:
         )
 
 
+def _coordinate_identity(coord, index):
+    """Format one retained coordinate position with its declared unit."""
+    identity = (
+        _text(coord.labels[index])
+        if coord is not None and coord.is_labeled
+        else str(index)
+    )
+    if coord is not None and coord.has_data:
+        identity += f" ({_text(coord.data[index])} {_unit_text(coord.units)})"
+    return identity
+
+
 def _compact_dataset_html(dataset):
     """Return a bounded table for small matrices with two simple labeled axes."""
     if (
@@ -124,18 +136,10 @@ def _compact_dataset_html(dataset):
     ):
         return None
 
-    def identities(coord):
-        return [
-            _text(coord.labels[index])
-            + (
-                f" ({_text(coord.data[index])} {_unit_text(coord.units)})"
-                if coord.has_data
-                else ""
-            )
-            for index in range(coord.size)
-        ]
-
-    rows, columns = map(identities, coordinates)
+    rows, columns = (
+        [_coordinate_identity(coord, index) for index in range(coord.size)]
+        for coord in coordinates
+    )
     values = dataset.masked_data
     return _table(
         f"{dataset.title or 'Values'} — unit: {_unit_text(dataset.units)}",
