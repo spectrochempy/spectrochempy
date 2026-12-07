@@ -91,12 +91,10 @@ Tutorials
    peak_analysis_workflow
    peak_integration
    fitting_index
-   pipeline
-   cross_validation
+   Regression and validation <regression_index>
    pca
    factorization
    initialization
    correlation_2d
-   pls
    mcr_index
    iris
