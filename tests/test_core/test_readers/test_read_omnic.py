@@ -39,6 +39,32 @@ WODGER = Path(__file__).parent / "ressources" / "omnic" / "wodger.spg"
 pytestmark = pytest.mark.data
 
 
+@pytest.mark.parametrize("sample_spacing", [1.0, 2.0])
+@pytest.mark.parametrize("deep", [False, True])
+def test_spa_ifg_copy_retains_calibration(tmp_path, sample_spacing, deep):
+    content = bytearray(synthetic_spa_with_optical_velocity(8.8617, xunits=2))
+    struct.pack_into("<f", content, 400 + 84, sample_spacing)
+    path = tmp_path / "interferogram.spa"
+    path.write_bytes(content)
+    dataset = scp.read_spa(path)
+    # Compare calibration at full precision, independently of display rounding.
+    original = dataset.x._data.copy()
+    expected_step = sample_spacing / (2 * 15798.0) * 10.0
+    np.testing.assert_allclose(original, [-expected_step, 0.0], rtol=1e-14, atol=0)
+
+    copied = dataset.copy(deep=deep)
+    copied.x.set_laser_frequency(dataset.x.laser_frequency.copy())
+    np.testing.assert_allclose(copied.x._data, original, rtol=1e-14, atol=0)
+    assert copied.x._zpd == dataset.x._zpd == 1
+    assert copied.x.meta.sample_spacing == sample_spacing
+    np.testing.assert_array_equal(copied.data, dataset.data)
+
+    copied.x.set_laser_frequency(2 * 15798.0)
+    np.testing.assert_allclose(copied.x._data, original / 2, rtol=1e-14, atol=0)
+    assert copied.x.data[1] == 0.0
+    np.testing.assert_array_equal(dataset.x._data, original)
+
+
 @pytest.fixture
 def _skip_if_no_testdata():
     if not IRDATA.exists():

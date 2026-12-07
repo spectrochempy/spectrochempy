@@ -91,6 +91,25 @@ interferogram.meta
 # calibrated file. This example keeps the coordinate supplied by the reader.
 
 # %% [markdown]
+# Dataset and coordinate copies retain the calibration metadata, the stored
+# ZPD index and the optical-path or time-axis mode. Reapplying the same
+# explicit laser value to an unmodified copy reconstructs the same coordinate
+# grid, within floating-point precision. Here the laser value comes from the
+# reader; the operation demonstrates copy behaviour without changing the
+# measured interferogram or its calibration.
+
+# %%
+calibrated_copy = interferogram.copy()
+calibrated_copy.x.set_laser_frequency(interferogram.x.laser_frequency.copy())
+calibrated_copy.x
+
+# %% [markdown]
+# An explicitly different laser frequency changes the coordinate spacing using
+# the retained native sampling factor. In optical-path mode, zero remains at
+# the stored ZPD index; copying does not locate a new central burst. Check the
+# calibration against the acquisition before making such a change.
+
+# %% [markdown]
 # ## Correct the offset and transform
 #
 # `dc(len=0.25)` estimates a constant from the final quarter of the selected

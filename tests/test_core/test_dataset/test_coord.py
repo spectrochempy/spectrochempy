@@ -645,6 +645,39 @@ def test_coord_set_laser_frequency_sample_spacing():
     assert c._data[1] - c._data[0] == pytest.approx(0.5 * step, rel=1e-12)
 
 
+@pytest.mark.parametrize("copy_method", ["deep", "shallow", "copy", "deepcopy", "init"])
+@pytest.mark.parametrize("use_time", [False, True])
+def test_coord_copy_preserves_laser_calibration(copy_method, use_time):
+    import copy
+
+    coord = Coord(np.zeros(10), rounding=False)
+    coord._zpd = 3
+    coord.set_laser_frequency(15798.26, sample_spacing=1.0)
+    coord._use_time_axis = use_time
+    before = coord.data.copy()
+    if copy_method in ("deep", "shallow"):
+        copied = coord.copy(deep=copy_method == "deep")
+    elif copy_method == "init":
+        copied = Coord(coord, copy=True)
+    else:
+        copied = getattr(copy, copy_method)(coord)
+
+    assert copied._zpd == 3
+    assert copied._use_time_axis is use_time
+    assert copied.meta.sample_spacing == 1.0
+    copied.set_laser_frequency(15798.26)
+    np.testing.assert_allclose(copied.data, before, rtol=1e-14, atol=0)
+    assert copied.units == coord.units
+    assert copied.title == coord.title
+
+    copied.set_laser_frequency(2 * 15798.26)
+    np.testing.assert_allclose(copied.data, before / 2, atol=0)
+    assert_array_equal(coord.data, before)
+    assert coord.laser_frequency.to("cm^-1").m == pytest.approx(15798.26)
+    if not use_time:
+        assert copied.data[3] == 0.0
+
+
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("sign", [1, -1])
 def test_nonlinear_rounding_preserves_small_coordinates(descending, sign):
