@@ -96,5 +96,5 @@ Tutorials
    factorization
    initialization
    pls
-   mcr_als
+   mcr_index
    iris
