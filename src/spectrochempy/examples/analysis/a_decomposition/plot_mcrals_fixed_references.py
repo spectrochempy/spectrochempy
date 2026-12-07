@@ -4,7 +4,6 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 # ruff: noqa
-# sphinx_gallery_thumbnail_number = 2
 """
 Augmented MCR-ALS with fixed reference concentrations
 =====================================================
@@ -14,6 +13,8 @@ whose known concentration rows are fixed by a ``ModelProfile`` constraint.
 The :doc:`fixed-reference guide </userguide/analysis/mcr_fixed_references>`
 explains the augmentation and compares the same fit without this constraint.
 """
+
+# sphinx_gallery_thumbnail_number = 2
 
 import spectrochempy as scp
 from spectrochempy.analysis import constraints as ct
