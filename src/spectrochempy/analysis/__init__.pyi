@@ -9,6 +9,7 @@
 __all__ = [
     "_base",
     "_cross_validation",
+    "_validation_display",
     "constraints",
     "correlation_spectroscopy",
     "cross_validation",
@@ -26,6 +27,7 @@ __all__ = [
 
 from . import _base
 from . import _cross_validation
+from . import _validation_display
 from . import constraints
 from . import correlation_spectroscopy
 from . import cross_validation

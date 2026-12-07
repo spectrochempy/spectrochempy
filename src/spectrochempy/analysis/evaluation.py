@@ -100,6 +100,11 @@ class RegressionEvaluationResult:
             "use Pipeline.evaluate()."
         )
 
+    def _repr_html_(self):
+        from spectrochempy.analysis._validation_display import _validation_result_html
+
+        return _validation_result_html(self, cross_validation=False)
+
     def metric(self, name):
         """
         Return a requested metric by name.
