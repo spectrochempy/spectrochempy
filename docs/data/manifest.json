@@ -59,6 +59,30 @@
       "bytes": 65688,
       "sha256": "8f274223acad99bcc01796d0fe6cac4d8424b429324c037eaeb203a265c4e46a"
     },
+    "irdata/carroucell_samp/2-BaSO4_1.SPA": {
+      "bytes": 178348,
+      "sha256": "fb13d0cbc4a3405792fd7ace852152469e364e1bb3daa0748f63d928b991dcdb"
+    },
+    "irdata/carroucell_samp/2-BaSO4_2.SPA": {
+      "bytes": 178348,
+      "sha256": "08cd864926b3d17647f45892bfc93790cb4be31785a79a1142b4a05d88f9d875"
+    },
+    "irdata/carroucell_samp/2-BaSO4_3.SPA": {
+      "bytes": 178348,
+      "sha256": "296c6d0089aa84c2ff24a35fe6ad1d07c9dc1618e75e5dd27c2e6a6097daa8fe"
+    },
+    "irdata/carroucell_samp/3-SILICA_1.SPA": {
+      "bytes": 178348,
+      "sha256": "33f93eacbb74ad462e9ae72ca26f6139280cf22fb8c4d94870c7e37eba6d1f6e"
+    },
+    "irdata/carroucell_samp/3-SILICA_2.SPA": {
+      "bytes": 178348,
+      "sha256": "2a7382a969a84bf827aeb6de026938e7ff2f4d617ce454f39470d1cd491e720b"
+    },
+    "irdata/carroucell_samp/3-SILICA_3.SPA": {
+      "bytes": 178348,
+      "sha256": "3f6fca6431e0c6c0e5841b1b02d6a67f1e36efb70991acd4b46a5fa7b8f46a1c"
+    },
     "irdata/interferogram/interfero.SPA": {
       "bytes": 18620,
       "sha256": "e63b63b6d5b16d39ffae5604ae8d2e38ae9d50ca1d4603202c12e31cbb6f2e38"
