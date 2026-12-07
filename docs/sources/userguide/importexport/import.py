@@ -411,13 +411,42 @@ scp.omnic.read(folder, recursive=True, pattern="*4.spa")  # equivalent
 # This way the ".srs" file is ignored.
 
 # %% [markdown]
+# ## Reading remote files
+#
+# For a reader that accepts a single file, you can pass a public HTTP or HTTPS
+# download URL directly instead of a local path. SpectroChemPy retrieves the
+# file contents and sends them to the same reader used for a local file.
+# `scp.read` selects the format from the filename extension, as before.
+#
+# Use a link that returns the file itself, rather than a web page showing or
+# sharing it. For example, read the Corn MATLAB file directly from its URL:
+
+# %% tags=["requires-corn"]
+remote_url = "https://www.eigenvector.com/data/Corn/corn.mat"
+remote_data = scp.read(remote_url, merge=False)
+remote_data
+
+# %% [markdown]
+# This file contains several MATLAB arrays, so the result is a collection of
+# datasets. The explicit `scp.matlab.read(remote_url, merge=False)` reader can
+# be used for the same file when you want to state the format in your code.
+#
+# This downloads the contents before reading; it is not lazy access to a
+# dataset stored on the server. An internet connection is needed for the URL.
+# To work offline, keep a local copy and pass its path instead. A reader that
+# needs a directory or companion files may require a local experiment folder.
+#
+# URLs can also point to supported archives, as in the ZIP example below.
+
+# %% [markdown]
 # ## Reading files from a ZIP archive
 
 # %% [markdown]
-# The `read_zip` function is designed to read files from a ZIP archive. It can
-# be used to read a single file or all files in the archive. As usual, by
-# default all files are merged. The `merge` keyword can be used to read the
-# files separately.
+# Pass a ZIP path or download URL to `scp.read` (or use `scp.read_zip`
+# explicitly). Supported members are passed to their format-specific readers;
+# no manual download or extraction is needed for the URL below.
+# `merge=False` keeps the imported datasets separate instead of attempting
+# to merge compatible datasets. Here the archive contains the Corn MATLAB file.
 
 # %% tags=["requires-corn"]
 scp.read(
