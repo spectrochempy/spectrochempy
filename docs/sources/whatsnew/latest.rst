@@ -234,6 +234,10 @@ Bug Fixes
   time-axis mode when recalibrated with ``Coord.set_laser_frequency()``.
   (:pr:`2117`)
 
+- FTIR Fourier transforms of time coordinates retain the zero-frequency bin
+  without a spurious division-by-zero warning when building the wavenumber
+  axis. Spectral values and the retained frequency bins are unchanged.
+
 - MCR-ALS closure targets retain their original observation alignment when
   fully masked rows are excluded from fitting. Public outputs restore the
   original geometry and masks (:issue:`2013`, :pr:`2106`).
