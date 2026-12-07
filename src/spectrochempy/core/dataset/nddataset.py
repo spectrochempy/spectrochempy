@@ -58,6 +58,7 @@ from spectrochempy.core.dataset.basearrays.ndcomplex import NDComplexArray
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.coordset import CoordSet
 from spectrochempy.core.units import Quantity
+from spectrochempy.utils._html import _details
 from spectrochempy.utils._logging import warning_
 from spectrochempy.utils.constants import INPLACE
 from spectrochempy.utils.datetimeutils import utcnow
@@ -65,6 +66,7 @@ from spectrochempy.utils.exceptions import SpectroChemPyError
 from spectrochempy.utils.optional import import_optional_dependency
 from spectrochempy.utils.print import DisplayItem
 from spectrochempy.utils.print import DisplaySection
+from spectrochempy.utils.print import _compact_dataset_html
 from spectrochempy.utils.print import _html_heading
 from spectrochempy.utils.print import _render_sections
 from spectrochempy.utils.print import colored_output
@@ -1196,6 +1198,16 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
         return sections
 
     def _repr_html_(self):
+        compact = _compact_dataset_html(self)
+        if compact is not None:
+            return (
+                '<div class="scp-output"><details open><summary>'
+                + _html_heading(self)
+                + "</summary>"
+                + compact
+                + _details("Dataset details", _render_sections(self._repr_sections()))
+                + "</details></div>"
+            )
         sections = self._repr_sections()
         body = _render_sections(sections)
         heading = _html_heading(self)

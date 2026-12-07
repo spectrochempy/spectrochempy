@@ -5,9 +5,14 @@
 # ======================================================================================
 """Result object infrastructure for analysis and fit outputs."""
 
+from collections.abc import Mapping
+
 import numpy as np
 from scipy import stats
 
+from spectrochempy.utils._html import _details
+from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _text
 from spectrochempy.utils.print import DisplayItem
 from spectrochempy.utils.print import DisplaySection
 from spectrochempy.utils.print import _html_heading
@@ -15,6 +20,41 @@ from spectrochempy.utils.print import _local_numpyprintoptions
 from spectrochempy.utils.print import _render_sections
 
 __all__ = ["ResultBase", "AnalysisResult", "FitResult"]
+
+
+def _diagnostic_html(name, value, depth=0):
+    """Expand diagnostic mappings and bounded vectors without altering values."""
+    title = str(name)
+    if isinstance(value, Mapping) and depth < 5:
+        rows, nested = [], []
+        for key, item in value.items():
+            if (
+                isinstance(item, Mapping)
+                or (isinstance(item, np.ndarray) and item.ndim == 1 and item.size <= 24)
+                or hasattr(item, "_repr_html_")
+            ):
+                nested.append(_diagnostic_html(key, item, depth + 1))
+            else:
+                rows.append((key, item))
+        body = _table(title, ("Diagnostic", "Value"), rows) if rows else ""
+        return _details(title, body + "".join(nested) or "<p>Empty mapping</p>")
+    if isinstance(value, np.ndarray) and value.ndim == 1 and value.size <= 24:
+        return _details(
+            title,
+            _table(
+                title,
+                (
+                    "Component (zero-based)"
+                    if title.endswith("_by_component")
+                    else "Index (zero-based)",
+                    "Value",
+                ),
+                enumerate(value),
+            ),
+        )
+    if hasattr(value, "_repr_html_"):
+        return _details(title, value._repr_html_())
+    return _table(title, ("Diagnostic", "Value"), [(title, _text(value))])
 
 
 class ResultBase:
@@ -129,7 +169,9 @@ class ResultBase:
         if self._diagnostics:
             diags = []
             for name, obj in self._diagnostics.items():
-                if hasattr(obj, "_repr_html_"):
+                if isinstance(obj, Mapping):
+                    diags.append(DisplayItem("html", _diagnostic_html(name, obj), name))
+                elif hasattr(obj, "_repr_html_"):
                     diags.append(DisplayItem("html", obj._repr_html_(), name))
                 else:
                     with _local_numpyprintoptions():

@@ -12,6 +12,9 @@ import numpy as np
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.utils._html import _details
+from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _unit_text
 
 __all__ = ["Correlation2DResult", "correlation_spectroscopy"]
 
@@ -34,6 +37,32 @@ class Correlation2DResult:
     synchronous: NDDataset
     asynchronous: NDDataset
     perturbation_dim: str
+
+    def _repr_html_(self):
+        body = _table(
+            "Correlation summary",
+            ("Quantity", "Value"),
+            [("Perturbation dimension", self.perturbation_dim)],
+        )
+        maps = (
+            ("Synchronous", self.synchronous),
+            ("Asynchronous", self.asynchronous),
+        )
+        body += _table(
+            "Retained correlation maps",
+            ("Map", "Shape", "Dimensions", "Unit"),
+            [
+                (name, dataset.shape, tuple(dataset.dims), _unit_text(dataset.units))
+                for name, dataset in maps
+            ],
+        )
+        body += "".join(
+            _details(name + " map", dataset._repr_html_()) for name, dataset in maps
+        )
+        return (
+            '<div class="scp-output"><details open>'
+            "<summary>Correlation2DResult</summary>" + body + "</details></div>"
+        )
 
 
 def correlation_spectroscopy(

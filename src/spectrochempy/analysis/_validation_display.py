@@ -5,9 +5,9 @@ from html import escape
 
 import numpy as np
 
-from spectrochempy.analysis._base._fit_display import _details
-from spectrochempy.analysis._base._fit_display import _table
-from spectrochempy.analysis._base._fit_display import _text
+from spectrochempy.utils._html import _details
+from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _text
 
 
 def _unit(dataset, *, dimensionless=False):
