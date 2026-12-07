@@ -28,14 +28,19 @@ or directly:
 Recommended API
 ===============
 
+For an existing three-dimensional ``NDDataset``, use the package namespace
+below. The complete walkthrough in the Examples section constructs the dataset
+and explains its axis order before fitting.
+
 .. code-block:: python
 
     import spectrochempy as scp
 
     model = scp.tensor.CP(n_components=2)
-    model.fit(dataset)
+    _ = model.fit(dataset)
     factors = model.result.factors
     weights = model.result.weights
+    model.result
 
 Compatibility aliases
 =====================
@@ -55,8 +60,10 @@ The generated public API page for the Tensor plugin is listed in
 Examples
 ========
 
-Use the package-level ``scp.tensor.CP(...)`` estimator shown above for
-TensorLy-backed CP/PARAFAC workflows on existing datasets.
+.. toctree::
+   :maxdepth: 1
+
+   Sample, time and spectral axes <tensor_workflow>
 
 Limitations
 ===========
