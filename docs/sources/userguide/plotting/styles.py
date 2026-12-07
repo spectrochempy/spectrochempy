@@ -28,11 +28,9 @@
 # %%
 import spectrochempy as scp
 
-ds = scp.read("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
 
-print("Available styles:")
-for name in scp.preferences.available_styles:
-    print(f"  - {name}")
+scp.Meta(available_styles=list(scp.preferences.available_styles))
 
 # %% [markdown]
 # ## Applying a Style
@@ -53,22 +51,24 @@ _ = ds.plot(style="grayscale", xlim=(1800, 1500), ylim=(0, 2.5), grid=True)
 # %% [markdown]
 # ## Setting a Default Style
 #
-# Make a style persistent across your session and future sessions by setting it in preferences:
-
-# %%
-original_style = scp.preferences.style
-scp.preferences.style = "grayscale"
-_ = ds.plot()
-
-# %%
-scp.preferences.style = "ggplot"
-_ = ds.plot()
-
-# %% [markdown]
-# Reset to default:
-
-# %%
-scp.preferences.style = original_style
+# Assigning `prefs.style` changes the default for subsequent plots and is
+# persisted. Run the following snippet only when you want to change that
+# default. The plotting cells above use a call-local style instead.
+#
+# ```python
+# prefs = scp.preferences
+# original_style = prefs.style
+# try:
+#     prefs.style = "grayscale"
+#     _ = ds.plot()
+#     prefs.style = "ggplot"
+#     _ = ds.plot()
+# finally:
+#     prefs.style = original_style
+# ```
+#
+# Restoring the previous style is different from `prefs.reset()`, which also
+# clears saved plotting preferences. See [preferences](preferences.ipynb).
 
 # %% [markdown]
 # ## Style Characteristics
@@ -99,23 +99,21 @@ scp.preferences.style = original_style
 # Text that Matplotlib's line-based style format cannot preserve, such as a
 # multiline date format, raises `ValueError` before any style file is written.
 
-# %%
-# Set preferences
-prefs = scp.preferences
-prefs.colormap_sequential = "jet"
-prefs.font.family = "monospace"
-prefs.font.size = 30
-prefs.axes.grid = True
-
-# Save the custom style in the user directory
-_ = prefs.makestyle("mycustom")
-
-# Reset to defaults
-prefs.reset()
-
-# Load both appearance and SpectroChemPy settings from the custom style
-prefs.style = "mycustom"
-_ = ds.plot()
+# The following opt-in snippet changes preferences and writes a persistent
+# style file. Choose a name for your own style before running it. It is shown
+# as a snippet so that running this notebook does not create user style files
+# or reset your preferences automatically.
+#
+# ```python
+# prefs = scp.preferences
+# prefs.colormap_sequential = "plasma"
+# prefs.font.family = "monospace"
+# prefs.font.size = 11
+# prefs.axes.grid = True
+# _ = prefs.makestyle("mycustom")
+# prefs.style = "mycustom"
+# _ = ds.plot()
+# ```
 
 # %% [markdown]
 # `ds.plot(style="mycustom")` applies the Matplotlib appearance for one plot.

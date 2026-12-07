@@ -27,16 +27,18 @@
 # %% [markdown]
 # # Basic transformations
 #
-# Let's show some SpectroChemPy features on a group of IR spectra
+# Prepare a spectral series by masking unwanted samples, transposing axes or
+# converting compatible units. Then choose a chemometric scaling operation
+# and learn how to reuse its fitted state on new observations.
+#
+# For short worked examples, browse the
+# [transformation gallery](../../gettingstarted/examples/gallery/auto_examples_processing/transformations/index.rst).
 
 # %%
 import spectrochempy as scp
-from spectrochempy import MASKED
-from spectrochempy import DimensionalityError
-from spectrochempy import error_
 
 # %%
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 dataset.y -= dataset.y[0]
 dataset.y.title = "time"
 dataset
@@ -46,127 +48,125 @@ prefs = scp.preferences
 prefs.figure.figsize = (6, 3)
 prefs.colormap = "Dark2"
 prefs.colorbar = True
-ax = dataset.plot()
+_ = dataset.plot()
 
 # %% [markdown]
 # ## Masking data
-
-# %% [markdown]
-# if we try to get for example the maximum of this dataset, we face a problem due to the saturation around
-# 1100 cm$^{-1}$.
-
-# %%
-dataset.max()
-
-# %% [markdown]
-# One way is to apply the max function to only a part of the spectrum (using [slicing](slicing.rst)). Another way is to
-# mask the undesired data.
 #
-# Masking values in this case is straightforward. Just set a value `masked` or True for those data you want to mask.
-
-# %%
-dataset[:, 1290.0:890.0] = MASKED
-# note that we specify floating values in order to sect wavenumbers, not index.
-
-# %% [markdown]
-# Here is a display the figure with the new mask
-
-# %%
-_ = dataset.plot_stack()
-
-# %% [markdown]
-# Now the max function return the  maximum in the unmasked region, which is exactly what we wanted.
+# Saturated values around 1100 cm$^{-1}$ dominate the maximum below. Masking
+# excludes these samples from reductions; it does not reconstruct their signal.
 
 # %%
 dataset.max()
 
 # %% [markdown]
-# To clear this mask, we can simply do:
+# Assign `scp.MASKED` to the coordinate interval to exclude. Float slice bounds
+# select wavenumbers; integer bounds select sample indices. Assigning `True`
+# would change the data values rather than mark them as masked.
 
 # %%
-dataset.remove_masks()
+dataset[:, 1290.0:890.0] = scp.MASKED
+_ = dataset.plot()
+
+# %% [markdown]
+# The maximum is now computed over the unmasked samples.
+
+# %%
+dataset.max()
+
+# %% [markdown]
+# Remove masks when the original samples should participate again. This reveals
+# the stored values; it does not repair saturation.
+
+# %%
+_ = dataset.remove_masks()
 _ = dataset.plot()
 
 # %% [markdown]
 # ## Transposition
-
-# %% [markdown]
-# Dataset can be transposed
+#
+# Reapply the mask, then transpose. The axis order changes from `(y, x)` to
+# `(x, y)` while dimension names remain attached to their coordinates. The
+# rich output shows the resulting dimensions, units and mask.
 
 # %%
-dataset[:, 1290.0:890.0] = MASKED  # we mask the unwanted columns
+dataset[:, 1290.0:890.0] = scp.MASKED
 t_dataset = dataset.T
 t_dataset
-
-# %% [markdown]
-# As it can be observed the dimension `x`and `y`have been exchanged, *e.g.* the original shape was **(x: 5549, y: 55)**,
-# and after transposition it is **(y:55, x:5549)**.
-# (the dimension names stay the same, but the index of the corresponding axis are exchanged).
-
-# %% [markdown]
-# Let's visualize the result:
 
 # %%
 _ = t_dataset.plot()
 
 # %% [markdown]
 # ## Changing units
-
-# %% [markdown]
-# Units of the data and coordinates can be changed, but only towards compatible units. For instance, data are in
-# absorbance units, which are dimensionless (**a.u**). So a dimensionless units such as **radian** is allowed,
-# even if in this case it makes very little sense.
-
-# %%
-dataset.units = "radian"
+#
+# Convert the time coordinate to hours on a copy. `ito()` changes that
+# coordinate in place; the original dataset below retains its time units.
+# The absorbance values and their units are unchanged.
 
 # %%
-_ = dataset.plot()
-
-# %% [markdown]
-# Trying to change it in 'meter' for instance, will generate an error!
-
-# %%
-try:
-    dataset.to("meter")
-except DimensionalityError as e:
-    error_(DimensionalityError, e)
-
-# %% [markdown]
-# If this is for some reasons something you want to do, you must for the change:
+converted = dataset.copy()
+converted.y.ito("hours")
+converted
 
 # %%
-d = dataset.to("meter", force=True)
-d.units
+_ = converted.plot()
 
 # %% [markdown]
-# When units are compatible there is no problem to modify it. For instance, we can
-# change the `y` dimension units (
-# Time) to hours. Her we use the inplace transformation `ito` .
+# Unit conversion requires compatible physical dimensions. Converting time
+# to a length raises `DimensionalityError`. `force=True` overrides that check;
+# it does not supply a physical calibration. See
+# [Units](../objects/dataset/dataset.ipynb#Units) for the full unit workflow.
+
+# %% [markdown]
+# ### Forced unit assignment
+#
+# A forced change is useful when an imported unit label is missing or wrong
+# and the physical meaning of the stored values is already known. For example,
+# suppose a file contains values already calibrated in volts, but labels them
+# as dimensionless. Reproduce that import state with a small dataset:
 
 # %%
-dataset.y.ito("hours")
-_ = dataset.plot()
+imported_voltage = scp.NDDataset(
+    [0.1, 0.2, 0.3],
+    units="dimensionless",
+    title="voltage",
+    name="voltage",
+)
+imported_voltage
 
 # %% [markdown]
-# See [Units](../objects/dataset/dataset.ipynb#Units) for more details on these units operations
+# `force=True` overrides the dimensionality check. Here it attaches the known
+# volt unit without rescaling the values; the original object is unchanged.
+# This does not turn raw instrument counts into calibrated voltages: apply a
+# known calibration first if the numerical values still need to change.
+
+# %%
+voltage = imported_voltage.to("volt", force=True)
+voltage
 
 # %% [markdown]
-# # Chemometric preprocessing
+# ## Chemometric preprocessing
 #
 # SpectroChemPy provides standard preprocessing operations commonly used in
-# chemometrics and spectroscopic data analysis.  They operate along a chosen
-# dimension and respect masks, units, coordinates, and metadata.
+# chemometrics and spectroscopic data analysis. Choose the dimension deliberately:
+# `dim="x"` processes each spectrum across its spectral points; `dim="y"`
+# computes each variable's statistics across observations. Scaling operations
+# preserve coordinates and masks. In the current implementation, normalized
+# and autoscaled datasets also retain the input unit label. Their amplitudes
+# are relative scales, so that label must not be interpreted as absolute
+# absorbance after scaling.
 
 # %%
 # Load a dataset and focus on a small region for clarity
-ds = scp.read_omnic("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
 ds = ds[:, 4000.0:2000.0]
 
 # %% [markdown]
-# ## Normalization
+# ### Normalization
 #
-# `normalize` scales data along a dimension.  The default method is ``'max'``.
+# `normalize` scales data along a dimension. The default method is `"max"`,
+# which divides by the maximum absolute value, including for negative spectra.
 
 # %%
 nd = ds.normalize(method="max", dim="x")
@@ -180,10 +180,11 @@ nd = ds.normalize(method="minmax", dim="x")
 _ = nd.plot(title="Min-max scaled to [0, 1]")
 
 # %% [markdown]
-# ## Mean-centering and autoscaling
+# ### Mean-centering and autoscaling
 #
 # `center` subtracts the mean.  `autoscale` mean-centres and divides by the
-# standard deviation (z-score).  By default these operate per variable
+# standard deviation (z-score). Autoscaling can amplify low-variance noise;
+# inspect the result before selecting it for an analysis. By default these operate per variable
 # (``dim='y'``), which is the convention before PCA or PLS.
 
 # %%
@@ -195,7 +196,7 @@ nd = ds.autoscale(dim="y")
 _ = nd.plot(title="Autoscaled (z-score per wavenumber)")
 
 # %% [markdown]
-# ## Standard Normal Variate (SNV)
+# ### Standard Normal Variate (SNV)
 #
 # SNV is equivalent to autoscaling each spectrum individually (``dim='x'``).
 # It is a classic NIR preprocessing step.
@@ -205,7 +206,7 @@ nd = ds.snv()
 _ = nd.plot(title="SNV corrected")
 
 # %% [markdown]
-# ## Multiplicative Scatter Correction (MSC)
+# ### Multiplicative Scatter Correction (MSC)
 #
 # MSC corrects for multiplicative and additive scattering effects by linearly
 # regressing each spectrum against a reference (the mean spectrum by default).
@@ -218,32 +219,69 @@ nd = ds.msc()
 _ = nd.plot(title="MSC corrected")
 
 # %% [markdown]
-# ## Using transformers for machine-learning workflows
+# ## Reuse training statistics
 #
-# For train/test splits or cross-validation, transformer classes make
-# preprocessing state explicit.  Feature-wise scalers reuse statistics learned
-# from a training set:
+# For a train/test split, fit feature-wise scaling on training observations
+# and reuse it on test observations. Calling `autoscale()` separately on each
+# subset would learn two different sets of statistics.
 #
-# ```python
-# scaler = scp.AutoscaleTransformer(dim="y")
-# X_train_scaled = scaler.fit_transform(X_train)
-# X_test_scaled  = scaler.transform(X_test)   # uses train mean/std
-# ```
-#
-# Sample-local operations such as `SNVTransformer`,
-# `NormalizeTransformer(dim="x")`, and the per-spectrum regression step in
-# `MSCTransformer` still compute each observation's statistics during
-# `transform()`, because those statistics belong to the spectrum being
-# transformed rather than to the training set.  Their inverse transform is not
-# supported unless a future API carries the required per-observation state on
-# the transformed result.
-#
-# All nine operations have a matching transformer (e.g.
-# `CenterTransformer`, `NormalizeTransformer`, `MSCTransformer`, …).
-# They implement the familiar `fit()` / `transform()` / `fit_transform()` /
-# `inverse_transform()` lifecycle where meaningful and expose `get_params()` /
-# `set_params()` for scikit-learn-compatible cloning.
+# This ordered split illustrates the API; it is not an independent validation
+# of a predictive model. See the [Pipeline guide](../analysis/pipeline.ipynb)
+# for training and evaluation workflows.
+
+# %%
+X_train = ds[:40]
+X_test = ds[40:]
+scaler = scp.AutoscaleTransformer(dim="y")
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+X_test_scaled
 
 # %% [markdown]
-# All operations support `inplace=True` and can be called as either top-level
-# functions (``scp.normalize(...)``) or dataset methods (``dataset.normalize(...)``).
+# Invert the transform with the same fitted scaler to recover the original
+# numerical data, up to numerical precision. The input unit label is retained
+# throughout this transformer workflow.
+
+# %%
+X_train_restored = scaler.inverse_transform(X_train_scaled)
+X_train_restored
+
+# %%
+abs(X_train_restored - X_train).max()
+
+# %% [markdown]
+# The small maximum difference above checks the numerical round-trip.
+# `get_params()` exposes the configuration, not the learned means or scales.
+# The mapping below is intentionally displayed as a compact parameter list.
+
+# %%
+scaler.get_params()
+
+# %% [markdown]
+# ### Sample-local transformations
+#
+# `SNVTransformer` and `NormalizeTransformer(dim="x")` compute statistics
+# within each incoming spectrum. `MSCTransformer.fit()` learns the reference
+# spectrum from training data; its `transform()` still estimates each incoming
+# spectrum's intercept and slope against that reference.
+# These operations do not support an inverse transform because the transformed
+# result does not carry the required per-spectrum state.
+#
+# ### Configuration and scikit-learn cloning
+#
+# Changing parameters with `set_params()` invalidates the fitted state. Refit
+# before transforming again. The example below deliberately uses scikit-learn
+# to check estimator cloning: the clone keeps the configuration and must be
+# fitted independently before use.
+
+# %%
+from sklearn.base import clone
+
+cloned_scaler = clone(scaler)
+same_parameters = cloned_scaler.get_params() == scaler.get_params()
+same_parameters
+
+# %% [markdown]
+# The one-step functions used above also accept `inplace=True`. Their default
+# returns a transformed dataset without modifying the input. Transformer
+# objects keep the fitted state needed for reuse on compatible new data.

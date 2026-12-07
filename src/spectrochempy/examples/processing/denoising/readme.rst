@@ -1,6 +1,10 @@
 .. _examples-processing-denoising-index:
 
-Denoising
------------
+.. _denoising:
 
-This section contains examples of how to denoise NDDatasets.
+Denoising and spike diagnostics
+--------------------------------
+
+Start with PCA reconstruction of a series, then inspect corrections on a
+measured spectrum and a controlled narrow-band example. Detailed comparisons
+and parameter limits are in the denoising guide.

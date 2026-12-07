@@ -39,25 +39,22 @@ import spectrochempy as scp
 
 sample = scp.Coord.arange(18, title="sample")
 wavenumber = scp.Coord.linspace(1000.0, 1200.0, 24, title="wavenumber", units="cm^-1")
-concentration = scp.linspace(0.2, 1.8, sample.size).data
-band = scp.exp(-0.5 * ((wavenumber.data - 1100.0) / 22.0) ** 2)
-noise = scp.normal(scale=0.015, size=(sample.size, wavenumber.size), seed=7).data
-spectra = concentration[:, None] * band + noise
+concentration = scp.linspace(0.2, 1.8, sample.size, coordset=[sample], dims=["y"])
+grid = scp.NDDataset(wavenumber.values, coordset=[wavenumber], dims=["x"])
+band = scp.exp(
+    -0.5 * ((grid - 1100.0 * scp.ur("cm^-1")) / (22.0 * scp.ur("cm^-1"))) ** 2
+)
+noise = scp.normal(scale=0.015, size=(sample.size, wavenumber.size), seed=7)
+X = concentration.reshape((sample.size, 1), dims=("y", "x")) * band + noise
+X.units = "absorbance"
+X.title = "spectra"
+y = concentration.copy()
+y.units = "mol/L"
+y.title = "concentration"
+X
 
-X = scp.NDDataset(
-    spectra,
-    coordset=[sample, wavenumber],
-    dims=["y", "x"],
-    units="absorbance",
-    title="spectra",
-)
-y = scp.NDDataset(
-    concentration,
-    coordset=[sample.copy()],
-    dims=["y"],
-    units="mol/L",
-    title="concentration",
-)
+# %%
+y
 
 # %% [markdown]
 # ## A fixed validation design
@@ -88,8 +85,7 @@ result = scp.cross_validate(
     metrics=("rmsecv", "r2", "bias", "mae"),
 )
 
-print(result.oof_predictions)
-print(result.metric("rmsecv").values)
+result
 
 # %% [markdown]
 # `CrossValidationResult` contains:
@@ -111,14 +107,7 @@ print(result.metric("rmsecv").values)
 # **not** their arithmetic mean, even when every fold has the same size.
 
 # %%
-for name in ("rmsecv", "r2", "bias", "mae"):
-    metric = result.metric(name)
-    value = float(metric.values.data.squeeze())
-    units = "" if metric.values.units is None else f" {metric.values.units}"
-    print(f"{name}: {value:.4f}{units}; defined={metric.defined[0]}")
-
-print("validation positions:", [fold.validation_positions for fold in result.folds])
-print("valid pairs:", int(result.n_valid.data.squeeze()))
+result.oof_predictions
 
 # %% [markdown]
 # ## Undefined values, masks, and limits
@@ -141,6 +130,190 @@ print("valid pairs:", int(result.n_valid.data.squeeze()))
 # scores is subject to selection bias; use a separate design, such as nested
 # cross-validation, when model selection itself must be evaluated.
 #
-# A complete application to real NIR spectra, including OOF predictions and
-# parity/residual plots, is available in the
-# [Gallery example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_cross_validation.rst).
+# The real-data comparison below preserves the original two fixed models
+# and their shared folds. The
+# [short gallery example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_cross_validation.rst)
+# focuses on OOF predictions from the raw PLS model.
+
+
+# %% [markdown]
+# ## Corn: compare fixed PLS models
+#
+# The moisture percentage label follows the convention of the existing Corn
+# validation workflow. The archive itself does not store a reference unit.
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+#
+# This example evaluates fixed PLS configurations on real near-infrared corn
+# spectra. It shows out-of-fold predictions, global metrics, and fold-local
+# preprocessing without using the validation observations during fitting.
+#
+# The public `Eigenvector Corn data
+# <https://www.eigenvector.com/Docs/EigenNews_3.html>`_ contain 80 corn samples
+# measured on three instruments, with reference values for moisture, oil,
+# protein, and starch. The measurements were made at Cargill and are distributed
+# by Eigenvector with permission. Here we use only the M5 spectra and moisture.
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Import package
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Load and identify the data
+# --------------------------
+# The remote archive is an existing SpectroChemPy example dependency. A failed
+# download raises normally, so a documentation build cannot silently publish a
+# partially executed analysis.
+
+# %% tags=["requires-corn"]
+datasets = scp.read(
+    "https://www.eigenvector.com/data/Corn/corn.mat",
+    merge=False,
+)
+corn_X = next(dataset for dataset in datasets if dataset.name == "m5spec").copy()
+properties = next(dataset for dataset in datasets if dataset.name == "propvals").copy()
+corn_y = properties[:, "Moisture"].squeeze()
+
+# The ``corn.mat`` archive does not record whether the intensities are stored
+# as reflectance or as ``log(1/R)`` absorbance, so the series is labeled with
+# the neutral title "NIR spectra" and no intensity unit is imposed.
+corn_X.title = "NIR spectra"
+corn_X.x.title = "Wavelength"
+corn_X.x.units = "nm"
+corn_X.y.title = "sample"
+corn_y.title = "Moisture content"
+corn_y.units = "%"
+corn_y.y.title = "sample"
+
+corn_X
+
+# %% tags=["requires-corn"]
+corn_y
+
+# %% tags=["requires-corn"]
+ax = corn_X[::8].plot(cmap="viridis", show=False)
+_ = ax.set_title("Every eighth M5 corn spectrum")
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Define one validation design
+# ----------------------------
+# There is one M5 spectrum per sample and the distributed file does not expose
+# a batch or replicate grouping. We therefore use a reproducible shuffled
+# K-fold design, without inventing groups. A domain analysis should use grouped
+# cross-validation when its experimental design identifies dependent samples.
+#
+# Five PLS components match the established fixed configuration used in the
+# SpectroChemPy corn tutorial. They are fixed before this comparison and are
+# not selected from the scores below.
+
+# %% tags=["requires-corn"]
+corn_splitter = scp.KFold(n_splits=5, shuffle=True, random_state=7)
+corn_metrics = ("rmsecv", "r2", "bias", "mae")
+
+pls = scp.PLSRegression(n_components=5)
+pls_result = scp.cross_validate(
+    pls, corn_X, corn_y, cv=corn_splitter, metrics=corn_metrics
+)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Add fold-local scatter correction
+# ---------------------------------
+# NIR spectra commonly exhibit multiplicative scatter. With no explicit
+# reference, ``MSCTransformer`` learns the mean reference spectrum during
+# ``fit``. Keeping it inside the Pipeline therefore learns a different
+# reference from each fold's calibration spectra only; there is no global MSC
+# reference and no validation leakage.
+
+# %% tags=["requires-corn"]
+msc_pls = scp.Pipeline(
+    [
+        ("msc", scp.MSCTransformer(dim="y")),
+        ("pls", scp.PLSRegression(n_components=5)),
+    ]
+)
+msc_result = scp.cross_validate(
+    msc_pls, corn_X, corn_y, cv=corn_splitter, metrics=corn_metrics
+)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Inspect global OOF metrics
+# --------------------------
+# RMSECV, bias, and MAE retain the moisture unit; R² is unitless. Global
+# RMSECV is calculated from all OOF residuals together: it is the square root
+# of the fold-size-weighted mean of squared fold RMSE values, not their
+# arithmetic mean. The comparison is descriptive: this example does not claim
+# that MSC should improve this dataset or use the displayed scores to select a
+# model.
+
+# %% tags=["requires-corn"]
+pls_result
+
+# %% tags=["requires-corn"]
+msc_result
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# Plot parity and residuals with NDDataset
+# ----------------------------------------
+# Both result objects preserve the original sample order and target geometry.
+# The observed moisture values become the coordinate of small plotting
+# datasets, so the plots use the regular SpectroChemPy 1D plotting API. These
+# plotting datasets alone are sorted by reference moisture to provide the
+# monotonic coordinate expected by a 1D plot; the OOF result order is unchanged.
+
+# %% tags=["requires-corn"]
+parity_ax = scp.plot_parity(
+    pls_result.observed, pls_result.oof_predictions, label="PLS", c="C0", show=False
+)
+_ = scp.plot_parity(
+    msc_result.observed,
+    msc_result.oof_predictions,
+    ax=parity_ax,
+    clear=False,
+    label="MSC + PLS",
+    c="C1",
+    show=False,
+)
+
+# %% tags=["requires-corn"]
+reference = pls_result.observed.squeeze()
+plot_order = reference.argsort()
+reference_coordinate = scp.Coord(
+    reference[plot_order], title="Reference moisture", units=reference.units
+)
+residual_curves = [
+    scp.NDDataset(
+        comparison.residuals.squeeze()[plot_order],
+        coordset=[reference_coordinate.copy()],
+        dims=["x"],
+        title="OOF residual",
+        units=comparison.residuals.units,
+    )
+    for comparison in (pls_result, msc_result)
+]
+residual_ax = scp.plot_multiple(
+    residual_curves,
+    method="scatter",
+    pen=False,
+    labels=["PLS", "MSC + PLS"],
+    legend="best",
+    title="Out-of-fold residuals",
+    show=False,
+)
+_ = (residual_curves[0] * 0.0).plot_pen(
+    ax=residual_ax,
+    clear=False,
+    color="0.35",
+    ls="--",
+    label="zero residual",
+    legend=True,
+    show=False,
+)
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# The template estimators remain unfitted. ``cross_validate`` fits independent
+# clones inside each fold and does not perform a final fit on all 80 samples.
+
+# %% tags=["requires-corn"]
+scp.Meta(
+    observation_order_preserved=pls_result.observed.y == corn_y.y,
+    n_splits=pls_result.n_splits,
+)

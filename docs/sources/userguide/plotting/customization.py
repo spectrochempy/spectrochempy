@@ -29,7 +29,8 @@
 # %%
 import spectrochempy as scp
 
-ds = scp.read("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
+ds
 
 # %% [markdown]
 # ### Color
@@ -78,11 +79,11 @@ _ = ds.plot(marker="o", ms=5, mew=1.5)
 # %% [markdown]
 # ## Axis Limits
 #
-# Restrict the displayed range:
+# Restrict the displayed range with `xlim`. This changes the view, not the
+# dataset. Coordinate slicing creates a subset and can also change automatic
+# scaling; it is not generally the same operation as changing the view.
 # %%
-_ = ds.plot(
-    xlim=(2000, 1000)
-)  # NB: slicing is also possible here, ds[:,2000.:1000.].plot() would give the same result
+_ = ds.plot(xlim=(2000, 1000))
 
 # %%
 _ = ds.plot(ylim=(0, 0.5))
@@ -184,7 +185,7 @@ _ = ds.plot(
 
 # %%
 pca = scp.PCA(n_components=3)
-pca.fit(ds)
+_ = pca.fit(ds)
 _ = pca.plot_score(marker="s", s=30, alpha=0.7)
 
 # %% [markdown]

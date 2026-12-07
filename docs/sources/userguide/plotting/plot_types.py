@@ -26,23 +26,43 @@
 # the code itself.
 
 # %% [markdown]
+# ## Decision Guide
+#
+# | Method | Use When |
+# |--------|----------|
+# | `plot()` / `plot_lines()` | Showing spectra, time series, or stacked traces |
+# | `plot_pen()` / `plot_scatter()` / `plot_bar()` | Explicit 1D line, marker, or bar rendering |
+# | `plot_image()` | 2D numerical fields, including time–wavenumber maps |
+# | `plot_contour()` | Smooth visualization of continuous 2D data |
+# | `plot_contourf()` | Filled, image-like contour rendering |
+# | `plot_surface()` | 3D perspective view of 2D data |
+# | `plot_waterfall()` | 3D-style waterfall representation |
+
+# %% [markdown]
 # ## Line Plot
 #
-# For spectra and time-series:
+# The examples below keep the same crop, relative time axis and masked
+# interval as the gallery. This is display preparation for this dataset, not
+# a general preprocessing prescription. The rich outputs expose the coordinates
+# and mask before plotting. Start with one measured spectrum:
 
 # %%
 import spectrochempy as scp
 
-ds = scp.read("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
 ds = ds[:, 4000.0:650.0]  # We keep only the region that we want to display
 ds.y -= ds.y[0]  # Set y coordinates as relative time  for better visualization
 ds.y.ito("hour")
 ds.y.title = "Time on stream"  # Update y-axis title accordingly
 ds[:, 1290.0:920.0] = scp.MASKED  # We also mask a region that we do not want to display
-ds1 = ds[0]  # Single spectrum
+ds1 = ds[0].squeeze()  # Single spectrum
+ds
 
 # %%
-_ = ds1.plot()
+ds1
+
+# %%
+_ = ds1.plot_pen()
 
 # %% [markdown]
 # The explicit 1D helpers are:
@@ -54,9 +74,6 @@ _ = ds1.plot()
 # `scatter=True` is still accepted for compatibility, but `plot_scatter()` or
 # `method="scatter"` is clearer in new code.
 #
-# %%
-_ = ds1.plot_pen()
-
 # %%
 _ = ds1.plot_scatter(ms=5)
 
@@ -72,13 +89,8 @@ _ = ds.plot_lines()
 # %% [markdown]
 # ## Image Plot
 #
-# For 2D data where both axes are numerical:
-
-# %%
-_ = ds.plot_image()
-
-# %% [markdown]
-# Request a colorbar when you want the intensity scale to be explicit:
+# For 2D data where both axes are numerical. Request a colorbar to show
+# the intensity scale explicitly:
 
 # %%
 _ = ds.plot_image(colorbar=True)
@@ -86,13 +98,8 @@ _ = ds.plot_image(colorbar=True)
 # %% [markdown]
 # ## Contour Plot
 #
-# For continuous data with smooth transitions:
-
-# %%
-_ = ds.plot_contour()
-
-# %% [markdown]
-# Contour plots also support colorbars:
+# Contours show selected intensity levels. A colorbar makes those levels
+# easier to interpret:
 
 # %%
 _ = ds.plot_contour(colorbar=True)
@@ -131,23 +138,13 @@ _ = ds.plot_contour(
 # %% [markdown]
 # ## Filled Contour / Image-like Plot
 #
-# For image-like filled rendering, use `plot_contourf()` or `plot_image()`:
+# For image-like filled rendering, use `plot_contourf()` or `plot_image()`.
+# In this version, both use filled-contour rendering. The selected levels
+# determine the drawn intensity range; a blank or uniform region is not by
+# itself proof of a measured zero. Inspect the mask and levels as needed.
 
 # %%
 _ = ds.plot_contourf(colorbar=True)
-
-# %% [markdown]
-# ## Decision Guide
-#
-# | Method | Use When |
-# |--------|----------|
-# | `plot()` / `plot_lines()` | Showing spectra, time series, or stacked traces |
-# | `plot_pen()` / `plot_scatter()` / `plot_bar()` | Explicit 1D line, marker, or bar rendering |
-# | `plot_image()` | 2D field with spatial x/y axes |
-# | `plot_contour()` | Smooth visualization of continuous 2D data |
-# | `plot_contourf()` | Filled, image-like contour rendering |
-# | `plot_surface()` | 3D perspective view of 2D data |
-# | `plot_waterfall()` | 3D-style waterfall representation |
 
 # %% [markdown]
 # ## Surface Plot
@@ -188,12 +185,13 @@ _ = scp.plot_multiple(
 # own panel rather than being overlaid.
 
 # %%
-_ = scp.multiplot([ds[0], ds[5], ds[10], ds[15]], nrows=2, ncols=2, method="pen")
+_ = scp.multiplot([ds[0], ds[5], ds[10], ds[15]], nrow=2, ncol=2, method="pen")
 
 # %% [markdown]
 # ## Combining with Options
 #
-# All plot methods accept the same customization options:
+# Common options such as limits and figure size work across geometries.
+# Check the chosen method for its geometry-specific options:
 
 # %%
 _ = ds.plot_image(
@@ -220,3 +218,8 @@ _ = ds.plot_image(
 # `plot_image()` is not deprecated: it remains a supported explicit helper for
 # image-style plotting, alongside `plot_contourf()`. Choose the name that makes
 # your intent clearer.
+
+# %% [markdown]
+# Short examples: [plot types](../../gettingstarted/examples/gallery/auto_examples_core/d_plotting/plot_plot_types.rst),
+# [1D complex components and masks](../../gettingstarted/examples/gallery/auto_examples_core/d_plotting/plot_1d_options.rst)
+# and [2D projections](../../gettingstarted/examples/gallery/auto_examples_core/d_plotting/plot_2d_projections.rst).

@@ -3,6 +3,13 @@
 Import & Export
 ***************
 
+Choose a starting point:
+
+- **Load measurements:** follow :doc:`import`, then find a format in the
+  :doc:`reader catalog <readers>` or the :doc:`IR tutorials <importIR>`.
+- **Keep your work or share data:** use :doc:`export` to choose between native
+  storage, NetCDF and exchange formats such as CSV.
+
 .. seealso::
 
    :doc:`Reader examples </gettingstarted/examples/gallery/auto_examples_core/c_importer/index>`
@@ -15,4 +22,5 @@ Import & Export
 
    import
    readers
+   export
    importIR

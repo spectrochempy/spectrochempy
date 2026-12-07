@@ -7,7 +7,8 @@ Choose a fitting workflow for your data. The pages below cover linear
 regression, composable one-dimensional models, historical scripts and the
 existing multidimensional fitting routes.
 
-For one-dimensional nonlinear fitting, start with the Python models guide.
+For one-dimensional nonlinear fitting, start with the complete
+:doc:`two-peak fitting walkthrough <fitting_quickstart>`, then use the Python models guide.
 It describes model composition, parameters and links, units, results and
 uncertainties, as well as the explicit ``continuous-1`` script dialect.
 The linear regression tutorial also documents historical COMMON scripts and
@@ -22,6 +23,7 @@ separate conventions; additive Python ``Model`` composition is currently 1D.
 .. toctree::
    :maxdepth: 1
 
+   First fit: two peaks and a background <fitting_quickstart>
    Python models, parameters and constraints <python_models>
    Linear regression and historical scripts <fitting>
    Joint spectral and evolution models <global_fitting>

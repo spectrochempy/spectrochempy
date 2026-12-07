@@ -8,43 +8,39 @@
 Apply built-in plotting styles
 ==============================
 
-This example shows how to switch between built-in plotting styles for a single
-dataset without changing the plotting code itself.
+Use a style for one plotting call, then combine it with explicit options.
+The :doc:`style guide </userguide/plotting/styles>` covers available themes
+and custom style files. The :doc:`preferences guide
+</userguide/plotting/preferences>` explains persistent defaults.
 """
 
 import spectrochempy as scp
 
 # %%
-# Inspect available styles
-# -------------------------
-dataset = scp.read("irdata/nh4y-activation.spg")[0]
-
-styles_dir = scp.pathclean(scp.preferences.stylesheets)
-available_styles = sorted(f.stem for f in styles_dir.glob("*.mplstyle"))
-print(available_styles[:8])
+# Inspect one measured spectrum
+# ------------------------------
+spectrum = scp.omnic.read("irdata/nh4y-activation.spg")[0].squeeze()
+spectrum
 
 # %%
-# Apply a style to one plot only
-# -------------------------------
-_ = dataset.plot(style="grayscale")
+# Apply a style to one call
+# --------------------------
+_ = spectrum.plot(style="grayscale", title="Grayscale style", figsize=(7, 3))
 
 # %%
-# Combine style with plot options
-# --------------------------------
-_ = dataset.plot(style="grayscale", xlim=(1800, 1500), grid=True)
-
-# %%
-# Change defaults via preferences
-# --------------------------------
-original_style = scp.preferences.style
-scp.preferences.style = "ggplot"
-_ = dataset.plot()
-scp.preferences.style = original_style
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+# Combine a style with explicit options
+# --------------------------------------
+_ = spectrum.plot(
+    style="classic",
+    linewidth=1.5,
+    grid=True,
+    title="Classic style with explicit options",
+    figsize=(7, 3),
+)
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

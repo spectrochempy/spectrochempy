@@ -117,12 +117,10 @@
 # <summary>Show code for the figure</summary>
 #
 # ```python
-# import numpy as np
-#
 # import spectrochempy as scp
 #
-# p = scp.Coord(np.geomspace(1e-4, 10, 200), title="pressure", units="torr", rounding=False)
-# X = scp.NDDataset(np.zeros((200, 1)), coordset=[p, [0.0]])
+# p = scp.Coord(scp.geomspace(1e-4, 10, 200), title="pressure", units="torr", rounding=False)
+# X = scp.zeros((200, 1), coordset=[p, [0.0]])
 # K = scp.iris.IrisKernel(X, "langmuir", q=[-8, 0, 9]).kernel
 # _ = K[:, 1:-1].T.plot(xscale="log", colorbar=True)
 # ```
@@ -248,7 +246,7 @@
 # %%
 import spectrochempy as scp
 
-spectra = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG")
+spectra = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG")
 pressures = [
     0.003,
     0.004,
@@ -274,6 +272,9 @@ pressure = scp.Coord(pressures, title="pressure", units="torr")
 spectra.y = [spectra.y.copy(), pressure]
 spectra.y.select(2)
 spectra = spectra[:, 2250.0:1950.0]
+spectra
+
+# %%
 _ = spectra.plot(colorbar=True)
 
 # %% [markdown]
@@ -299,6 +300,9 @@ _ = unregularized.result.f[0].plot_contour(equal_aspect=False)
 # %%
 scan = scp.iris.IRIS(reg_par=[-10, 1, 12])
 _ = scan.fit(spectra, kernel)
+scan.result
+
+# %%
 _ = scan.plotlcurve(title="Fixed scan of regularization strengths")
 _ = scan.result.f[6].plot_contour(equal_aspect=False)
 
@@ -306,14 +310,17 @@ _ = scan.result.f[6].plot_contour(equal_aspect=False)
 # ### 4. Refine the search and inspect the reconstruction
 #
 # Search within a narrower range around the bend. The default NNLS solver
-# reports the selected strength and its index when logging is set to INFO.
+# exposes the evaluated strengths and their diagnostics in the result.
 # For these bounds the search selects about $7.45 \times 10^{-5}$ at index 9.
 # Use the index reported by your fit to select the matching distribution
 # and reconstruction.
 
 # %%
-adaptive = scp.iris.IRIS(reg_par=[-6, -4], log_level="INFO")
+adaptive = scp.iris.IRIS(reg_par=[-6, -4])
 _ = adaptive.fit(spectra, kernel)
+adaptive.result
+
+# %%
 _ = adaptive.plotlcurve(title="Adaptive search")
 
 # %% [markdown]
@@ -325,13 +332,14 @@ _ = adaptive.plotlcurve(title="Adaptive search")
 # %%
 result = adaptive.result
 selected_index = 9
-print(
-    "λ, RSS, SM:",
-    result.lambdas.data[selected_index],
-    result.RSS[selected_index],
-    result.SM[selected_index],
+scp.Meta(
+    selected_index=selected_index,
+    regularization_strength=str(result.lambdas[selected_index].values),
+    residual_sum_squares=float(result.RSS[selected_index]),
+    distribution_roughness=float(result.SM[selected_index]),
 )
-print(result.parameters)
+
+# %%
 _ = result.f[selected_index].plot_contour(equal_aspect=False)
 _ = adaptive.plot_merit(index=selected_index)
 

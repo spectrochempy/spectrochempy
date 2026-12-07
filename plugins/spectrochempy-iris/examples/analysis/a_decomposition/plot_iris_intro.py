@@ -3,7 +3,7 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-# ruff: noqa: D205, D400, D415
+# ruff: noqa: B018, D205, D400, D415
 
 """
 Plot the IRIS distribution for CO adsorption
@@ -21,7 +21,7 @@ import spectrochempy as scp
 
 # %%
 # Read the CO stretching region and set the pressure of each spectrum in torr.
-spectra = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG")[:, 2250.0:1950.0]
+spectra = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG")[:, 2250.0:1950.0]
 pressures = [
     0.003,
     0.004,
@@ -43,7 +43,12 @@ pressures = [
     0.905,
     1.004,
 ]
-spectra.y = scp.Coord(pressures, title="pressure", units="torr")
+pressure = scp.Coord(pressures, title="pressure", units="torr")
+spectra.y = [spectra.y.copy(), pressure]
+spectra.y.select(2)
+spectra
+
+# %%
 _ = spectra.plot(colorbar=True)
 
 # %%
@@ -51,4 +56,14 @@ _ = spectra.plot(colorbar=True)
 kernel = spectra.iris.kernel_matrix(kernel_type="langmuir", q=[-8, -1, 50])
 analysis = scp.iris.IRIS(reg_par=[-4, -4, 1])
 _ = analysis.fit(spectra, kernel)
+analysis.result
+
+# %%
 _ = analysis.result.f[0].plot_contour()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

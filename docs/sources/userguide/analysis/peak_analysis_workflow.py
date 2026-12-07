@@ -41,8 +41,6 @@
 # bridge between detection and fitting.
 
 # %%
-from tempfile import TemporaryDirectory
-
 import spectrochempy as scp
 
 # %% [markdown]
@@ -131,6 +129,8 @@ table.columns
 # dependency such as pandas.
 
 # %%
+from tempfile import TemporaryDirectory
+
 with TemporaryDirectory() as tmpdir:
     csv_path = scp.pathclean(tmpdir) / "nh4y-oh-peaks.csv"
     _ = table.to_csv(csv_path)

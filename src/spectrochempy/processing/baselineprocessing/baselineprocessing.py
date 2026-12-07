@@ -113,8 +113,8 @@ class Baseline(AnalysisConfigurable):
     - ``'snip'`` : Simple Non-Iterative Peak (SNIP) detection algorithm
       (:cite:`ryan:1988`).
     - ``'distribution'`` : Experimental automatic signal/noise classification,
-      segment interpolation and mean smoothing (Wang et al., 2013,
-      DOI 10.1021/ac303233c, Supporting Information S5-S7). The half-width
+      segment interpolation and mean smoothing (:cite:t:`wang:2013`,
+      Supporting Information S5-S7). The half-width
       ``distribution_width`` is in sample points, not coordinate units. Only
       finite real unmasked 1D or row-wise 2D data on a regular grid are supported;
       multivariate, LLS and breakpoints are unsupported. Broad weak peaks can

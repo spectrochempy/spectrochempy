@@ -183,13 +183,8 @@ def correlation_spectroscopy(
 
     References
     ----------
-    I. Noda, "Generalized Two-Dimensional Correlation Method Applicable to
-    Infrared, Raman, and Other Types of Spectroscopy", Applied Spectroscopy
-    47, 1329–1336 (1993), https://doi.org/10.1366/0003702934067694.
-
-    I. Noda, "Two-Dimensional Correlation Analysis of Unevenly Spaced Spectral
-    Data", Applied Spectroscopy 57, 1049–1051 (2003),
-    https://doi.org/10.1366/000370203322259039.
+    :cite:t:`noda:1993` introduces the generalized correlation method.
+    :cite:t:`noda:2003` extends it to unevenly spaced spectral data.
     """
     if not isinstance(dataset, NDDataset):
         raise TypeError("dataset must be an NDDataset")

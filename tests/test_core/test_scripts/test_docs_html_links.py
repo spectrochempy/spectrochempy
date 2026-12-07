@@ -77,8 +77,18 @@ def test_empty_build_is_not_a_success(tmp_path):
     ],
 )
 @pytest.mark.parametrize("include_gallery", [False, True])
-def test_document_heading_anchors_remain_rendered(source, anchors, include_gallery):
+def test_document_heading_anchors_remain_rendered(
+    source, anchors, include_gallery, monkeypatch
+):
     docutils = pytest.importorskip("docutils.core")
+    nodes = pytest.importorskip("docutils.nodes")
+    roles = pytest.importorskip("docutils.parsers.rst.roles")
+
+    def doc_role(name, rawtext, text, lineno, inliner, options=None, content=None):
+        return [nodes.inline(rawtext, text)], []
+
+    monkeypatch.setitem(roles._roles, "doc", doc_role)
+    monkeypatch.setitem(roles._roles, "ref", doc_role)
     jinja2 = pytest.importorskip("jinja2")
     text = (SCRIPT.parents[1] / "sources" / source).read_text(encoding="utf-8")
     text = jinja2.Template(text, undefined=jinja2.StrictUndefined).render(

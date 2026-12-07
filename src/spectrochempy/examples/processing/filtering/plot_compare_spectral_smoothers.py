@@ -103,3 +103,10 @@ comparison.y = scp.Coord(labels=["Reference", "Raw", *results])
 comparison.title = reference.title
 comparison = comparison[:, 1063.25:1086.75]
 _ = comparison.plot(method="lines", legend=True)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

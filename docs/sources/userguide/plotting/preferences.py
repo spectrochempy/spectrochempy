@@ -17,104 +17,91 @@
 # %% [markdown]
 # # Plotting Preferences
 #
-# While keyword arguments customize individual plots, preferences control
-# persistent defaults that affect all future plots in the current session and the following ones.
-
-# %% [markdown]
+# Keyword arguments customize one plot. Preferences change defaults for
+# subsequent plots and are persisted for later sessions. Start with per-call
+# options when you only need one figure to look different.
+#
 # ## Accessing Preferences
+#
+# Inspect a compact snapshot without printing the entire configuration.
 
 # %%
 import spectrochempy as scp
 
 prefs = scp.preferences
-
-# %% [markdown]
-# Preferences are organized by category. The most commonly used are:
-
-# %%
-print("Figure size:", prefs.figure.figsize)
-print("Default colormap:", prefs.colormap)
-print("Font family:", prefs.font.family)
-print("Current style:", prefs.style)
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
+scp.Meta(
+    figure_size=list(prefs.figure.figsize),
+    colormap=prefs.colormap,
+    font_family=prefs.font.family,
+    style=prefs.style,
+)
 
 # %% [markdown]
 # ## Changing Defaults
 #
-# Set a preference once; it affects all subsequent plots:
+# This opt-in snippet changes persistent defaults. Keep the values you need
+# to restore rather than calling a full reset as routine cleanup.
+#
+# ```python
+# original_cmap = prefs.colormap
+# original_figsize = list(prefs.figure.figsize)
+# try:
+#     prefs.colormap = "magma"
+#     prefs.figure.figsize = (8, 4)
+#     _ = ds.plot_image()
+# finally:
+#     prefs.colormap = original_cmap
+#     prefs.figure.figsize = original_figsize
+# ```
+#
+# The executed illustration below uses the equivalent per-call options, so
+# running this notebook does not change your plotting defaults. The selected
+# spectrum series is unchanged.
 
 # %%
-ds = scp.read("irdata/nh4y-activation.spg")
-
-# %%
-# Save original values for later restoration
-original_cmap = prefs.colormap
-original_figsize = prefs.figure.figsize
-
-# %%
-# Change defaults
-prefs.colormap = "magma"
-prefs.figure.figsize = (8, 4)
-
-# %% [markdown]
-# Now all plots use these new defaults. The figure size applies to every plot,
-# while `prefs.colormap` applies to image and contour plots:
-
-# %%
-_ = ds.plot()
-
-# %%
-_ = ds.plot_image()
+_ = ds.plot_image(cmap="magma", figsize=(8, 4))
 
 # %% [markdown]
 # ## Resetting to Defaults
-
-# %%
-# Restore original values
-prefs.colormap = original_cmap
-prefs.figure.figsize = original_figsize
-
-# %% [markdown]
-# Alternatively, reset all plotting preferences to defaults:
-
-# %%
-prefs.reset()
-
-# %% [markdown]
+#
+# `prefs.reset()` resets all plotting preferences and removes the saved ones.
+# It restores the default `scpy` style; it does not restore an arbitrary prior
+# user configuration. Use it deliberately when you want that complete reset:
+#
+# ```python
+# prefs.reset()
+# ```
+#
+# These persistent-setting snippets are not executed automatically by the
+# notebook. They are separate from the per-call plotting examples.
+#
 # ## Common Preferences
 #
 # | Preference | Description |
-# |------------|-------------|
-# | `prefs.colormap` | Default colormap for plots ("auto" for automatic selection) |
-# | `prefs.colormap_sequential` | Default sequential colormap (e.g., "viridis") |
-# | `prefs.colormap_diverging` | Default diverging colormap (e.g., "RdBu_r") |
-# | `prefs.figure.figsize` | Default figure (width, height) |
-# | `prefs.font.family` | Font family (sans-serif, serif, monospace) |
-# | `prefs.font.size` | Default font size |
-# | `prefs.axes.grid` | Show grid by default |
+# | --- | --- |
+# | `prefs.colormap` | Colormap policy or an explicit default colormap |
+# | `prefs.colormap_sequential` | Sequential colormap used by automatic selection |
+# | `prefs.colormap_diverging` | Diverging colormap used by automatic selection |
+# | `prefs.figure.figsize` | Figure width and height in inches |
+# | `prefs.font.family` | Font family |
+# | `prefs.font.size` | Font size |
+# | `prefs.axes.grid` | Grid visibility |
 # | `prefs.style` | Default visual style |
-
-# %% [markdown]
-# Example: setting font and colormap:
-
-# %%
-prefs.font.family = "serif"
-prefs.colormap_sequential = "plasma"
-_ = ds.plot()
+#
+# For a single figure, pass explicit options instead:
 
 # %%
-# Reset for other examples
-prefs.reset()
+_ = ds.plot(style="serif", cmap="plasma", figsize=(7, 3))
 
 # %% [markdown]
 # ## Group Access
 #
-# Preferences can be accessed by group. For example, all line-related preferences:
+# Groups provide focused views. Their existing rich representations show the
+# available keys and values without a long console listing.
 
 # %%
 prefs.lines
-
-# %% [markdown]
-# Or all font-related preferences:
 
 # %%
 prefs.font
@@ -122,20 +109,21 @@ prefs.font
 # %% [markdown]
 # ## Getting Help
 #
-# Get help on a specific preference:
-
-# %%
-prefs.help("colormap")
-
-# %% [markdown]
+# The public helper prints the description and current/default values for a
+# setting when you request it:
+#
+# ```python
+# prefs.help("colormap")
+# ```
+#
+# `prefs.list_all()` prints the complete reference. Use it for inspection,
+# rather than adding that full listing to every notebook execution.
+#
 # ## The Mental Model
 #
-# - **Keyword arguments** (`ds.plot(cmap="magma")`) → single plot
-# - **Preferences** (`prefs.colormap = "magma"`) → all future plots
-# - **Style** (`ds.plot(style="grayscale")`) → appearance theme
+# - `ds.plot(cmap="magma")`: option for this plot.
+# - `prefs.colormap = "magma"`: persistent default for subsequent plots.
+# - `ds.plot(style="grayscale")`: theme for this plotting call.
 #
-# Use preferences for session-long defaults; kwargs for one-off changes.
-
-# %% [markdown]
-# To list all available preferences with their current and default values,
-# run `prefs.list_all()`.
+# See [styles](styles.ipynb) for style snapshots and
+# [customization](customization.ipynb) for per-call options.

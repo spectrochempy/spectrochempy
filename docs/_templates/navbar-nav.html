@@ -1,16 +1,17 @@
 {% set sections = [
+  ('Home', root_doc | default('index')),
   ('Getting started', 'gettingstarted/index'),
   ('Guides', 'userguide/index'),
   ('API', 'reference/navigation' if include_api and hasdoc('reference/navigation') else 'reference/glossary'),
   ('Examples', 'gettingstarted/examples/index'),
   ('About', 'credits/index')
 ] %}
-<nav aria-label="{{ _('Main navigation') }}">
+<nav class="scp-header-navigation" aria-label="{{ _('Main navigation') }}">
   <ul class="bd-navbar-elements navbar-nav">
     {% for label, target in sections %}
       {% if hasdoc(target) %}
-        <li class="nav-item{% if section_title == label %} current active{% endif %}">
-          <a class="nav-link{% if section_title == label %} active{% endif %}" href="{{ pathto(target) }}"{% if pagename == target %} aria-current="page"{% endif %}>{{ label }}</a>
+        <li class="nav-item{% if pagename == target or section_title == label %} current active{% endif %}">
+          <a class="nav-link{% if pagename == target or section_title == label %} active{% endif %}" href="{{ pathto(target) }}"{% if pagename == target %} aria-current="page"{% endif %}>{{ label }}</a>
         </li>
       {% endif %}
     {% endfor %}

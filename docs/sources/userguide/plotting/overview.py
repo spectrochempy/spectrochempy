@@ -17,16 +17,10 @@
 # %% [markdown]
 # # Plotting Overview
 #
-# SpectroChemPy plotting is designed to be:
+# Inspect the dataset, choose the geometry, then decide whether to overlay
+# curves or use separate panels. Plot labels are derived from coordinates,
+# titles and units; check that metadata before interpreting the figure.
 #
-# - **Automatic** – sensible defaults are chosen for you.
-# - **Consistent** – similar data produces similar visuals.
-# - **Customizable** – override anything locally or globally.
-# - **Style-driven** – visual appearance can be changed without rewriting code.
-#
-# In most cases, plotting your data requires only one line.
-
-# %% [markdown]
 # ## Your First Plot
 #
 # Once a dataset is loaded, simply call the `plot()` method:
@@ -34,12 +28,13 @@
 # %%
 import spectrochempy as scp
 
-ds = scp.read("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
+ds
+
+# %%
 _ = ds.plot()
 
 # %% [markdown]
-# That’s it.
-#
 # Here SpectroChemPy automatically:
 #
 # - Detects that the dataset is 2D and chooses the default stacked-lines geometry.
@@ -48,6 +43,81 @@ _ = ds.plot()
 # - Adjusts layout and scaling.
 #
 # In most situations, no additional configuration is needed.
+
+# %% [markdown]
+# ## A single spectrum
+#
+# Select one row and squeeze its singleton dimension. The rich output shows
+# the spectral coordinate and units used for the labels.
+
+# %%
+first = ds[0].squeeze()
+last = ds[-1].squeeze()
+first
+
+# %%
+_ = first.plot(figsize=(7, 3))
+
+# %% [raw] raw_mimetype="text/restructuredtext"
+# .. _plotting-overlays-and-panels:
+
+# %% [markdown]
+# ## Overlays and separate panels
+#
+# `plot_multiple()` puts several spectra on the same axes. Keep comparable
+# coordinates and signal units when interpreting an overlay. This example
+# uses the first and last measured spectra without changing their values.
+
+# %%
+_ = scp.plot_multiple(
+    [first, last],
+    labels=["First spectrum", "Last spectrum"],
+    method="pen",
+    legend="best",
+    figsize=(7, 3),
+)
+
+# %% [markdown]
+# `multiplot()` creates a grid instead. Each panel keeps its own axes. These
+# are different layouts, rather than alternative names for the same operation.
+
+# %%
+_ = scp.multiplot(
+    [first, last],
+    labels=["First spectrum", "Last spectrum"],
+    method="pen",
+    ncol=2,
+    figsize=(9, 3),
+)
+
+# %% [markdown]
+# ## Save the finished figure
+#
+# Pass `output` to the plotting call. The extension selects the file format;
+# the complete figure is saved after legends and panels are drawn. Use an
+# existing destination directory for a persistent export. This demonstration
+# uses a temporary directory, removed when the context ends, so it leaves no
+# example file in your working folder.
+
+# %%
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as folder:
+    destination = scp.pathclean(folder) / "comparison.svg"
+    _ = scp.plot_multiple(
+        [first, last],
+        labels=["First spectrum", "Last spectrum"],
+        method="pen",
+        legend="best",
+        output=destination,
+        show=False,
+    )
+
+# %% [markdown]
+# `show=False` skips SCP's explicit display step. Notebook backends can still
+# render the figure inline. In a downloaded Python script, use `scp.show()`
+# after plotting to display figure windows with an interactive backend.
+# See [advanced plotting](advanced.ipynb) for export options and panel layouts.
 
 # %% [markdown]
 # ## Automatic Plot Type Selection
@@ -189,6 +259,5 @@ _ = ds.plot(style="grayscale")
 #   grid of axes.
 # - `scp.preferences` changes defaults persistently.
 #
-# Everything else is optional.
-#
-# In the following sections, we will explore how to customize plots in more detail.
+# Continue with [customization](customization.ipynb), [plot types](plot_types.ipynb)
+# or [styles](styles.ipynb) for the corresponding settings.

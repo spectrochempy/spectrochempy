@@ -60,3 +60,10 @@ shape: SigmoidModel
 """
 scripted = scp.Optimize(script=script, bounds_mode="native").fit(observed)
 print(scripted.script)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

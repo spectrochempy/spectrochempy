@@ -1,4 +1,4 @@
-# ruff: noqa: D205, D400, D415, T201
+# ruff: noqa: B018, D205, D400, D415, T201
 """
 Fit native profiles with explicit centers and logarithmic widths
 ======================================================================
@@ -7,8 +7,13 @@ Fit a frequency-by-delay recovery grid with native Gaussian and recovery
 profiles. The center remains linear with an explicit origin; width and recovery
 time use logarithmic coordinates. Height is the limiting spectral peak height
 in volts, width is FWHM in hertz, and time is in seconds.
+See the :doc:`ND parameter guide </userguide/analysis/nd_log_parameters>`
+for the coordinate contract and supported fitting routes.
 """
 
+# %%
+# Prepare a recovery series
+# --------------------------
 import spectrochempy as scp
 
 frequency = scp.Coord.linspace(-5, 5, 41, units="Hz", rounding=False)
@@ -28,6 +33,9 @@ observed = scp.simulate_peaks(
 )
 observed += scp.normal(scale=0.002, size=grid.shape, seed=42, units="V")
 observed[2:4, 5:8] = scp.MASKED
+# %%
+# Fit the center, width and recovery time
+# ---------------------------------------
 fit = scp.Optimize(
     peaks=[
         {
@@ -84,3 +92,10 @@ _ = scp.plot_multiple(
     method="pen",
 )
 _ = fit.result.residuals.plot(method="lines", colorbar=True, title="Residuals")
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

@@ -3,101 +3,49 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-# ruff: noqa
-
+# ruff: noqa: B018, D205, D400, D415
 """
-EFA (Keller and Massart original example)
-=========================================
+Inspect EFA on a simulated two-component mixture
+================================================
 
-In this example, we perform the Evolving Factor Analysis of a TEST dataset
-(ref. Keller and Massart, Chemometrics and Intelligent Laboratory Systems,
-12 (1992) 209-224 )
-
+Keep the Keller–Massart test construction :cite:t:`keller:1991`. See the
+:doc:`initial-profile guide </userguide/analysis/initialization>` for the known
+profiles, spectral inputs, backward diagnostics and cutoff illustration.
 """
 
-# sphinx_gallery_thumbnail_number = 5
-
-# %%
 import spectrochempy as scp
 
-
 # %%
-# Generate a test dataset
-# -----------------------
-# 1) simulated chromatogram
-# ~~~~~~~~~~~~~~~~~~~~~~~~~
-
-t = scp.Coord.arange(15, units="minutes", title="time")  # time coordinates
-c = scp.Coord(range(2), title="components")  # component coordinates
-
-dsc = scp.zeros((2, 15), coords=[c, t])
-dsc[0, 3:8] = [1, 3, 6, 3, 1]  # compound 1
-dsc[1, 5:11] = [1, 3, 5, 3, 1, 0.5]  # compound 2
-
-_ = dsc.plot(title="concentration")
-
-# %%
-# 2) absorption spectra
-# ~~~~~~~~~~~~~~~~~~~~~~
-
-spec = [[2.0, 3.0, 4.0, 2.0], [3.0, 4.0, 2.0, 1.0]]
+# Build the original noisy mixture
+# --------------------------------
+t = scp.Coord.arange(15, units="minutes", title="time")
+c = scp.Coord(range(2), title="components")
+profiles = scp.zeros((2, 15), coords=[c, t])
+profiles[0, 3:8] = [1, 3, 6, 3, 1]
+profiles[1, 5:11] = [1, 3, 5, 3, 1, 0.5]
 w = scp.Coord.arange(1, 5, 1, units="nm", title="wavelength")
-
-dss = scp.NDDataset(data=spec, coords=[c, w])
-_ = dss.plot(title="spectra")
-
-# %%
-# 3) simulated data matrix
-# ~~~~~~~~~~~~~~~~~~~~~~~~
-
-dataset = scp.dot(dsc.T, dss)
+spectra = scp.NDDataset([[2.0, 3.0, 4.0, 2.0], [3.0, 4.0, 2.0, 1.0]], coords=[c, w])
+dataset = scp.dot(profiles.T, spectra)
 dataset += scp.normal(scale=0.1, size=dataset.shape, seed=42)
 dataset.title = "intensity"
-
-_ = dataset.plot(title="calculated dataset")
+dataset
 
 # %%
-# 4) evolving factor analysis (EFA)
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-efa = scp.EFA()
+# Inspect evolving factors
+# -------------------------
+efa = scp.EFA(n_components=2, cutoff=None)
 _ = efa.fit(dataset)
+efa.result
 
 # %%
-# Plots of the log(EV) for the forward and backward analysis
-#
 _ = efa.f_ev.T.plot(yscale="log", legend=efa.f_ev.k.labels)
 
 # %%
-_ = efa.b_ev.T.plot(yscale="log", legend=efa.b_ev.k.labels)
-
-# %%
-# Looking at these EFA curves, it is quite obvious that only two components
-# are really significant, and this corresponds to the data that we have in
-# input.
-# We can consider that the third EFA components is mainly due to the noise,
-# and so we can use it to set a cut of values
-n_pc = efa.n_components = 2
-
-efa.cutoff = efa.f_ev[:, n_pc].max()
-f2 = efa.f_ev[:, :n_pc]
-b2 = efa.b_ev[:, :n_pc]
-
-# %%
-# plot forward and backward EFA curves together without concatenating datasets,
-# which would emit a coordinate warning here.
-_ = f2.T.plot(yscale="log")
-_ = b2.T.plot(yscale="log", clear=False)
-
-# %%
-# Get the abstract concentration profile based on the FIFO EFA analysis
-#
-C = efa.transform()
-_ = C.T.plot(title="EFA concentration")
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+_ = efa.transform().T.plot(title="EFA concentration")
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

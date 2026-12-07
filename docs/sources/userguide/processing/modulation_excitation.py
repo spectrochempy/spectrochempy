@@ -138,6 +138,9 @@ concentration_profiles.title = "concentration"
 #    </details>
 
 # %%
+concentration_profiles
+
+# %%
 _ = concentration_profiles[: 10 * n_spectra_per_cycle].T.plot(
     labels=kinetics.species, legend="best"
 )
@@ -162,11 +165,25 @@ _ = concentration_profiles[: 10 * n_spectra_per_cycle].T.plot(
 wavenumber = scp.Coord.linspace(1500, 1800, 301, title="wavenumber", units="cm^-1")
 pure_spectra = scp.stack(
     [
-        scp.gaussian(wavenumber, pos=pos, width=30, normalized=False)
+        scp.gaussian(
+            wavenumber,
+            center=pos,
+            height=1,
+            sigma=30 / 2.3548,
+            axis_unit="cm^-1",
+            signal_unit="dimensionless",
+        )
         for pos in (1610, 1640, 1670)
     ]
 )
-background = 20 * scp.gaussian(wavenumber, pos=1650, width=150, normalized=False)
+background = 20 * scp.gaussian(
+    wavenumber,
+    center=1650,
+    height=1,
+    sigma=150 / 2.3548,
+    axis_unit="cm^-1",
+    signal_unit="dimensionless",
+)
 
 spectra = scp.dot(concentration_profiles, pure_spectra) + background + 2
 spectra += scp.normal(scale=0.01, size=spectra.shape, seed=42)
@@ -177,6 +194,9 @@ spectra.units = "absorbance"
 # .. raw:: html
 #
 #    </details>
+
+# %%
+spectra
 
 # %%
 _ = spectra[-n_spectra_per_cycle:].plot(colorbar=True)
@@ -197,6 +217,9 @@ _ = spectra[-n_spectra_per_cycle:].plot(colorbar=True)
 n_skipped_cycles = 10
 steady_state = spectra[n_skipped_cycles * n_spectra_per_cycle :]
 fundamental = scp.PSD(n_spectra_per_cycle=n_spectra_per_cycle).transform(steady_state)
+fundamental.prs
+
+# %%
 _ = fundamental.prs.plot(colorbar=True)
 
 # %% [markdown]
@@ -242,7 +265,13 @@ _ = scp.plot_multiple(
 # phase lag, which is the in-phase angle.
 
 # %%
+fundamental.amplitude
+
+# %%
 _ = fundamental.amplitude.plot()
+
+# %%
+fundamental.phase_lag
 
 # %%
 _ = fundamental.phase_lag.plot()
@@ -267,6 +296,9 @@ _ = fundamental.phase_lag.plot()
 second = scp.PSD(harmonic=2, n_spectra_per_cycle=n_spectra_per_cycle).transform(
     steady_state
 )
+second.prs
+
+# %%
 _ = second.prs.plot(colorbar=True)
 
 # %% [markdown]
@@ -280,7 +312,9 @@ _ = second.prs.plot(colorbar=True)
 # ## Explore experimental data
 #
 # The [Raman modulation gallery example](../../gettingstarted/examples/gallery/auto_examples_processing/modulation_excitation/plot_raman_modulation.rst)
-# shows experimental spectra in the time and phase domains.
+# shows experimental spectra in the time and phase domains. The
+# [detailed experimental workflow](modulation_raman.ipynb) retains the full
+# cycle-block, Fourier and nominal-stimulus comparisons.
 
 # %% [raw] raw_mimetype="text/restructuredtext"
 # The `MES demo notebook by Arnaud Travert

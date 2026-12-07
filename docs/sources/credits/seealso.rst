@@ -3,79 +3,108 @@
 See also
 ========
 
-SpectroChemPy is built on top of the broader scientific Python ecosystem.
-Depending on your needs, the following projects may also be of interest.
+The projects below cover different parts of a spectroscopic workflow:
+working with instrumental data, processing spectra, building chemometric
+models, or exploring results through graphical interfaces. Follow the project
+links for documentation and the citations for their published descriptions.
+This selection is not exhaustive.
+
+Spectroscopy frameworks and tools
+---------------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Project
+     - What to explore
+   * - `HyperSpy <https://hyperspy.org/>`__
+     - Multidimensional signals with calibrated navigation and signal axes,
+       metadata, visualization, modelling and decomposition
+       :cite:p:`delapena:2026`.
+   * - `ASpecD <https://docs.aspecd.de/>`__
+     - Spectroscopic data processing with structured histories and
+       executable recipes :cite:p:`popp:2022`.
+   * - `RamanSPy <https://ramanspy.readthedocs.io/en/stable/>`__
+     - Raman data containers, preprocessing and analysis workflows
+       :cite:p:`georgiev:2024`.
+   * - `Rampy <https://rampy.readthedocs.io/en/latest/>`__
+     - Processing Raman, infrared and X-ray absorption spectra
+       :cite:p:`lelosq:2018`.
+   * - `nmrglue <https://www.nmrglue.com/>`__
+     - Reading, processing and analysing multidimensional NMR data
+       :cite:p:`helmus:2013`.
+   * - `nmrglue-ng <https://nmrglue-ng.readthedocs.io/stable/>`__
+     - Our maintained fork of nmrglue
+       (`source code <https://github.com/spectrochempy/nmrglue-ng>`__), used by
+       the optional :doc:`NMR plugin </userguide/plugins/nmr>`.
+       The Python import remains ``nmrglue``.
+   * - `SPIKE <https://github.com/spike-project/spike>`__
+     - Fourier-transform spectroscopy processing, including NMR and
+       mass spectrometry :cite:p:`chiron:2016`.
+
+Chemometric modelling
+---------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Project
+     - What to explore
+   * - `pyMCR <https://pages.nist.gov/pyMCR/>`__
+     - Multivariate curve resolution with alternating regression and
+       configurable regressors and constraints :cite:p:`camp:2019`.
+   * - `mdatools <https://mdatools.com/docs/>`__ (R)
+     - Chemometric modelling, calibration and validation results through
+       an R interface :cite:p:`kucheryavskiy:2020`.
+   * - `chemotools <https://chemotools.org/>`__ (Python)
+     - Spectral preprocessing components that compose with scikit-learn
+       estimators and pipelines :cite:p:`lopez:2024`.
 
 Graphical data analysis
 -----------------------
 
-If you are looking for a graphical user interface for exploratory data
-analysis, chemometrics, and spectroscopy, consider:
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
 
-- `Orange <https://orange.biolab.si/>`__
-- `Orange-Spectroscopy <https://orange-spectroscopy.readthedocs.io/en/latest/>`__
+   * - Project
+     - What to explore
+   * - `Orange <https://orange.biolab.si/>`__ with
+       `Orange Spectroscopy <https://orange-spectroscopy.readthedocs.io/en/latest/>`__
+     - Visual workflows for spectral processing and exploratory analysis
+       :cite:p:`toplak:2017`.
+   * - `Quasar <https://quasar.codes/>`__
+     - An Orange-based distribution of analysis toolboxes with
+       spectroscopy tools and visual workflows :cite:p:`toplak:2021`.
+   * - `Chemometrics Web Apps <https://www.ltapuerj.com.br/cwa>`__
+     - Guided R/Shiny applications for data handling, dimensionality
+       reduction and exploratory analysis, and synthetic sampling for
+       class balancing
+       :cite:p:`darze:2022,darze:2023,siqueira:2026`.
 
-Orange provides an interactive workflow-based environment, while
-Orange-Spectroscopy adds tools dedicated to spectral data analysis.
+.. _labeled-scientific-arrays:
+.. _scientific-computing-foundations:
+.. _machine-learning-and-tensor-methods:
+.. _visualization:
+.. _scientific-data-models:
 
-Labeled scientific arrays
--------------------------
+Scientific Python and data models
+---------------------------------
 
-SpectroChemPy shares some concepts with projects that combine numerical
-arrays with coordinate metadata:
+General-purpose tools also underpin or complement spectroscopic workflows:
 
-- `xarray <https://xarray.dev/>`__
-- `pandas <https://pandas.pydata.org/>`__
-
-These libraries provide labeled data structures for multidimensional and
-tabular data respectively. SpectroChemPy extends similar ideas to
-spectroscopic datasets by combining numerical data, coordinates, units,
-metadata, provenance information, and domain-specific processing tools.
-
-Scientific computing foundations
---------------------------------
-
-Many SpectroChemPy features rely on the scientific Python ecosystem:
-
-- `NumPy <https://numpy.org/>`__
-- `SciPy <https://scipy.org/>`__
-- `matplotlib <https://matplotlib.org/>`__
-- `Pint <https://pint.readthedocs.io/>`__
-
-Users interested in the underlying numerical and scientific computing tools
-may wish to consult these projects directly.
-
-Machine learning and tensor methods
------------------------------------
-
-For machine learning workflows, multivariate analysis, and tensor
-decompositions, the following projects are commonly used alongside
-SpectroChemPy:
-
-- `scikit-learn <https://scikit-learn.org/>`__
-- `TensorLy <https://tensorly.org/>`__
-
-TensorLy is also used by the official ``spectrochempy-tensor`` plugin for
-tensor decompositions such as CP/PARAFAC.
-
-Visualization
--------------
-
-For advanced statistical graphics and interactive visualization:
-
-- `seaborn <https://seaborn.pydata.org/>`__
-- `bokeh <https://bokeh.org/>`__
-- `plotly <https://plotly.com/python/>`__
-
-These libraries complement SpectroChemPy's built-in plotting capabilities.
-
-Scientific data models
-----------------------
-
-Users interested in interoperable scientific data models and formats may also
-wish to explore:
-
-- `CSDM (Core Scientific Dataset Model) <https://csdmpy.readthedocs.io/en/stable/>`__
-
-CSDM is a community-driven data model designed for scientific spectroscopy,
-magnetic resonance, and multidimensional experimental datasets.
+- **Numerical computing and units:** `NumPy <https://numpy.org/>`__,
+  `SciPy <https://scipy.org/>`__, `Matplotlib <https://matplotlib.org/>`__
+  and `Pint <https://pint.readthedocs.io/>`__.
+- **Labeled data:** `xarray <https://xarray.dev/>`__ for multidimensional
+  arrays and `pandas <https://pandas.pydata.org/>`__ for tabular data.
+- **Learning and tensor methods:** `scikit-learn <https://scikit-learn.org/>`__
+  and `TensorLy <https://tensorly.org/>`__. TensorLy is used by the optional
+  :doc:`tensor plugin </userguide/plugins/tensor>`.
+- **Additional visualization tools:** `seaborn <https://seaborn.pydata.org/>`__,
+  `Bokeh <https://bokeh.org/>`__ and `Plotly <https://plotly.com/python/>`__.
+- **Scientific data models:**
+  `CSDM (Core Scientific Dataset Model) <https://csdmpy.readthedocs.io/en/stable/>`__
+  for multidimensional experimental data and their metadata.

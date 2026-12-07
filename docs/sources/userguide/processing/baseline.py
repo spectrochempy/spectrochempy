@@ -32,7 +32,12 @@
 # correction models with a high degree of flexibility, or using equivalent
 # SpectroChemPy API or NDDataset methods for more direct one-step corrections.
 #
-# As a prerequisite, the user is expected to have read the [Import](../importexport/import.rst)
+# For a short worked example, see the
+# [baseline gallery example](../../gettingstarted/examples/gallery/auto_examples_processing/baseline/plot_baseline_correction.rst).
+# Keep the fitted baseline as well as the corrected spectrum and inspect both:
+# a flat corrected spectrum alone does not establish that broad bands were preserved.
+#
+# As a prerequisite, the user is expected to have read the [Import](../importexport/import.ipynb)
 # and [Import IR](../importexport/importIR.rst) tutorials.
 
 
@@ -47,7 +52,10 @@ import spectrochempy as scp
 
 # %%
 # loading
-X = scp.read("irdata/nh4y-activation.spg")
+X = scp.omnic.read("irdata/nh4y-activation.spg")
+X
+
+# %%
 # plot the spectra
 _ = X.plot()
 
@@ -59,8 +67,17 @@ _ = X.plot()
 # - `detrend` : Remove polynomial trend along a dimension from dataset.
 # - `polynomial` : Perform a polynomial interpolation on predetermined regions.
 # - `asls` : Perform an Asymmetric Least Squares Smoothing baseline correction.
-# - `snip` : Perform a Simple Non-Iterative Peak (SNIP) detection algorithm.
+# - `snip` : Perform Statistics-sensitive Non-linear Iterative Peak-clipping.
 # - `rubberband` : Perform a Rubberband baseline correction.
+# - `arpls` and `aspls`: reweighted penalized least-squares models. See
+#   [Reweighted baseline models](reweighted_baseline.rst) for their input
+#   requirements, convergence checks and scientific limits.
+# - `distribution`: experimental signal/noise classification and interpolation.
+#
+# Start with `polynomial` when you can identify baseline-only regions, or
+# `detrend` for a simple offset or drift. `rubberband` gives a parameter-free
+# estimate to inspect. AsLS and SNIP require tuning; the examples below are
+# dataset-specific choices, not universal presets.
 #
 # ### How it works?
 #
@@ -74,15 +91,11 @@ _ = X.plot()
 # 3) Transform the original spectra by subtracting the determined baseline.
 #
 # ### Example
-# Let's fit a simple `rubberband` correction model. This is currently the only
-# fully automatic model in SpectroChemPy, with no parameter to tune.
+# Let's fit a `rubberband` correction model, which has no smoothing parameter
+# to tune. Inspect its lower envelope before interpreting corrected peaks.
 #
 
 # %%
-# instance initialization and model selection
-blc = scp.Baseline()
-blc.model = "rubberband"
-# model can also be passed as a parameter
 blc = scp.Baseline(model="rubberband")
 # fit the model on the first spectra in X (index:0)
 _ = blc.fit(X[0])
@@ -99,6 +112,7 @@ _ = blc.plot()
 
 # %%
 X1 = blc.corrected
+X1
 
 # %% [markdown]
 # Of course, we can also apply the model sequentially to the complete series.
@@ -109,9 +123,12 @@ _ = blc.fit(X)
 # get the new dataset with the baseline subtracted
 X2 = blc.transform()
 # plot the baseline corrected series of spectra
+_ = X2.plot()
 
 # %% [markdown]
-# The baseline models implemented in SpectroChemPy are able to handle missing data.
+# The rubberband model demonstrated here can handle masked samples.
+# Mask support depends on the model: arPLS, asPLS and the experimental
+# distribution model require unmasked input and reject masked data.
 #
 # For instance, let's consider masking the saturated region of the spectra.
 
@@ -167,7 +184,7 @@ ranges = (
     [5900.0, 5400.0],
     4550.0,
     [4230.0, 4330.0],
-    3780,
+    3780.0,
     [2100.0, 2000.0],
     [1550.0, 1555.0],
     1305.0,
@@ -235,7 +252,7 @@ X6 = blc.transform()
 _ = X6.plot()
 
 # %% [markdown]
-# **SNIP : Perform a Simple Non-Iterative Peak (SNIP) detection algorithm**
+# **SNIP : Statistics-sensitive Non-linear Iterative Peak-clipping**
 #
 # Example:
 
@@ -261,7 +278,7 @@ _ = X7.plot()
 # (PCA), (ii) interpolating the loadings of the first principal components over
 # the whole spectrum, and (iii) modeling the baselines of the spectra from the
 # product of the PCA scores and the interpolated loadings. For details, see
-# Vilmin et al., Analytica Chimica Acta 891 (2015).
+# `vilmin:2015`{.interpreted-text role="cite:t"}.
 #
 # If this option is selected, the user must also set the `n_components`
 # parameter, i.e. the number of principal components used to model the baseline.
@@ -299,7 +316,8 @@ _ = X8.plot()
 #
 
 # %%
-blc.params()
+settings = blc.params()
+{name: settings[name] for name in ("model", "order", "multivariate", "n_components")}
 
 # %% [markdown]
 # ## Baseline correction using NDDataset or API methods
@@ -398,12 +416,8 @@ _ = ax.legend(loc="upper left")
 _ = ax.set_ylim([-0.3, 0.8])
 
 # %% [markdown]
-# <div class="alert alert-info">
-# <b>Note</b>
-#
-#  we use float number to define breakpoint as coordinate.
-#  Integer number would mean that we use indice starting at 0 (not the same thing!).
-#  in this case, indice 1856 does not exist as the size of the x axis is 700.</div>
+# > **Coordinate breakpoints:** use floats for coordinate values. Integers
+# > select sample indices; index 1856 is outside this 700-point spectrum.
 
 # %% tags=["requires-corn"]
 # with breakpoints
@@ -457,7 +471,7 @@ _ = Ab.plot()
 # %%
 # Create a baseline instance and give it a name (here basc)
 # ---------------------------------------------------------
-basc = scp.Baseline()
+basc = scp.Baseline(model="polynomial", order="pchip", multivariate=False)
 
 # user defined parameters
 # -----------------------
@@ -470,21 +484,19 @@ basc.ranges = (  # ranges can be pair or single values
     [1250.0, 1300.0],
     [800.0, 850.0],
 )
-basc.interpolation = "pchip"  # choose 'polynomial' or 'pchip'
-basc.order = 5  # only used for 'polynomial'
-basc.method = "sequential"  # choose 'sequential' or 'multivariate'
+# Use an integer order for a polynomial fit instead of pchip interpolation.
+# Set multivariate=True to fit components of a spectral series.
 basc.n_components = 3  # only used for 'multivariate'
 
 # fit baseline, plot original and corrected NDDatasets and ranges
 # ---------------------------------------------------------------
 _ = basc.fit(X)
 Xc = basc.corrected
-ax = basc.plot(show_regions=True)
+_ = basc.plot(show_regions=True)
 
 
 # %% [markdown]
-# <div class='alert alert-info'>
-#     <b>Exercises</b>
+# ## Exercises
 #
 # **basic:**
 # - write commands to subtract (i) the first spectrum from a dataset and (ii)
@@ -500,4 +512,3 @@ ax = basc.plot(show_regions=True)
 # **advanced:**
 # - simulate noisy spectra with baseline drifts and compare the performances of
 # `multivariate` vs `sequential` methods
-# </div>

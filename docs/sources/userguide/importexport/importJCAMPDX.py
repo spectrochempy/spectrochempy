@@ -34,7 +34,7 @@
 # # Import/Export of JCAMP-DX files
 #
 # [JCAMP-DX](https://artefacts.ceda.ac.uk/formats/jcamp_dx/) is an open format
-# used by several spectroscopies. Use `scp.read_jcamp()` or `scp.jcamp.read()`
+# used by several spectroscopies. Use `scp.jcamp.read()`
 # to open infrared spectra and supported processed NMR spectra in 1D and 2D.
 # The reader selects the workflow from the data type declared in the file. If that type
 # is ambiguous, use `jcamp_kind="ir"` or `jcamp_kind="nmr"`.
@@ -43,7 +43,7 @@
 # linked series on a shared grid. Reading processed NMR spectra requires
 # the [SpectroChemPy NMR plugin](https://www.spectrochempy.fr/projects/nmr/latest/getting_started/installation.html).
 # For a supported real 2D spectrum stored in JCAMP-DX NTUPLES, install
-# nmrglue-ng 1.3 or later and call `scp.read_jcamp("cosy.jdx")`. The reader
+# nmrglue-ng 1.3 or later and call `scp.jcamp.read("cosy.jdx")`. The reader
 # returns a 2D dataset with the F1 and F2 axes from the file.
 #
 # The example below shows how to export and read back an infrared spectrum.
@@ -52,35 +52,29 @@
 # %%
 import spectrochempy as scp
 
-X = scp.read_omnic("irdata//CO@Mo_Al2O3.SPG")
+X = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG")
 S0 = X[0]
 S0
 
-# %%
-_ = S0.write_jcamp("CO@Mo_Al2O3_0.jdx", confirm=False)
-
 # %% [markdown]
-# The namespace API is also available for writing:
+# Export and read back a spectrum using the explicit JCAMP namespace. A temporary
+# directory keeps this demonstration from overwriting files in your working
+# directory. Use a persistent filename to exchange the file with another tool.
 
 # %%
-_ = scp.jcamp.write(S0, "CO@Mo_Al2O3_0.jdx", confirm=False, overwrite=True)
+from tempfile import TemporaryDirectory
 
-# %% [markdown]
-# Then used (and maybe changed) by a 3rd party software, and re-imported in
-# spectrochempy:
-
-# %%
-newS0 = scp.read_jcamp("CO@Mo_Al2O3_0.jdx")
+with TemporaryDirectory() as directory:
+    filename = scp.pathclean(directory) / "spectrum.jdx"
+    _ = scp.jcamp.write(S0, filename, confirm=False)
+    newS0 = scp.jcamp.read(filename)
 newS0
 
 # %% [markdown]
-# The namespace API works identically:
-
-# %%
-newS0 = scp.jcamp.read("CO@Mo_Al2O3_0.jdx")
-newS0
-
-# %% [markdown]
+# Historical top-level aliases remain available for compatibility. The
+# [saving and export guide](export.rst) compares this exchange format with
+# native persistence and NetCDF.
+#
 # It is important to note here that the conversion to JCAMP-DX changes the last digits
 # of absorbance and wavenumbers:
 
@@ -110,4 +104,6 @@ print(f"Max absolute difference in wavenumber: {max_error:.3g}")
 print(f"Max relative difference in wavenumber: {max_rel_error:.3g}")
 
 # %% [markdown]
-# But this is much beyond the experimental accuracy of the data.
+# Compare these numerical differences with the precision required by your own
+# workflow. Keep a native copy when coordinates, masks and complete metadata
+# must remain available for later work.

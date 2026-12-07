@@ -77,9 +77,8 @@ print(f"points, 0.25 cm⁻¹ grid: {fwhm(in_points(fine)):.2f} cm⁻¹")
 print(f"points, 0.5 cm⁻¹ grid: {fwhm(in_points(coarse)):.2f} cm⁻¹")
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

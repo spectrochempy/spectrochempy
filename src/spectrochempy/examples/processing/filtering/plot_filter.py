@@ -57,3 +57,10 @@ _ = scp.plot_multiple(
     legend="best",
     title="Whittaker-Eilers filter (order=2, lamb=1.5)",
 )
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore
