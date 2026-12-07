@@ -49,19 +49,37 @@ build:
           python -u -m docs.preexecute_notebooks execute gettingstarted/quickstart.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/correlation_2d.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/cross_validation.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/factorization.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/fitting.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/fitting_quickstart.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/global_fitting.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/initialization.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/iris.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/mcr_als.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/mcr_fixed_references.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/mcr_kinetics.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/analysis/pca.ipynb; fi
@@ -85,6 +103,9 @@ build:
           python -u -m docs.preexecute_notebooks execute userguide/api/api.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/importexport/export.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/importexport/import.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
@@ -95,6 +116,9 @@ build:
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/importexport/importOPUS.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/introduction/first_workflow.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/introduction/interface.ipynb; fi
@@ -133,6 +157,12 @@ build:
           python -u -m docs.preexecute_notebooks execute userguide/plotting/styles.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/plugins/carroucell_workflow.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/plugins/tensor_workflow.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/processing/alignment.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
@@ -149,6 +179,9 @@ build:
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/processing/modulation_excitation.ipynb; fi
+        - >-
+          if ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/processing/modulation_raman.ipynb; fi
         - >-
           if ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/processing/slicing.ipynb; fi
