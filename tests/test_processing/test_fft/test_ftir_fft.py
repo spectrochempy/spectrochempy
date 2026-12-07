@@ -5,7 +5,10 @@
 # ======================================================================================
 """Regression tests for FFT coordinate generation."""
 
+import warnings
+
 import numpy as np
+import pytest
 
 import spectrochempy as scp
 from spectrochempy.core.units import ur
@@ -23,7 +26,9 @@ def _ftir_chain(use_hamming=False):
         work = ir.dc()
         work = work.zf(size=2 * work.size)
 
-    transformed = work.fft()
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="divide by zero encountered.*")
+        transformed = work.fft()
     return ir, work, transformed, source_data, source_coord
 
 
@@ -120,6 +125,45 @@ def test_ftir_interferogram_hamming_fft_coordinate_matches_spectrum_window():
     assert transformed.history_entries[-1]["message"].startswith(
         "Applied FFT on dimension"
     )
+
+
+@pytest.mark.parametrize("units", ["ps", "ns"])
+@pytest.mark.parametrize("direction", [-1, 1])
+@pytest.mark.parametrize("zero_fill", [False, True])
+def test_ftir_time_axis_keeps_dc_without_division_warning(units, direction, zero_fill):
+    data = [[0.1, 0.5, 1.5, 5.0, 2.0, 0.7, 0.2, 0.1]]
+    time = scp.Coord.arange(8) * (direction * 0.5 * ur(units))
+    source = scp.NDDataset(
+        data,
+        coordset=[scp.Coord([0.0]), time],
+        meta={"interferogram": True, "td": [1, 8]},
+    )
+    before = source.copy()
+    work = source.zf(size=16) if zero_fill else source
+    size = work.shape[-1]
+    dt_seconds = abs(work.x.spacing.to("s").magnitude)
+    expected_bins = np.fft.rfftfreq(size)[: size // 2][::-1]
+    expected_axis = expected_bins / (dt_seconds * 299792458.0 * 100.0)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="divide by zero encountered.*")
+        transformed = work.fft()
+
+    assert transformed.x.units == ur("cm^-1")
+    assert transformed.x.data[-1] == 0.0
+    np.testing.assert_allclose(transformed.x.data, expected_axis, atol=0.001)
+    assert np.isfinite(transformed.data).all()
+    if zero_fill:
+        np.testing.assert_array_equal(transformed.data, source.fft(size=size).data)
+    else:
+        np.testing.assert_allclose(
+            transformed.data,
+            [[0.6185169325199483, 0.9282050893933123, 1.7157848354955576, 2.65]],
+            rtol=1.0e-14,
+        )
+    np.testing.assert_array_equal(source.data, before.data)
+    np.testing.assert_array_equal(source.x.data, before.x.data)
+    assert source.history_entries == before.history_entries
 
 
 def test_generic_complex_fft_coordinate_matches_shifted_frequency_order():

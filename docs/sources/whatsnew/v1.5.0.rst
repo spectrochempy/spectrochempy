@@ -298,6 +298,10 @@ Fitting and kinetics
 Imports, coordinates and metadata
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Copied interferogram coordinates retain their zero-path-difference index and
+  time-axis mode when recalibrated with ``Coord.set_laser_frequency()``.
+  (:pr:`2117`)
+
 - Native ``.scp`` saves retain the creation timestamp's UTC offset, avoiding
   a time shift when reopening a dataset. Older offset-free creation timestamps
   are restored as UTC, including datasets stored in ``.pscp`` projects.
@@ -452,6 +456,11 @@ Decomposition and regression
 
 Preprocessing and acquisition timing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- FTIR Fourier transforms of time coordinates retain the zero-frequency bin
+  without a spurious division-by-zero warning when building the wavenumber
+  axis. Spectral values and the retained frequency bins are unchanged.
+  (:pr:`2116`)
 
 - ``despike`` preserves masked values and raises ``ValueError`` for non-positive
   ``delta``, invalid window sizes, complex data and integer values that cannot

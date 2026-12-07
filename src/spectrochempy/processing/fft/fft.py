@@ -592,7 +592,8 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
                 pass  # print()
             if is_ir:
                 kept_frequencies = np.fft.rfftfreq(size)[:coord_size][::-1]
-                newcoord = Coord((kept_frequencies / abs(dw)).to("cm^-1"))
+                spectral_scale = (1.0 / abs(dw)).to("cm^-1")
+                newcoord = Coord(kept_frequencies * spectral_scale)
             else:
                 shifted_frequencies = np.fft.fftshift(np.fft.fftfreq(coord_size))
                 frequencies = shifted_frequencies / dw

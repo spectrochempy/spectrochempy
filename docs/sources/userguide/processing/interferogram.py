@@ -91,6 +91,25 @@ interferogram.meta
 # calibrated file. This example keeps the coordinate supplied by the reader.
 
 # %% [markdown]
+# Dataset and coordinate copies retain the calibration metadata, the stored
+# ZPD index and the optical-path or time-axis mode. Reapplying the same
+# explicit laser value to an unmodified copy reconstructs the same coordinate
+# grid, within floating-point precision. Here the laser value comes from the
+# reader; the operation demonstrates copy behaviour without changing the
+# measured interferogram or its calibration.
+
+# %%
+calibrated_copy = interferogram.copy()
+calibrated_copy.x.set_laser_frequency(interferogram.x.laser_frequency.copy())
+calibrated_copy.x
+
+# %% [markdown]
+# An explicitly different laser frequency changes the coordinate spacing using
+# the retained native sampling factor. In optical-path mode, zero remains at
+# the stored ZPD index; copying does not locate a new central burst. Check the
+# calibration against the acquisition before making such a change.
+
+# %% [markdown]
 # ## Correct the offset and transform
 #
 # `dc(len=0.25)` estimates a constant from the final quarter of the selected
@@ -112,14 +131,24 @@ corrected
 
 # %% [markdown]
 # Pass the zero-filled input length directly to `fft(size=...)`. This public
-# path keeps the optical path calibration while padding internally. It avoids
-# the intermediate conversion to a time coordinate made by a separate `zf()`
-# call on this interferogram.
+# path pads the interferogram internally before transforming it.
 
 # %%
 transform_size = 2 * corrected.size
 spectrum = corrected.fft(dim="x", size=transform_size)
 spectrum
+
+# %% [markdown]
+# To inspect the padded interferogram before transforming, use `zf()` and
+# `fft()` separately. Zero filling exposes a time coordinate for this input;
+# the FTIR transform returns a finite, descending wavenumber coordinate,
+# including the zero-wavenumber (DC) bin. That bin is retained without a
+# division-by-zero warning.
+
+# %%
+padded = corrected.zf(dim="x", size=transform_size)
+padded_spectrum = padded.fft(dim="x")
+padded_spectrum
 
 # %% [markdown]
 # Select the nonzero wavenumber range of interest before plotting. The FFT

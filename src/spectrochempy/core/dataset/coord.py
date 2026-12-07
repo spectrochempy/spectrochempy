@@ -202,6 +202,8 @@ class Coord(NDMath, NDArray):
         # if data is a Coord, rounding may have been set already
         if isinstance(data, Coord):
             self._rounding = data._rounding
+            self._zpd = data._zpd
+            self._use_time = data._use_time
         else:
             self._rounding = kwargs.pop("rounding", True)  # rounding of data by default
 
@@ -617,9 +619,11 @@ class Coord(NDMath, NDArray):
     # special methods
     # ----------------------------------------------------------------------------------
     def copy(self, deep=True, keepname=False, **kwargs):
-        """Copy this coordinate and preserve its display rounding policy."""
+        """Copy this coordinate, including calibration and display rounding policy."""
         result = super().copy(deep=deep, keepname=keepname, **kwargs)
         result._rounding = self._rounding
+        result._zpd = self._zpd
+        result._use_time = self._use_time
         return result
 
     def __copy__(self):
