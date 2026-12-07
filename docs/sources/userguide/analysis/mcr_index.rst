@@ -12,6 +12,7 @@ before interpreting the resolved factors.
 
    Classical resolution, constraints and augmentation <mcr_als>
    Concentration profiles from a kinetic model <mcr_kinetics>
+   Augmentation with fixed reference concentrations <mcr_fixed_references>
 
 The :doc:`initial-profile guide <initialization>` covers EFA and SIMPLISMA.
 For short executable workflows, see the

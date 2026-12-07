@@ -4,16 +4,15 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 # ruff: noqa
+# sphinx_gallery_thumbnail_number = 2
 """
 Augmented MCR-ALS with fixed reference concentrations
 =====================================================
 
-In this example, the spectra of independent mixtures are augmented with the
-spectra of reference samples of known composition. The concentrations of the
-reference samples are fixed at each ALS iteration with a ``ModelProfile``
-constraint, which replaces the deprecated ``hardConc`` and ``getConc``
-parameters. The resolved concentrations of the mixtures are then expressed in
-the units of the reference concentrations.
+Resolve twelve synthetic mixtures together with three reference samples,
+whose known concentration rows are fixed by a ``ModelProfile`` constraint.
+The :doc:`fixed-reference guide </userguide/analysis/mcr_fixed_references>`
+explains the augmentation and compares the same fit without this constraint.
 """
 
 import spectrochempy as scp
@@ -24,13 +23,24 @@ from spectrochempy.analysis import constraints as ct
 # --------------
 # Three pure components are built from Gaussian bands.
 x = scp.Coord.linspace(1000.0, 1800.0, 401, units="cm^-1", title="wavenumber")
+
+
+def band(height, center, width):
+    return scp.gaussian(
+        x,
+        height=height,
+        center=center,
+        sigma=width / 2.3548,
+        axis_unit="cm^-1",
+        signal_unit="dimensionless",
+    )
+
+
 pure = scp.stack(
-    scp.gaussian(x, ampl=1.0, pos=1200.0, width=80.0, normalized=False)
-    + scp.gaussian(x, ampl=0.4, pos=1500.0, width=60.0, normalized=False),
-    scp.gaussian(x, ampl=0.8, pos=1350.0, width=100.0, normalized=False),
-    scp.gaussian(x, ampl=0.6, pos=1550.0, width=70.0, normalized=False)
-    + scp.gaussian(x, ampl=0.3, pos=1250.0, width=50.0, normalized=False),
-)
+    band(1.0, 1200.0, 80.0) + band(0.4, 1500.0, 60.0),
+    band(0.8, 1350.0, 100.0),
+    band(0.6, 1550.0, 70.0) + band(0.3, 1250.0, 50.0),
+).to(None, force=True)
 
 # %%
 # Twelve mixtures of random composition and three reference samples, each
@@ -45,17 +55,13 @@ X_mix.title = "absorbance"
 X_ref = scp.dot(c_ref, pure) + 0.005 * scp.normal(size=(3, 401), seed=2)
 X_ref.x = x
 X_ref.title = "absorbance"
-_ = X_mix.plot()
 
 
 # %%
 # Constraints
 # -----------
-# The mixtures are independent samples, not a time series: the unimodality
-# of the concentration profiles, applied by default, is not relevant here. The
-# constraints are therefore given explicitly. The model function receives the
-# current concentrations of the selected block (here the reference block,
-# ``blocks=[1]``) and returns the known concentrations.
+# These independent mixtures use explicit non-negative constraints and a
+# fixed concentration block for the references.
 def reference_concentrations(C):
     return c_ref
 
@@ -69,22 +75,13 @@ constraints = [
 # %%
 # Vertical augmentation
 # ---------------------
-# Both blocks share the spectral axis, so the datasets are stacked vertically.
-# The measured reference spectra are used as the initial guess of the pure
-# spectra.
+# Fit both blocks, initialized with the measured reference spectra.
 mcr = scp.MCRALS(constraints=constraints, max_iter=200)
 _ = mcr.fit([X_mix, X_ref], X_ref)
-print(f"iterations: {mcr.result.diagnostics['n_iter']}")
-print(f"reference concentrations:\n{mcr.C_blocks[1].data}")
+mcr.result
 
 # %%
-# For comparison, the same fit without the reference constraint gives
-# concentrations in the arbitrary scale of the initial guess.
-mcr_free = scp.MCRALS(constraints=constraints[:2], max_iter=200)
-_ = mcr_free.fit([X_mix, X_ref], X_ref)
-for name, model in (("fixed references", mcr), ("free", mcr_free)):
-    error = abs(model.C_blocks[0] - c_mix).max()
-    print(f"{name}: max. concentration error of the mixtures = {error:.3f}")
+mcr.C_blocks[1]
 
 # %%
 # Resolved concentrations of the mixtures against the true ones, all
