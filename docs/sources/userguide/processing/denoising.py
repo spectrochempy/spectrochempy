@@ -214,8 +214,8 @@ for case, position in cases.items():
 
 # %% [markdown]
 # Display each metric separately so that it retains its own meaning and units.
-# Rows identify the cases and columns identify the methods. Expand the data
-# section of each rich result to inspect the values.
+# The compact rich tables show the case labels, method labels and values
+# directly. Expand Dataset details when you need the full metadata.
 
 # %%
 case_coord = scp.Coord(labels=list(cases), title="case")

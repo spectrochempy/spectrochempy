@@ -112,10 +112,14 @@ _ = scp.multiplot(
 result = scp.correlation_spectroscopy(corrected[:, ::4], perturbation_dim="y")
 
 # %%
-result.synchronous
+result
 
-# %%
-result.asynchronous
+# %% [markdown]
+# The rich summary gives the perturbation dimension and the full geometry and
+# units of both maps. Expand a map section for a numeric preview; large maps
+# show a bounded leading preview rather than all their values. The contour
+# plots below use the full retained maps, also available as
+# `result.synchronous` and `result.asynchronous`.
 
 # %% [markdown]
 # ## Contours with reference spectra above
