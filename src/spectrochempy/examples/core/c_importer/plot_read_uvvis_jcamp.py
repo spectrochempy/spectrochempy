@@ -38,3 +38,10 @@ uvvis = b"""##TITLE=Synthetic UV-visible absorption band
 
 spectrum = scp.read_jcamp({"uvvis.jdx": uvvis})
 _ = spectrum.plot()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

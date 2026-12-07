@@ -1,0 +1,43 @@
+.bd-article .sphx-glr-thumbnails {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+.bd-article .sphx-glr-thumbcontainer {
+  padding: 1rem;
+  gap: 0.75rem;
+  border: 1px solid var(--scp-line);
+  border-radius: 0.5rem;
+  background: var(--pst-color-background);
+  box-shadow: none;
+}
+
+.bd-article .sphx-glr-thumbcontainer img {
+  display: block;
+  width: 100%;
+  height: 10rem;
+  max-width: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.bd-article .sphx-glr-thumbnail-title {
+  align-self: stretch;
+  min-height: 3em;
+  text-align: left;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bd-article .sphx-glr-thumbcontainer:hover,
+.bd-article .sphx-glr-thumbcontainer:focus-within {
+  border-color: var(--pst-color-primary);
+}
+
+.bd-article .sphx-glr-thumbcontainer a:focus-visible {
+  outline: 3px solid var(--pst-color-primary);
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}

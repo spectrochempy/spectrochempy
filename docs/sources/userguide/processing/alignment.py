@@ -31,259 +31,241 @@
 
 # %% [markdown]
 # # Alignment of datasets
+#
+# Before combining spectra, decide whether to keep measured samples or estimate
+# values on a new grid. `scp.align()` makes this choice explicit. Arithmetic
+# does not automatically join datasets by dimension name or coordinate value.
+# For a simple crop on an existing grid, use [slicing](slicing.ipynb) instead.
+# For a short worked example, see [resampling a spectrum](../../gettingstarted/examples/gallery/auto_examples_processing/transformations/plot_align_coordinates.rst).
+#
+# | Your goal | Method | What happens to the values? |
+# | --- | --- | --- |
+# | Keep every measured position | `outer` | Missing positions are masked. |
+# | Keep only shared measured positions | `inner` | Samples outside the intersection are dropped. |
+# | Keep the first or last grid | `first`, `last` | Unmatched positions are masked. |
+# | Estimate values on one grid | `interpolate` | Values are resampled; this changes the data. |
+#
+# ## Example
+#
+# These small synthetic spectra overlap at three wavenumbers. Their point
+# spacing is identical, but their ranges differ. Inspect the coordinates in
+# each rich dataset output before aligning them.
 
 # %%
 import spectrochempy as scp
 
-# %% [markdown]
-# ## Example
-
-# %% [markdown]
-# To allow some mathematical operations or dataset processing, it is often necessary that the datasets are aligned,
-# *i.e.,* that they have compatible coordinate for the dimensions.
-#
-# For sake of demonstration, let's take an experimental dataset that will be arbitrary split into four unaligned
-# datasets. Then will realign them and apply some binary mathematical operation such as addition or subtraction that
-# required aligned coordinates.
-
-# %%
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
-dataset.y = dataset.y - dataset.y[0]  # remove offset in the time
-dataset.y.title = "time"
-prefs = scp.preferences
-prefs.reset()
-prefs.figure.figsize = (7, 3)
-prefs.figure.dpi = 100
-_ = dataset.plot_map(colormap="viridis", colorbar=True)
-print("shape:", dataset.shape)
-
-# %%
-nd1 = dataset[0:30, 0:4000]
-nd2 = dataset[0:30, 2000:5549]
-nd3 = dataset[10:55, 0:4000]
-nd4 = dataset[10:55, 2000:5549]
-_ = scp.multiplot_contour(
-    datasets=[nd1, nd2, nd3, nd4],
-    colormap="viridis",
-    nrow=2,
-    ncol=2,
-    sharex=True,
-    sharey=True,
-    dpi=100,
+first = scp.NDDataset(
+    [0.1, 0.4, 1.0, 0.5, 0.2],
+    coordset=[
+        scp.Coord([1000, 1002, 1004, 1006, 1008], units="cm^-1", title="wavenumber")
+    ],
+    units="absorbance",
+    title="absorbance",
+    name="first spectrum",
 )
-
-# %% [markdown]
-# The four datasets `nd1` to `nd4` have some overlapping in both dimensions. But if we want for example to add `nd2`
-# with `nd4` . This will fail because the dimension are not aligned.
-
-# %%
-try:
-    nd2 + nd4
-except Exception as e:
-    scp.error_(Exception, str(e) + " Cannot add unaligned datasets.")
-
-# %% [markdown]
-# Let try to align them, in the `y` dimension (*i.e.* the first) as this the one which differ in size.
-# (NOTE: to find the actual names of the dimensions, just get the `dims` attribute of the datasets).
-
-# %%
-nd2.dims, nd4.dims
-
-# %% [markdown]
-# To align we can use different methods, depending on the expected results (missing values in the aligned datasets
-# will be masked)
-
-# %%
-# `outer` method => union of the coordinates
-nd2a, nd4a = scp.align(nd2, nd4, dim="y", method="outer")
-
-# %% [markdown]
-# Now we can perform an addition without any problem
-
-# %%
-ndadd = nd2a + nd4a
-ndadd.shape
-
-# %% [markdown]
-# Let's plot both individual aligned arrays, and their sum. Note, that only the common region appears in the result
-# array, as the mathematical operation are aware of the masks.
-
-# %%
-_ = scp.multiplot_contour(
-    datasets=[nd2a, nd4a, ndadd],
-    colormap="viridis",
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
+second = scp.NDDataset(
+    [0.8, 0.4, 0.2, 0.1, 0.05],
+    coordset=[
+        scp.Coord([1004, 1006, 1008, 1010, 1012], units="cm^-1", title="wavenumber")
+    ],
+    units="absorbance",
+    title="absorbance",
+    name="second spectrum",
 )
-
-# %% [markdown]
-# Now, assume we want to align in the other dimension, or both
+first
 
 # %%
-try:
-    nd1 + nd2
-except Exception as e:
-    scp.error_(Exception, str(e) + " Cannot add unaligned datasets.")
-
-# %%
-nd1a, nd2a = scp.align(nd1, nd2, dim="x", method="outer")
-ndadd = nd1a + nd2a
-_ = scp.multiplot_contour(
-    datasets=[nd1a, nd2a, ndadd],
-    colormap="viridis",
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
-ndadd.shape
+second
 
 # %% [markdown]
 # ## Methods for alignments
-# Method for alignments are:
 #
-# * **outer** which means that a union of the different coordinates is achieved (missing values are masked)
-# * **inner** which means that the intersection of the coordinates is used
-# * **first** which means that the first dataset is used as reference
-# * **last** which means that the last dataset is used as reference
-# * **interpolate** uses the first dataset's grid by default and masks
-#   positions outside each source range and positions that depend on masked
-#   samples. For one dimension, pass
-#   `scp.align(first, second, dim="x", method="interpolate", coord=target)`
-#   to choose a different grid. `interpolate_sampling="auto"` keeps the
-#   chosen grid unchanged.
+# ### Keep all coordinates with `outer`
+#
+# `outer` is the default. It returns two datasets on the union of their grids.
+# A missing measurement is masked, not filled with a measured zero. The inputs
+# are copied by default. Inspect the returned coordinate order as well: spectral
+# coordinates such as wavenumber can be ordered in the decreasing direction.
+
+# %%
+outer_first, outer_second = scp.align(first, second, dim="x", method="outer")
+outer_first
+
+# %%
+outer_second
+
+# %% [markdown]
+# Adding the aligned spectra propagates the union of their masks: only the
+# three shared measurements contribute valid values. An outer join does not
+# turn addition into a sum over whichever spectrum is available.
+
+# %%
+summed = outer_first + outer_second
+summed
+
+# %%
+_ = scp.plot_multiple(
+    [outer_first, outer_second, summed],
+    labels=["First", "Second", "Sum"],
+    legend="best",
+    method="pen",
+    figsize=(7, 3),
+)
 
 # %% [markdown]
 # ### `inner` method
-
-
-# %%
-# `inner` method => intersection of the coordinates
-nd2a, nd4a = scp.align(nd2, nd4, dim="y", method="inner")
-ndadd = nd2a + nd4a
-ndadd.shape  # note the difference with the outer method above (the shape correspond to the intersection)
+#
+# `inner` keeps just the three shared positions, without estimating new
+# intensities. It is useful when discarding unmatched measurements is intended.
+# An empty intersection raises an error.
 
 # %%
-_ = scp.multiplot_contour(
-    datasets=[nd2a, nd4a, ndadd],
-    colormap="viridis",
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
+inner_first, inner_second = scp.align(first, second, dim="x", method="inner")
+inner_first + inner_second
 
 # %% [markdown]
 # ### `first` method
+#
+# Keep the first spectrum's five positions. The second spectrum has two masked
+# positions at the start; its measurements above 1008 cm⁻¹ are discarded.
 
 # %%
-# `inner` method => align on the first dataset
-nd2a, nd4a = scp.align(nd2, nd4, dim="y", method="first")
-ndadd = nd2a + nd4a
-ndadd.shape  # note the difference with the outer method above
-
-# %%
-_ = scp.multiplot_contour(
-    datasets=[nd2a, nd4a, ndadd],
-    colormap="viridis",
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
+_, on_first = scp.align(first, second, dim="x", method="first")
+on_first
 
 # %% [markdown]
 # ### `last` method
+#
+# Keep the last spectrum's five positions instead. Here the first spectrum
+# lacks the last two measurements.
 
 # %%
-# `last` method => align on the last dataset
-nd2a, nd4a = scp.align(nd2, nd4, dim="y", method="last")
-ndadd = nd2a + nd4a
-ndadd.shape  # note the difference with the outer method above
+on_last, _ = scp.align(first, second, dim="x", method="last")
+on_last
+
+# %% [markdown]
+# ### How coordinates are matched
+#
+# Alignment requires compatible coordinate titles and units. Compatible units
+# are converted to the reference units. The joins use coordinate precision,
+# not an adjustable proximity window: ordinary coordinates match at at least
+# five significant digits. `outer`, `first` and `last` use full precision if an
+# input coordinate disables rounding. See
+# [align](../../reference/generated/spectrochempy.align.rst) for the exact contract.
+#
+# Two nearly offset grids can therefore share few or no measured positions.
+# `inner` warns when it keeps a sparse or irregular intersection of otherwise
+# regular grids. Check that warning rather than assuming an intersection is a
+# resampled spectrum. Use interpolation when estimating intermediate values
+# is scientifically appropriate.
+#
+# ## Interpolate onto a chosen grid
+#
+# This third spectrum samples the same region at odd wavenumbers. Matching
+# coordinates cannot supply its intensity at the even wavenumbers of `first`.
+# Linear interpolation estimates these values from neighbouring samples.
 
 # %%
-_ = scp.multiplot_contour(
-    datasets=[nd2a, nd4a, ndadd],
-    colormap="viridis",
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
+shifted = scp.NDDataset(
+    [0.2, 0.7, 0.8, 0.3, 0.15, 0.08],
+    coordset=[
+        scp.Coord(
+            [1001, 1003, 1005, 1007, 1009, 1011], units="cm^-1", title="wavenumber"
+        )
+    ],
+    units="absorbance",
+    title="absorbance",
+    name="offset grid",
+)
+shifted
+
+# %% [markdown]
+# By default, `method="interpolate"` uses the first dataset's grid. Here, pass
+# an explicit target inside the range shared by both inputs. `coord` is
+# supported for alignment along a single dimension. `interpolate_sampling`
+# only supports `"auto"`, which leaves the selected target grid unchanged.
+
+# %%
+target = scp.Coord([1002, 1004, 1006, 1008], units="cm^-1", title="wavenumber")
+reference, resampled = scp.align(
+    first,
+    shifted,
+    dim="x",
+    method="interpolate",
+    coord=target,
+    interpolate_method="linear",
+)
+resampled
+
+# %%
+_ = scp.plot_multiple(
+    [shifted, resampled],
+    labels=["Measured", "Interpolated"],
+    legend="best",
+    method="pen",
+    figsize=(7, 3),
 )
 
 # %% [markdown]
+# To resample just one dataset, call its public `interpolate()` method. Use
+# `method="pchip"` for piecewise cubic, shape-preserving interpolation; in
+# `align()`, the corresponding option is `interpolate_method="pchip"`.
+# Neither method adds spectral resolution or corrects a physical peak shift.
+# Compare peak shapes and areas before using resampled data for quantification.
+
+# %%
+shifted.interpolate(dim="x", coord=target, method="pchip")
+
+# %% [markdown]
+# ### Masks and range limits
+#
+# Interpolated points depending on masked samples remain masked. Exact source
+# positions retain their source mask. PCHIP can depend on more neighbouring
+# samples than linear interpolation, so a masked region can affect a wider
+# interval. This example masks one source sample before linear interpolation.
+
+# %%
+with_gap = shifted.copy()
+with_gap[2] = scp.MASKED
+with_gap.interpolate(dim="x", coord=target, method="linear")
+
+# %% [markdown]
+# `align(method="interpolate")` masks positions outside each source range.
+# Direct `interpolate()` returns NaN outside the range by default; it also
+# offers explicit fill and extrapolation options. Do not treat either a mask
+# or a NaN as a measured zero. Restricting the target to a shared valid range
+# avoids extrapolation, but does not remove gaps within that range.
+#
 # ## Alignment along several dimensions
+#
+# For a spectral series, align both acquisition and spectral coordinates with
+# `dims=["y", "x"]`. These two crops come from the same experimental grid, so
+# an inner join is sufficient; no interpolation is needed.
 
 # %%
-nd1a, nd4a = scp.align(nd1, nd4, dims=["y", "x"])  # by default the outer method is used
-ndadd = nd1a + nd4a
-# Comparison of the result array with the original (only the common region is visible, due to the masks)
-_ = scp.multiplot_contour(
-    datasets=[nd1a, nd4a, ndadd],
-    colormap="viridis",
-    sharex=0,
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
-nd1a.shape, nd4a.shape, ndadd.shape
+series = scp.omnic.read("irdata/nh4y-activation.spg")
+series.y -= series.y[0]
+series.y.title = "time"
+early = series[:30, :4000]
+late = series[10:55, 2000:]
+early_common, late_common = scp.align(early, late, dims=["y", "x"], method="inner")
+early_common
 
 # %%
-nd1a, nd4a = scp.align(
-    nd1, nd4, dims=["y", "x"], method="inner"
-)  # by default the outer method is used
-ndadd = nd1a + nd4a
-# Comparison of the result array with the original (only the common region is visible, due to the masks)
-_ = scp.multiplot_contour(
-    datasets=[nd1a, nd4a, ndadd],
-    colormap="viridis",
-    sharex=0,
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
+late_common
+
+# %% [markdown]
+# Both results now refer to the same measured points in both dimensions.
+# Subtracting these particular crops gives zero because their shared region
+# comes from the same source. In a real comparison, check acquisition conditions
+# and intensity units as well as coordinates before interpreting a difference.
 
 # %%
-nd1a, nd4a = scp.align(
-    nd1, nd4, dims=["y", "x"], method="first"
-)  # by default the outer method is used
-ndadd = nd1a + nd4a
-# Comparison of the result array with the original (only the common region is visible, due to the masks)
-_ = scp.multiplot_contour(
-    datasets=[nd1a, nd4a, ndadd],
-    colormap="viridis",
-    sharex=0,
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
+difference = early_common - late_common
+difference
 
-# %%
-nd1a, nd4a = scp.align(
-    nd1, nd4, dims=["y", "x"], method="last"
-)  # by default the outer method is used
-ndadd = nd1a + nd4a
-# Comparison of the result array with the original (only the common region is visible, due to the masks)
-_ = scp.multiplot_contour(
-    datasets=[nd1a, nd4a, ndadd],
-    colormap="viridis",
-    sharex=0,
-    sharey=True,
-    nrow=1,
-    ncol=3,
-    figsize=(8, 3),
-    dpi=100,
-)
+# %% [markdown]
+# For additional options, see [align](../../reference/generated/spectrochempy.align.rst) and
+# [interpolate](../../reference/generated/spectrochempy.interpolate.rst) in the API reference.
+# Multidimensional interpolation is sequential along the requested axes,
+# rather than a general scattered-data interpolation.

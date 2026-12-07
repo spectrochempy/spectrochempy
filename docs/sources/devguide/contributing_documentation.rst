@@ -45,6 +45,34 @@ Guides & Tutorials
 - Provide high-level overviews and examples
 - All code examples are tested
 
+Store scientific references in ``docs/sources/reference/bibliography.bib``
+and use Sphinx citation roles in guides, gallery prose and API docstrings.
+Reuse existing entries instead of writing author, journal and DOI lists by
+hand. Keep direct links needed to access datasets, software and licenses.
+
+In Jupytext Markdown cells, use the interpreted-text form so Pandoc passes
+the citation role to Sphinx::
+
+   `eilers:2003`{.interpreted-text role="cite:p"}
+
+Use reST citation roles directly in reST documents and raw reST cells.
+
+Prefer an object's existing rich representation when it helps the reader:
+leave the object as the last expression of its cell or example block. Use
+``_ = operation(...)`` for an unused return value, such as a plot's axes or
+an exported file path. Keep outputs that explain the result. If an object has
+no useful rich representation, record that presentation gap for a separate
+change rather than adding formatting machinery to the example.
+
+Construct paths with ``scp.pathclean(...)`` when it provides the required
+operation, rather than importing ``Path`` just to construct a filename. It
+returns a standard path object, so path methods remain available. Keep direct
+``pathlib`` use when that API is itself the subject of the explanation.
+
+Place imports of demonstration helpers, such as ``TemporaryDirectory``, near
+their first use. Explain that temporary output is removed at the end of the
+``with`` block and show how to choose a permanent path for files to keep.
+
 Gallery Examples
 ~~~~~~~~~~~~~~~~
 
@@ -53,6 +81,39 @@ use the ``plot_<topic>.py`` naming convention. Keep their input datasets
 in ``docs/data/``, alongside the data used by tutorial notebooks, rather
 than beside the scripts. Plugin examples stay in their plugin's examples
 directory. Use the preview commands below to execute either kind of page.
+
+Keep each gallery example focused on one task and its useful result. Put
+method explanations, parameter comparisons, scientific qualifications and
+extended workflows in the user guide, and link to that guide from the example.
+Keep the input preparation needed to run the example reproducibly, as well
+as the essential assumptions and limits of the demonstrated operation.
+
+Use a short introduction followed by named steps, separated with ``# %%``
+and reST comment headings. Sphinx-Gallery renders these as **code followed by
+its output**. A script containing only a docstring and one code block instead
+uses Sphinx-Gallery's output-first layout; avoid that structure. Show the code
+that produces a figure before the figure, and keep diagnostic output concise.
+
+End Core gallery scripts with the display block below. The separate ``# %%``
+keeps the previous block's useful rich output. Sphinx-Gallery hides the final
+block from the page and notebook while preserving it in the downloaded Python
+source. The guard avoids opening figure windows when importing the script::
+
+   # %%
+
+   # sphinx_gallery_start_ignore
+   if __name__ == "__main__":
+       scp.show()
+   # sphinx_gallery_end_ignore
+
+Explain script execution once in the gallery introduction instead of repeating
+an instruction to uncomment ``scp.show()`` in every example.
+
+Select a representative result with ``sphinx_gallery_thumbnail_number`` when
+an example produces several figures. Check that the selected image remains
+readable at thumbnail size. Within a scientific section, introductory examples
+should precede variants and advanced cases; the explicit reading orders live
+in ``docs/gallery_style.py``, with remaining examples sorted by filename.
 
 Building Documentation
 ----------------------
@@ -179,9 +240,9 @@ For example, inspect a fixture's manifest values from the repository root:
 .. code-block:: python
 
     import hashlib
-    from pathlib import Path
+    import spectrochempy as scp
 
-    data = Path("docs/data")
+    data = scp.pathclean("docs/data")
     path = data / "irdata/nh4y-activation.spg"
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

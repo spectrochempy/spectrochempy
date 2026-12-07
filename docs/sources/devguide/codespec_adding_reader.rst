@@ -39,7 +39,7 @@ For local testing, configure the data directory:
 
 .. code-block:: python
 
-    scp.preferences.datadir = Path("path/to/testdata")
+    scp.preferences.datadir = scp.pathclean("path/to/testdata")
 
 Step 2: Register the File Format
 --------------------------------

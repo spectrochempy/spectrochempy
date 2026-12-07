@@ -61,3 +61,10 @@ profiles_gaussian.title = "relative concentration"
 # %%
 ax = profiles_gaussian.T.plot()
 _ = ax.legend()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

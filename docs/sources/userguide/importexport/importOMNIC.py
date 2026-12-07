@@ -40,7 +40,7 @@
 # - .spg files which contain a group of spectra
 #
 # Both have been reverse engineered, hence allowing extracting their key data.
-# The OMNIC reader in SpectroChemPy (`read_omnic()`) has been developed based on
+# The OMNIC reader in SpectroChemPy (`scp.omnic.read()`) has been developed based on
 # posts in open forums on the .spa file format and extended to .spg file formats.
 
 # %% [markdown]
@@ -52,17 +52,13 @@
 import spectrochempy as scp
 
 # %% {"pycharm": {"name": "#%%\n"}}
-X = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG")
-X
-
-# %% [markdown]
-# The same result is obtained with the namespace API:
-
-# %%
 X = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG")
 X
 
 # %% [markdown]
+# The historical `scp.read_omnic(...)` alias remains available for compatibility.
+# Use the namespace form below throughout this guide.
+#
 # The displayed attributes are detailed in the following:
 #
 # - `name` is the name of the group of spectra as it appears in the .spg file. OMNIC
@@ -78,7 +74,7 @@ X
 #   It can be accessed and changed using `X.author`.
 #
 # - `created` is the creation date of the NDDataset (again not that of the .spg file).
-#   It can be accessed (or even changed) using `X.created`.
+#   It can be inspected with `X.created`; this property is read-only.
 #
 # - `description` initially indicates the complete pathname of the .spg file. The
 #   complete path remains available from `X.filename` if the description is replaced;
@@ -94,7 +90,7 @@ X.description
 # or directly at the import:
 
 # %%
-X = scp.read_omnic("irdata//CO@Mo_Al2O3.SPG", description="CO@CoMo/Al2O3, diff spectra")
+X = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG", description="CO@CoMo/Al2O3, diff spectra")
 X.description
 
 # %% [markdown]
@@ -131,7 +127,6 @@ X.units
 #   wavenumbers.
 
 # %%
-print(X.x)
 X.x
 
 # %% [markdown]
@@ -232,11 +227,11 @@ X.y.values
 # were included in the OMNIC
 # window before the group was saved. By default, spectrochempy reorders the spectra
 # by acquisition date but the
-# original OMNIC order can be kept using the `sortbydate=True` at the function call.
+# original OMNIC order can be kept using the `sortbydate=False` at the function call.
 # For instance:
 
 # %%
-X2 = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG", sortbydate=False)
+X2 = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG", sortbydate=False)
 
 # %% [markdown]
 # In the present case, this will change nothing because the spectra in the OMNIC file
@@ -273,7 +268,7 @@ X.y.values  # displays the `y` dimension
 # of a group:
 
 # %%
-scp.read_omnic("irdata/subdir/7_CZ0-100_Pd_101.SPA")
+scp.omnic.read("irdata/subdir/7_CZ0-100_Pd_101.SPA")
 
 # %% [markdown]
 # The OMNIC reader can also import several `.spa` files together, provided that they share
@@ -293,24 +288,24 @@ list_files = (
     "7_CZ0-100_Pd_103.SPA",
     "7_CZ0-100_Pd_104.SPA",
 )
-scp.read_omnic(list_files, directory="irdata/subdir", name="Merged 7_CZ0-100 Pd")
+scp.omnic.read(list_files, directory="irdata/subdir", name="Merged 7_CZ0-100 Pd")
 
 # %% [markdown]
 # When compatible `.spa` files are alone in a directory, a very convenient
-# approach is to call the `read_omnic` method
+# approach is to call the `scp.omnic.read` method
 # using only the directory path as argument that will gather the .spa files together:
 
 # %%
-scp.read_omnic("irdata/subdir/1-20")
+scp.omnic.read("irdata/subdir/1-20")
 
 # %% [markdown]
 # In cases where not all files are compatible, they are returned in different
 # NDDatasets (with independent merging).
 #
-# For a local file, use ``local_only=True`` to avoid a remote lookup:
+# The rich collection output lets you inspect each returned dataset:
 
 # %%
-Y = scp.read_omnic("irdata/subdir/")
+Y = scp.omnic.read("irdata/subdir/")
 Y
 
 # %% [markdown]
@@ -335,14 +330,14 @@ scp.read_spa("irdata/subdir/")
 # - using a pattern filter
 
 # %%
-scp.read_omnic("irdata/subdir/", pattern="*.spa")
+scp.omnic.read("irdata/subdir/", pattern="*.spa")
 
 # %% [markdown]
 # One advantage of the latter solution is greater flexibility. For instance,
 # the following selects only `*101.spa` and `*102.spa`:
 
 # %%
-scp.read_omnic("irdata/subdir/", pattern="*10[12].spa", merge=False)
+scp.omnic.read("irdata/subdir/", pattern="*10[12].spa", merge=False)
 
 # %% [markdown]
 # ## Handling Metadata
@@ -351,10 +346,8 @@ scp.read_omnic("irdata/subdir/", pattern="*10[12].spa", merge=False)
 # Here is an example of accessing metadata
 
 # %%
-X = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG")
-print(f"Title: {X.title}")
-print(f"Origin: {X.origin}")
-print(f"Description: {X.description}")
+X = scp.omnic.read("irdata/CO@Mo_Al2O3.SPG")
+X
 
 # %% [markdown]
 # and now do some modifications:
@@ -363,10 +356,7 @@ print(f"Description: {X.description}")
 X.title = "Modified title"
 X.origin = "OMNIC measurement"
 X.description = "Modified description"
-print("Modified metadata:")
-print(f"Title: {X.title}")
-print(f"Origin: {X.origin}")
-print(f"Description: {X.description}")
+X
 
 # %% [markdown]
 # Reading the metadata now reflects the change.
@@ -383,34 +373,13 @@ X.title
 
 # %%
 try:
-    X = scp.read_omnic("nonexistent_file.spa", local_only=True)
+    X = scp.omnic.read("nonexistent_file.spa", local_only=True)
 except FileNotFoundError:
-    scp.error_(FileNotFoundError, "File not found")
-except Exception as e:
-    scp.error_(f"Error reading file: {e}")
+    print("File not found locally; check the path and data directory.")
 
 # %% [markdown]
-# ## Advanced Data Operations
-
-# %% [markdown]
-# Example of data manipulation:
-
-# %%
-X = scp.read_omnic("irdata/CO@Mo_Al2O3.SPG")
-
-# %% [markdown]
-# - Baseline correction
-
-# %%
-X_corrected = X - X[0]  # Subtract first spectrum as baseline
-
-# %% [markdown]
-# - Normalization
-
-# %%
-X_normalized = X.normalize(method="max", dim="x")
-
-# %%
-print("Original data shape:", X.shape)
-print("Max value before normalization:", X.max())
-print("Max value after normalization:", X_normalized.max())
+# ## Continue with your data
+#
+# For transformations after import, follow the [processing guides](../processing/index.rst).
+# To keep a working copy or exchange a spectrum with another application, see
+# [saving and export](export.rst).

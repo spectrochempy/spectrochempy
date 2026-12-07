@@ -428,6 +428,8 @@ html_css_files = [
     "css/spectrochempy.css",
     "css/custom.css",
     "css/pydata-scpy.css",
+    "css/gallery.css",
+    "css/navigation.css",
 ]
 
 # If not '', a 'Last updated on:' timestamp is inserted at every page bottom,
@@ -777,11 +779,7 @@ def _get_default_image_scraper():
 
 
 if not single_doc_or_dir or gallery_preview:
-    from sphinx_gallery.sorting import FileNameSortKey
-
-    class GalleryExampleSortKey(FileNameSortKey):
-        def __call__(self, filename):
-            return filename != "plot_plotting.py", super().__call__(filename)
+    from gallery_style import GalleryExampleSortKey
 
 
 if gallery_preview:
@@ -1258,11 +1256,12 @@ def strip_generated_api_links(app, pagename, templatename, context, doctree):
             )
 
         context["generate_header_nav_html"] = generate_header_nav_html
+    context["section_root"] = _section_root(app.env, pagename)
     context["section_title"] = _section_title(app.env, pagename)
 
 
-def _section_title(env, pagename):
-    """Return the top-level documentation section containing *pagename*."""
+def _section_root(env, pagename):
+    """Return the introduction page of the active documentation section."""
 
     def contains(docname, target, seen):
         if docname == target:
@@ -1275,6 +1274,14 @@ def _section_title(env, pagename):
             for child in env.toctree_includes.get(docname, ())
         )
 
+    for section in env.toctree_includes.get(env.config.root_doc, ()):
+        if contains(section, pagename, set()):
+            return section
+    return None
+
+
+def _section_title(env, pagename):
+    """Return the title of the active documentation section."""
     section_titles = {
         "gettingstarted/index": "Getting started",
         "userguide/index": "Guides",
@@ -1284,10 +1291,10 @@ def _section_title(env, pagename):
         "credits/index": "About",
     }
 
-    for section in env.toctree_includes.get(env.config.root_doc, ()):
-        if contains(section, pagename, set()):
-            return section_titles.get(section, env.titles[section].astext())
-    return None
+    section = _section_root(env, pagename)
+    if section is None:
+        return None
+    return section_titles.get(section, env.titles[section].astext())
 
 
 def citing_papers(app, docname, source):

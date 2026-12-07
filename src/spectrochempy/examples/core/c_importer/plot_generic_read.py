@@ -59,7 +59,7 @@ for nd in dataset_list:
     print(f"{nd.name} : {nd.shape}")
 
 # %%
-# The `eigenvector.com <eigenvector.com>`__ website contains the same data in a
+# The `eigenvector.com <https://eigenvector.com>`__ website contains the same data in a
 # compressed (zipped) format:
 # `corn.mat_.zip <https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip>`__ .
 # This can also be used by the ``read`` method.
@@ -76,9 +76,8 @@ _ = dataset_list[-3].plot()
 _ = dataset_list[-4].plot()
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

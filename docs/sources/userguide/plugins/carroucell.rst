@@ -68,8 +68,13 @@ The generated public API page for the Carroucell plugin is listed in
 Examples
 ========
 
-Use the same namespaced reader shown above when importing a carroucell
-experiment directory.
+Follow an executed directory-import walkthrough to inspect the returned
+groups, acquisition coordinates and spectra:
+
+.. toctree::
+   :maxdepth: 1
+
+   Inspect sample-holder groups <carroucell_workflow>
 
 Limitations
 ===========

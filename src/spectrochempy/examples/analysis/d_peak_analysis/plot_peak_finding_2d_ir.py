@@ -13,9 +13,8 @@ negative diagonal bleach peaks, and locates them on a two-dimensional map.
 It then assigns the positive peaks to connected regions.
 
 The experimental data describe D-silicalite at 210 °C, measured with parallel
-polarization at a waiting time of 0 ps. They accompany Donaldson, Hawkins and
-Howe, *Chemical Science* (2025), `DOI: 10.1039/D4SC08093A
-<https://doi.org/10.1039/D4SC08093A>`_, and originate from `STFC eData
+polarization at a waiting time of 0 ps. They accompany
+:cite:t:`donaldson:2025` and originate from `STFC eData
 <https://doi.org/10.5286/edata/938>`_ under the `CC BY 4.0 license
 <https://creativecommons.org/licenses/by/4.0/>`_.
 
@@ -114,9 +113,8 @@ _ = ax.scatter(
 )
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

@@ -8,8 +8,6 @@ An unmarked COMMON script keeps its historical conventions. The continuous
 script is numerical 1D; it does not infer a unit contract from the data.
 """
 
-from tempfile import TemporaryDirectory
-
 import spectrochempy as scp
 
 x = scp.Coord.linspace(-5, 5, 121)
@@ -50,6 +48,8 @@ _ = opt.plot()
 # A fitted value on a bound may be refused as a new initial value.
 print("Initial text preserved:", opt.initial_script == script)
 print(opt.script)
+from tempfile import TemporaryDirectory
+
 with TemporaryDirectory() as folder:
     target = scp.pathclean(folder) / "definition.txt"
     _ = target.write_text(opt.script, encoding="utf-8")
@@ -57,3 +57,10 @@ with TemporaryDirectory() as folder:
         script=target.read_text(encoding="utf-8"), bounds_mode="native", dry=True
     ).fit(observed)
     print("Reloaded height:", restored.result.params["p1_height"].value)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

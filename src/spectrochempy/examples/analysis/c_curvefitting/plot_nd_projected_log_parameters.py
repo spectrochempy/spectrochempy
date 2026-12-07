@@ -67,3 +67,10 @@ _ = fit.result.residuals.plot(method="lines", colorbar=True, title="Profiled res
 # Jacobian differentiates the profiled residual in physical seconds. No joint
 # covariance, standard errors or confidence intervals are qualified here;
 # projection does not make rank-deficient components identifiable.
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

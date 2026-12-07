@@ -18,3 +18,10 @@ import spectrochempy as scp
 spectrum = scp.read_jcamp("ramandata/openspecy/raman_hdpe.dx")
 
 _ = spectrum.plot()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

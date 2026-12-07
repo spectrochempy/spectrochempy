@@ -4,10 +4,15 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 import re
+from html import escape
 
 import numpy as np
 from colorama import Fore
 from colorama import Style
+
+from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _text
+from spectrochempy.utils._html import _unit_text
 
 # ======================================================================================
 # Semantic display model
@@ -101,6 +106,51 @@ class DisplaySection:
         )
 
 
+def _coordinate_identity(coord, index):
+    """Format one retained coordinate position with its declared unit."""
+    identity = (
+        _text(coord.labels[index])
+        if coord is not None and coord.is_labeled
+        else str(index)
+    )
+    if coord is not None and coord.has_data:
+        identity += f" ({_text(coord.data[index])} {_unit_text(coord.units)})"
+    return identity
+
+
+def _compact_dataset_html(dataset):
+    """Return a bounded table for small matrices with two simple labeled axes."""
+    if (
+        dataset.ndim != 2
+        or dataset.is_empty
+        or dataset.size > 100
+        or max(dataset.shape) > 12
+        or dataset.coordset is None
+        or any(dim not in dataset.coordset.names for dim in dataset.dims)
+    ):
+        return None
+    coordinates = [dataset.coord(dim) for dim in dataset.dims]
+    if any(
+        not getattr(coord, "is_labeled", False) or getattr(coord, "_is_same_dim", False)
+        for coord in coordinates
+    ):
+        return None
+
+    rows, columns = (
+        [_coordinate_identity(coord, index) for index in range(coord.size)]
+        for coord in coordinates
+    )
+    values = dataset.masked_data
+    return _table(
+        f"{dataset.title or 'Values'} — unit: {_unit_text(dataset.units)}",
+        (
+            f"{dataset.dims[0]}: {coordinates[0].title} / {dataset.dims[1]}: {coordinates[1].title}",
+            *columns,
+        ),
+        [(label, *values[index]) for index, label in enumerate(rows)],
+    )
+
+
 def _render_sections(sections: list[DisplaySection]) -> str:
     """
     Render DisplaySections to HTML body content (no heading or outer wrapper).
@@ -124,18 +174,22 @@ def _render_sections(sections: list[DisplaySection]) -> str:
     for section in sections:
         items_html = []
         for item in section.items:
-            v = _normalize_text(item.value)
+            v = _normalize_text(
+                escape(item.value)
+                if item.kind in ("field", "data", "label")
+                else item.value
+            )
             if item.kind == "field":
                 items_html.append(
                     f'<div class="scp-output section">'
-                    f'<div class="attr-name">{item.key}</div><div>:</div>'
+                    f'<div class="attr-name">{escape(str(item.key))}</div><div>:</div>'
                     f'<div class="attr-value">{v}</div></div>'
                 )
             elif item.kind == "data":
                 if item.key:
                     items_html.append(
                         '<div class="scp-output section">'
-                        f'<div class="attr-name">{item.key}</div><div>:</div>'
+                        f'<div class="attr-name">{escape(str(item.key))}</div><div>:</div>'
                         f'<div class="attr-value"> <div class="numeric">{v}</div></div>'
                         "</div>"
                     )
@@ -145,7 +199,7 @@ def _render_sections(sections: list[DisplaySection]) -> str:
                 if item.key:
                     items_html.append(
                         '<div class="scp-output section">'
-                        f'<div class="attr-name">{item.key}</div><div>:</div>'
+                        f'<div class="attr-name">{escape(str(item.key))}</div><div>:</div>'
                         f'<div class="attr-value"> <div class="label">{v}</div></div>'
                         "</div>"
                     )
@@ -161,7 +215,7 @@ def _render_sections(sections: list[DisplaySection]) -> str:
         if section.role == "summary":
             parts.append(body)
         elif section.role in ("data", "dimension"):
-            title = section.title or section.role.capitalize()
+            title = escape(section.title or section.role.capitalize())
             parts.append(
                 f'<div class="scp-output section">'
                 f"<details><summary>{title}</summary>\n{body}\n"
@@ -264,7 +318,7 @@ def _html_heading(obj):
     elif hasattr(obj, "_estimator"):
         extras = f" — {obj._estimator}"
 
-    return f"{type_name}{name_part}{extras}"
+    return escape(f"{type_name}{name_part}{extras}")
 
 
 # ======================================================================================

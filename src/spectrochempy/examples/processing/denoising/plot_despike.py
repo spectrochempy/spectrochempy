@@ -9,61 +9,41 @@
 Removing cosmic ray spikes from a Raman spectrum
 ================================================
 
-In this example, we use the ``despike`` method to remove the noise from a Raman
-spectrum.
+Inspect one despiking result together with its correction diagnostic. See the
+:doc:`denoising guide </userguide/processing/denoising>` for method comparisons
+and checks on genuine narrow bands.
 """
-
-# sphinx_gallery_thumbnail_number = -1
 
 import spectrochempy as scp
 
 # %%
-# Load and prepare the data
-# --------------------------
+# Prepare one measured spectrum
+# ------------------------------
 dataset = scp.read("ramandata/labspec/serie190214-1.txt")
+spectrum = dataset[0, 70.0:].squeeze().snip()
+spectrum
 
 # %%
-# Keep one spectrum and select the useful region:
-X = dataset[0, 70.0:]
+# Inspect which values actually changed
+# --------------------------------------
+# These settings are illustrative. A changed value is not proof of a cosmic ray.
+corrected, changed = spectrum.despike(
+    method="katsumoto", dim="x", size=11, delta=5, return_mask=True
+)
+changed
 
 # %%
-# Apply a fast SNIP baseline correction:
-X1 = X.snip()
-
-# %%
-prefs = scp.preferences
-prefs.figure.figsize = (8, 4)
-_ = X1.plot()
-
-# %%
-# Despike with the default method
-# --------------------------------
-# The ``despike`` method has two key parameters: ``size`` (Savitzky-Golay filter
-# width) and ``delta`` (detection threshold in standard deviation units):
-X2 = scp.despike(X1, size=11, delta=5)
-_ = X1.plot()
-_ = X2.plot(clear=False, ls="-", c="r")
-
-# %%
-# Despike with the Whitaker method
-# ---------------------------------
-X3 = scp.despike(X1, size=11, delta=5, method="whitaker")
-_ = X1.plot()
-_ = X3.plot(clear=False, ls="-", c="r")
-
-# %%
-# The importance of parameter tuning
-# -----------------------------------
-# Poorly chosen parameters may remove valid peaks:
-X4 = scp.despike(X1, size=21, delta=2)
-_ = X1.plot()
-_ = X4.plot(clear=False, ls="-", c="r")
-
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+_ = scp.plot_multiple(
+    [spectrum, corrected],
+    labels=["Prepared measurement", "Despiked"],
+    legend="best",
+    method="pen",
+    figsize=(7, 3),
+)
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

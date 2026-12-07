@@ -142,7 +142,7 @@ If arpack :
 run SVD truncated to n_components calling ARPACK solver via `scipy.sparse.linalg.svds` .
 It requires strictly 0 < n_components < min(X.shape)
 If randomized :
-run randomized SVD by the method of Halko et al.""",
+run randomized SVD by the method of :cite:t:`halko:2011`.""",
     ).tag(config=True)
 
     tol = tr.Float(

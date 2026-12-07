@@ -164,9 +164,9 @@ def test_corn_notebook_tags_cover_the_dependent_sections():
     jupytext = pytest.importorskip("jupytext")
     root = Path(__file__).resolve().parents[2] / "docs/sources/userguide"
     expected = {
-        "analysis/pls.py": 12,
+        "analysis/pls.py": 13,
         "processing/baseline.py": 10,
-        "importexport/import.py": 1,
+        "importexport/import.py": 2,
     }
     for name, count in expected.items():
         notebook = jupytext.read(root / name)

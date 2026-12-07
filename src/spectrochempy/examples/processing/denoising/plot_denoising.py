@@ -9,60 +9,42 @@
 Denoising a 2D Raman spectrum
 =============================
 
-In this example, we use the ``denoise`` method to remove the noise from a 2D Raman
-spectrum.
+Reconstruct a Raman series with PCA, then compare one measured spectrum with
+its reconstruction. See the :doc:`denoising guide </userguide/processing/denoising>`
+for smoothing, spike removal and parameter choices.
 """
 
-# sphinx_gallery_thumbnail_number = -1
-
-# %%
-# Import spectrochempy
 import spectrochempy as scp
 
-scp.set_loglevel("INFO")
-
 # %%
-# Load and prepare the data
+# Prepare a spectral series
 # --------------------------
+# Keep the original spectral crop and linear detrending recipe. The guide
+# retains the comparison with the default, 95% and 90% variance targets.
 dataset = scp.read("ramandata/labspec/serie190214-1.txt")
+prepared = dataset[:, 60.0:].detrend()
+prepared
 
 # %%
-# Select the useful spectral region:
-nd = dataset[:, 60.0:]
+# Reconstruct with a chosen explained-variance target
+# ----------------------------------------------------
+# The default 99.8 is a percentage of explained variance, not noise removed.
+# Weak chemical variation can be discarded together with noise.
+reconstructed = prepared.denoise(dim="x")
+reconstructed
 
 # %%
-# Plot the original data:
-_ = nd.plot(title="original data")
-
-# %%
-# Detrend for easier comparison:
-nd1 = nd.detrend()
-_ = nd1.plot(title="detrended data")
-
-# %%
-# Denoise with default parameters
-# --------------------------------
-# The default ``ratio`` is 99.8:
-nd2 = nd1.denoise()
-_ = nd2.plot(title="denoised data")
-
-# %%
-# Denoise with different ratios
-# ------------------------------
-nd3 = nd1.denoise(ratio=95)
-_ = nd3.plot(title="denoised data")
-
-nd4 = nd1.denoise(ratio=90)
-_ = nd4.plot(title="denoised data")
-
-# %%
-# Denoising increases the signal-to-noise ratio effectively but has limited
-# effect on cosmic ray spikes.  Consider using ``despike`` methods for those.
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+_ = scp.plot_multiple(
+    [prepared[0].squeeze(), reconstructed[0].squeeze()],
+    labels=["Prepared measurement", "PCA reconstruction (default 99.8%)"],
+    legend="best",
+    method="pen",
+    figsize=(7, 3),
+)
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

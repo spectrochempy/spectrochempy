@@ -98,3 +98,10 @@ print("Linked background in mV:", second.result.fitted_parameters["bg_offset"])
 print("Fixed auxiliary in V:", second.result.fitted_parameters["floor"])
 print("Log-coordinate Jacobian:", second.result.diagnostics["jacobian_coordinates"])
 _ = second.plot(show=False)
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

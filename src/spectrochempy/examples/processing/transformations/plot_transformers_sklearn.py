@@ -9,106 +9,49 @@
 Preprocessing transformers and scikit-learn compatibility
 =========================================================
 
-SpectroChemPy preprocessing operations can be used as transformer objects
-with an explicit ``fit()`` / ``transform()`` lifecycle.  Feature-wise
-scalers learn statistics from a training set and reuse them on new data.
-Sample-local operations such as SNV and spectral normalization compute
-each observation's statistics during ``transform()`` and do not support a
-safe inverse without result-attached per-observation state.
+Learn per-wavenumber scaling on training spectra and reuse it on held-out
+spectra. The ordered split below illustrates the API, rather than evaluating
+an independent predictive model.
 
-The transformers also expose ``get_params()`` / ``set_params()`` so they
-work with ``sklearn.base.clone()`` when scikit-learn is installed.
+For parameter inspection, cloning and sample-local operations, see the
+:doc:`transformation guide </userguide/processing/transformations>` and the
+:doc:`Pipeline guide </userguide/analysis/pipeline>`.
 """
-
-# %%
-# Load data
-# ---------
 
 import spectrochempy as scp
 
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
-region = dataset[:, 4000.0:2000.0]
-
 # %%
-# Train / test split
-# ------------------
-# We keep the first 40 spectra for training and the rest for testing.
-
+# Split observations before fitting
+# ---------------------------------
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
+region = dataset[:, 4000.0:2000.0]
 X_train = region[:40]
 X_test = region[40:]
 
 # %%
-# Stateful scaling with ``AutoscaleTransformer``
-# ------------------------------------------------
-# ``fit_transform()`` learns the mean and std on *train* (per wavenumber,
-# ``dim='y'``), then scales *train*.  ``transform()`` later applies the
-# *same* parameters to *test* — no data leakage.
-
+# Fit on training data and reuse its statistics
+# ---------------------------------------------
 scaler = scp.AutoscaleTransformer(dim="y")
 X_train_scaled = scaler.fit_transform(X_train)
 X_test_scaled = scaler.transform(X_test)
-
-_ = X_train_scaled.plot(title="Train set (autoscaled)")
-_ = X_test_scaled.plot(title="Test set (same scaler)")
+X_test_scaled
 
 # %%
-# Inspecting learned parameters
-# -----------------------------
-# The transformer stores the statistics as NumPy arrays.
-
-print("Mean shape:", scaler.mean_.shape)
-print("Std shape:  ", scaler.std_.shape)
-
-# %%
-# Parameter inspection with ``get_params`` / ``set_params``
-# ---------------------------------------------------------
-# Transformers follow scikit-learn parameter conventions.
-
-print("Original params:", scaler.get_params())
-
-# Change the target dimension
-scaler.set_params(dim="x")
-print("After set_params:", scaler.get_params())
+# Inspect the held-out transformed spectra
+# ----------------------------------------
+# The current implementation retains the source unit label. The autoscaled
+# values are relative amplitudes, not absolute absorbance measurements.
+_ = X_test_scaled.plot(title="Held-out spectra: training mean and scale")
 
 # %%
-# ``sklearn.base.clone`` compatibility
-# ------------------------------------
-# When scikit-learn is available, transformers can be cloned exactly
-# like any sklearn estimator.
-
-try:
-    from sklearn.base import clone
-
-    original = scp.AutoscaleTransformer(dim="x")
-    original.fit(X_train)
-
-    cloned = clone(original)
-    print("Clone has same params:", cloned.get_params() == original.get_params())
-    print("Clone is not fitted yet:", not cloned._fitted)
-except ImportError:
-    print("scikit-learn not installed — clone example skipped")
-
-# %%
-# Inverse transform
-# -----------------
-# ``inverse_transform()`` restores the original absorbance units.  This
-# is useful when interpreting model predictions (e.g., converting
-# PCA scores back to original space).  Since changing parameters invalidates
-# fitted transformer state, set the intended parameters and fit before
-# inverting.
-
-scaler.set_params(dim="y")
-scaler.fit(X_train)
+# Recover the training values with the same fitted scaler
+# -------------------------------------------------------
 X_train_restored = scaler.inverse_transform(X_train_scaled)
-print(
-    "Maximum absolute restoration error:",
-    abs(X_train_restored - X_train).max(),
-)
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+X_train_restored
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

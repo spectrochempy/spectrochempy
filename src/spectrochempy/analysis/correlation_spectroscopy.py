@@ -12,8 +12,56 @@ import numpy as np
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.utils._html import _details
+from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _unit_text
+from spectrochempy.utils.print import _coordinate_identity
 
 __all__ = ["Correlation2DResult", "correlation_spectroscopy"]
+
+
+def _map_html(dataset):
+    """Render bounded retained values before any full masked-array formatting."""
+    if dataset.ndim != 2 or dataset.size <= 100:
+        return dataset._repr_html_()
+    row_count, column_count = (min(size, 4) for size in dataset.shape)
+    coordinates = [
+        dataset.coord(dim)
+        if dataset.coordset is not None and dim in dataset.coordset.names
+        else None
+        for dim in dataset.dims
+    ]
+    coordinates = [
+        None if getattr(coord, "_is_same_dim", False) else coord
+        for coord in coordinates
+    ]
+    data, mask = dataset.data, dataset.mask
+    rows = [
+        (
+            _coordinate_identity(coordinates[0], row),
+            *[
+                "masked"
+                if np.ndim(mask) > 0 and mask[row, column]
+                else data[row, column]
+                for column in range(column_count)
+            ],
+        )
+        for row in range(row_count)
+    ]
+    return (
+        "<p>Leading preview only; inspect the retained map for complete values and coordinates.</p>"
+        + _table(
+            f"NDDataset preview — first {row_count} × {column_count} of {dataset.shape}; unit: {_unit_text(dataset.units)}",
+            (
+                f"{dataset.dims[0]} / {dataset.dims[1]}",
+                *[
+                    _coordinate_identity(coordinates[1], column)
+                    for column in range(column_count)
+                ],
+            ),
+            rows,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -34,6 +82,32 @@ class Correlation2DResult:
     synchronous: NDDataset
     asynchronous: NDDataset
     perturbation_dim: str
+
+    def _repr_html_(self):
+        body = _table(
+            "Correlation summary",
+            ("Quantity", "Value"),
+            [("Perturbation dimension", self.perturbation_dim)],
+        )
+        maps = (
+            ("Synchronous", self.synchronous),
+            ("Asynchronous", self.asynchronous),
+        )
+        body += _table(
+            "Retained correlation maps",
+            ("Map", "Shape", "Dimensions", "Unit"),
+            [
+                (name, dataset.shape, tuple(dataset.dims), _unit_text(dataset.units))
+                for name, dataset in maps
+            ],
+        )
+        body += "".join(
+            _details(name + " map", _map_html(dataset)) for name, dataset in maps
+        )
+        return (
+            '<div class="scp-output"><details open>'
+            "<summary>Correlation2DResult</summary>" + body + "</details></div>"
+        )
 
 
 def correlation_spectroscopy(
@@ -109,13 +183,8 @@ def correlation_spectroscopy(
 
     References
     ----------
-    I. Noda, "Generalized Two-Dimensional Correlation Method Applicable to
-    Infrared, Raman, and Other Types of Spectroscopy", Applied Spectroscopy
-    47, 1329–1336 (1993), https://doi.org/10.1366/0003702934067694.
-
-    I. Noda, "Two-Dimensional Correlation Analysis of Unevenly Spaced Spectral
-    Data", Applied Spectroscopy 57, 1049–1051 (2003),
-    https://doi.org/10.1366/000370203322259039.
+    :cite:t:`noda:1993` introduces the generalized correlation method.
+    :cite:t:`noda:2003` extends it to unevenly spaced spectral data.
     """
     if not isinstance(dataset, NDDataset):
         raise TypeError("dataset must be an NDDataset")

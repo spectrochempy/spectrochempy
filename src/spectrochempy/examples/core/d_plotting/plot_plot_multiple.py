@@ -10,7 +10,8 @@ Using ``plot_multiple`` to plot several datasets on the same figure
 In this example, we will display several Raman datasets on the same figure
 using the ``plot_multiple`` helper. Unlike ``multiplot``, which creates a grid of
 panels, ``plot_multiple`` overlays several datasets on one shared axes. Several
-options are available to customize that overlay.
+options are available to customize that overlay. See the
+:ref:`overview <plotting-overlays-and-panels>` for the equivalent panel layout.
 """
 
 # %%
@@ -23,26 +24,11 @@ import spectrochempy as scp
 B1 = scp.read("ramandata/labspec/serie190214-1.txt")
 
 # %%
-# Basic plot with categorical colors (``cmap=None``):
-_ = B1.plot(cmap=None, lw=1)
-
-# %%
-# Preprocess: restrict and detrend
-# ---------------------------------
-# Restrict the region of interest (use floats for coordinate slicing):
+# Prepare the same five spectra for comparison:
 B2 = B1[:, 60.0:]
-
-# %%
-# Remove the drift with ``detrend``:
 B3 = scp.detrend(B2)
-_ = B3.plot(cmap=None)
-
-# %%
-# Select a subset of spectra for the overlay:
 B4 = B3[:5]
-
-# %%
-_ = B4.plot(cmap=None)
+B4
 
 # %%
 # Overlay spectra with ``plot_multiple``
@@ -63,9 +49,8 @@ _ = scp.plot_multiple(
 )
 
 # %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
 
-# %%
-
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

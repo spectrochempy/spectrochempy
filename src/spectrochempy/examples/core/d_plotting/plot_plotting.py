@@ -8,87 +8,30 @@
 Introduction to the plotting library
 ====================================
 
-This short gallery example shows four common ideas:
-
-- the default ``dataset.plot()`` entry point;
-- per-call style changes that do not mutate later plots;
-- ``plot_multiple()`` overlaying several 1D datasets on one shared axes;
-- saving any of them to a file with ``output``.
+Inspect one measured spectrum, then plot it with labels from its metadata.
+See the :doc:`plotting overview </userguide/plotting/overview>` for overlays,
+separate panels and saving figures. The :doc:`style guide
+</userguide/plotting/styles>` explains per-call and persistent appearance.
 """
 
 import spectrochempy as scp
 
 # %%
-# Locate and load a dataset
-# --------------------------
-dataset = scp.read("irdata/nh4y-activation.spg")
+# Inspect a measured spectrum
+# ----------------------------
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
+spectrum = dataset[0].squeeze()
+spectrum
 
 # %%
-# Default plot and style
-# -----------------------
-ax = dataset[0].plot()
-
-# %%
-# Per-call style changes
-# -----------------------
-# Apply a style to this single plot only:
-ax = dataset[0].plot(style="classic")
-
-# %%
-# The style change is local — the default style is used again here:
-ax = dataset[0].plot()
-
-# %%
-# Overlay with ``plot_multiple``
-# -------------------------------
-dataset = dataset[:, ::100]
-
-sample_indices = [index * (dataset.shape[0] - 1) // 4 for index in range(5)]
-datasets = [dataset[index] for index in sample_indices]
-labels = [f"sample {index}" for index in sample_indices]
-
-_ = scp.plot_multiple(method="scatter", datasets=datasets, labels=labels, legend="best")
-
-# %%
-# Saving a figure with ``output``
-# -------------------------------
-# The ``output`` argument writes the finished figure to a file: the whole
-# figure, legend included, written before any display step. ``str`` and
-# ``pathlib.Path`` are both accepted, and the format follows the extension.
-
-from tempfile import TemporaryDirectory
-
-with TemporaryDirectory() as tmpdir:
-    _ = scp.plot_multiple(
-        method="scatter",
-        datasets=datasets,
-        labels=labels,
-        legend="best",
-        output=scp.pathclean(tmpdir) / "overlay.png",
-        show=False,
-    )
-    # `output` also works on `dataset.plot` and on `multiplot`.
-
-# %%
-# The style change applies only to this call:
-_ = scp.plot_multiple(
-    method="scatter", style="sans", datasets=datasets, labels=labels, legend="best"
-)
-
-# %%
-# The default style is used again on the next call:
-_ = scp.plot_multiple(method="scatter", datasets=datasets, labels=labels, legend="best")
-
-# %%
-# Plotting options
-# ----------------
-# - :ref:`Show complex components and masks in 1D <sphx_glr_gettingstarted_examples_gallery_auto_examples_core_d_plotting_plot_1d_options.py>`
-# - :ref:`Add projections to a 2D contour plot <sphx_glr_gettingstarted_examples_gallery_auto_examples_core_d_plotting_plot_2d_projections.py>`
-
-# %%
-# Uncomment the following line to display all figures when running the script
-# directly with Python.
+# Draw the spectrum
+# -------------------
+# Coordinates, title and units supply the default labels.
+_ = spectrum.plot(figsize=(7, 3))
 
 # %%
 
-# scp.show()
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore

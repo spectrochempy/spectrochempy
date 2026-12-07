@@ -283,6 +283,11 @@ class CrossValidationResult:
             "cross_validate()."
         )
 
+    def _repr_html_(self):
+        from spectrochempy.analysis._validation_display import _validation_result_html
+
+        return _validation_result_html(self, cross_validation=True)
+
     def metric(self, name):
         """
         Return a requested global metric by its public name.

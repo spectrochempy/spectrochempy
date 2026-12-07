@@ -32,7 +32,6 @@
 # %% [markdown]
 # # Project management
 #
-# from pathlib import Path
 
 # %%
 import spectrochempy as scp

@@ -33,100 +33,147 @@
 # %% [markdown]
 # # FTIR interferogram processing
 #
-# A situation where we need transform of real data is the case of FTIR interferogram.
+# Convert a real FTIR interferogram to a single-beam intensity spectrum.
+# This is different from transforming a complex NMR FID: use the
+# [NMR plugin guide](../plugins/nmr.rst) for NMR acquisition and processing.
+#
+# | Step | Purpose | Check before continuing |
+# | --- | --- | --- |
+# | Read the interferogram | Recover samples and instrument metadata | Interferogram marker, laser calibration and sampling |
+# | Remove the DC offset | Subtract an estimate from the tail | The tail should represent the offset, not a remaining signal |
+# | Apply a window, if needed | Change the truncation behaviour | Broader peaks and changed amplitudes are possible |
+# | Zero-fill and transform | Sample the Fourier spectrum on a finer grid | Zero filling does not add measured resolution |
+#
+# A short version is available in the
+# [FTIR gallery example](../../gettingstarted/examples/gallery/auto_examples_processing/ftir/plot_ftir.rst).
+#
+# ## Inspect the interferogram
+#
+# The OMNIC reader retains instrument metadata. Displaying the dataset uses
+# its rich representation: expand the data, coordinate and metadata sections
+# to inspect the sample count and calibration.
 
 # %%
-import warnings
-
 import spectrochempy as scp
 
-# Reciprocal-axis conversion evaluates the zero-frequency FFT bin before the
-# plots select their non-zero wavenumber range. The resulting infinity is not
-# displayed and is unrelated to the processing demonstrated below.
-warnings.filterwarnings(
-    "ignore",
-    message="divide by zero encountered in divide",
-    category=RuntimeWarning,
+interferogram = scp.omnic.read("irdata/interferogram/interfero.SPA")
+interferogram
+
+# %% [markdown]
+# The initial plot shows sample positions. Zoom around the central burst,
+# near sample 64 in this file. The FTIR transform locates the zero optical path
+# difference (ZPD) from the largest absolute signal in each trace.
+
+# %%
+_ = interferogram.plot(xlim=(0, 128), figsize=(7, 3))
+
+# %% [markdown]
+# ## Check the optical path calibration
+#
+# Setting `show_datapoints=False` exposes the calibrated optical path
+# difference coordinate instead of sample numbers. The laser wavenumber and
+# sampling factor determine its spacing; the ZPD determines its origin.
+# The reader has already supplied these values for this file.
+
+# %%
+interferogram.x.show_datapoints = False
+interferogram.x
+
+# %%
+interferogram.meta
+
+# %% [markdown]
+# If calibration is missing, recover the laser value and sampling convention
+# from the instrument or acquisition file. The public
+# `Coord.set_laser_frequency()` setter accepts the laser wavenumber and
+# `sample_spacing` factor. It reconstructs the coordinate, so also check the
+# ZPD origin after calibration. Do not reapply a guessed default to an already
+# calibrated file. This example keeps the coordinate supplied by the reader.
+
+# %% [markdown]
+# ## Correct the offset and transform
+#
+# `dc(len=0.25)` estimates a constant from the final quarter of the selected
+# dimension and subtracts it. Inspect the tail before choosing this fraction.
+# It is not a frequency-domain baseline correction. These operations return
+# new datasets by default, leaving the measured interferogram available.
+
+# %%
+corrected = interferogram.dc(dim="x", len=0.25)
+corrected
+
+# %% [markdown]
+# Double the number of input points with zero filling, then transform along
+# `x`. The denser output grid interpolates the Fourier representation; it
+# does not improve the resolution set by the measured optical path range.
+# The core FTIR path performs a Mertz phase correction and returns a real
+# intensity spectrum. It does not convert it to absorbance: that requires
+# an appropriate background/reference measurement.
+
+# %% [markdown]
+# Pass the zero-filled input length directly to `fft(size=...)`. This public
+# path keeps the optical path calibration while padding internally. It avoids
+# the intermediate conversion to a time coordinate made by a separate `zf()`
+# call on this interferogram.
+
+# %%
+transform_size = 2 * corrected.size
+spectrum = corrected.fft(dim="x", size=transform_size)
+spectrum
+
+# %% [markdown]
+# Select the nonzero wavenumber range of interest before plotting. The FFT
+# also contains a zero-wavenumber bin, outside this spectral window.
+
+# %%
+spectral_region = spectrum[..., 4000.0:400.0]
+_ = spectral_region.plot(figsize=(7, 3))
+
+# %% [markdown]
+# ## Compare an apodization window
+#
+# A Hamming (Happ–Genzel) window changes the truncation of the interferogram.
+# Compare it with the unwindowed transform on the same zero-filled grid.
+# Apodization can reduce truncation artefacts at the cost of broader features
+# and changed amplitudes; it does not selectively remove water bands.
+
+# %%
+windowed = corrected.hamming(dim="x")
+windowed_spectrum = windowed.fft(dim="x", size=transform_size)
+windowed_region = windowed_spectrum[..., 4000.0:400.0]
+windowed_region
+
+# %%
+_ = scp.plot_multiple(
+    [spectral_region, windowed_region],
+    labels=["No Hamming window", "Hamming window"],
+    legend="best",
+    method="pen",
+    figsize=(7, 3),
 )
-
-# %%
-ir = scp.read_spa("irdata/interferogram/interfero.SPA")
-
-# %% [markdown]
-# By default, the interferogram is displayed with an axis in points (no units).
-
-# %%
-prefs = scp.preferences
-prefs.figure.figsize = (7, 3)
-_ = ir.plot()
-print("number of points = ", ir.size)
-
-# %% [markdown]
-# Plotting a zoomed region around the maximum of the interferogram
-# (the so-called `ZPD`: `Zero optical Path Difference` ) we can see that it is located
-# around the 64th points. The FFT processing will need this information,
-# but it will be determined automatically.
-
-# %%
-_ = ir.plot(xlim=(0, 128))
-
-# %% [markdown]
-# The `x` scale of the interferogram can also be displayed as a function of optical
-# path difference. For this we just make `show_datapoints` to False:
-
-# %%
-ir.x.show_datapoints = False
-_ = ir.plot(xlim=(-0.04, 0.04))
-
-# %% [markdown]
-# Note that the `x` scale of the interferogram has been calculated using the laser
-# frequency indicated in the original omnic file. It is stored in the `meta` attribute
-# of the NDDataset:
-
-# %%
-print(ir.meta.laser_frequency)
-
-# %% [markdown]
-# If absent, it can be set using the `set_laser_frequency()` method, e.g.:
-
-# %%
-ir.x.set_laser_frequency(15798.26 * scp.ur("cm^-1"))
-
-# %% [markdown]
-# Now we can perform the Fourier transform. By default, no zero-filling level is applied
-# prior the Fourier transform for FTIR. To add some level of zero-filling,
-# use the `zf` method.
-
-# %%
-ird = ir.dc()
-ird = ird.zf(size=2 * ird.size)
-irt = ird.fft()
-
-_ = irt.plot(xlim=(3999, 400))
-
-# %% [markdown]
-# A `Happ-Genzel` (Hamming window) apodization can also be applied prior to the
-# Fourier transformation in order to decrease the H2O narrow bands.
-
-# %%
-ird = ir.dc()
-irdh = ird.hamming()
-irdh.zf(inplace=True, size=2 * ird.size)
-irth = irdh.fft()
-_ = irth.plot(xlim=(3999, 400))
 
 # %% [markdown]
 # ## Comparison with the OMNIC processing.
 #
-# Here we compare the OMNIC processed spectra of the same interferogram and ours in red.
-# One can see that the results are very close
+# The companion file contains the instrument-software spectrum. Plot it with
+# the two transforms for a visual comparison. The offsets below are only for
+# readability; the datasets used in the processing above are unchanged.
+# This comparison alone does not establish quantitative equivalence: check
+# phase, apodization, normalization and background handling for your workflow.
 
 # %%
-irs = scp.read_spa("irdata/interferogram/spectre.SPA")
-prefs.figure.figsize = (7, 6)
-ax = irs.plot(label="omnic")
-_ = (irt + 0.4).plot(c="red", linestyle="solid", clear=False, label="no hamming")
-_ = (irth + 0.2).plot(c="green", linestyle="solid", clear=False, label="hamming")
-ax.set_xlim(4000.0, 400.0)
-ax.set_ylim(0.0, 3.1)
-_ = ax.legend()
+omnic = scp.omnic.read("irdata/interferogram/spectre.SPA")
+omnic
+
+# %%
+_ = scp.plot_multiple(
+    [omnic[..., 4000.0:400.0], spectral_region + 0.4, windowed_region + 0.2],
+    labels=["OMNIC", "No Hamming (+0.4)", "Hamming (+0.2)"],
+    legend="best",
+    method="pen",
+    figsize=(7, 4),
+)
+
+# %% [markdown]
+# See [apodization](apodization.rst), [time-domain offset correction](td_baseline.rst)
+# and [Fourier transformation](fourier.rst) for the corresponding public APIs.

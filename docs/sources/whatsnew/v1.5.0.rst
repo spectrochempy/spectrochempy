@@ -110,6 +110,11 @@ Pipelines and model evaluation
   target units, coordinates and explicit reasons for undefined metrics
   (:pr:`2101`, :pr:`2103`).
 
+- ``CrossValidationResult`` and ``RegressionEvaluationResult`` display compact
+  notebook summaries and per-target metrics with units, definedness and reasons.
+  Dataset descriptions, folds and non-executable configurations are collapsible.
+  (:pr:`2113`)
+
 Preprocessing and scientific analysis
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -185,10 +190,24 @@ Data access and plotting
 - ``scp.subplots()`` creates an empty figure and axes grid for composing
   dataset and analysis plots without importing ``matplotlib.pyplot``.
   Existing ``ax``, ``show`` and ``output`` options control drawing and export.
-  (:pr:`2095`)
+  ``scp.close(ax)`` and ``scp.close(fig)`` explicitly close one whole figure;
+  a target is required and unrelated figures remain open (:pr:`2095`, :pr:`2112`).
 
 Documentation and runtime guidance
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Task-based navigation and ordered galleries pair short worked examples with
+  detailed guides. Code precedes its output; notebook workflows use rich results
+  and retain useful scientific diagnostics. Import/export, processing, plotting,
+  regression, decomposition and plugin guides are expanded, with shared
+  bibliographic references. Downloaded Python examples include guarded figure
+  display calls excluded from rendered pages and notebooks (:pr:`2115`).
+
+- Small, simply labelled diagnostic matrices display row and column identities,
+  metric units and masked values directly in notebook tables. Nested analysis
+  diagnostics expand by group and component. ``Correlation2DResult`` summarizes
+  retained map geometry and units; large maps have explicitly bounded previews
+  without changing the retained data (:pr:`2114`).
 
 - The documentation Search button includes Core and registered external plugin
   documentation, including NMR, by default, with optional project filters and

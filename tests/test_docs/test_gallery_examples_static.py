@@ -21,7 +21,7 @@ THUMBNAIL_PREFIXES = (
     "# sphinx_gallery_thumbnail_number",
     "# sphinx_gallery_thumbnail_path",
 )
-CANONICAL_FOOTER = (
+LEGACY_FOOTER = (
     "# %%\n"
     "# Uncomment the following line to display all figures when running the script\n"
     "# directly with Python.\n"
@@ -29,6 +29,12 @@ CANONICAL_FOOTER = (
     "# %%\n"
     "\n"
     "# scp.show()\n"
+)
+CANONICAL_FOOTER = (
+    "# sphinx_gallery_start_ignore\n"
+    'if __name__ == "__main__":\n'
+    "    scp.show()\n"
+    "# sphinx_gallery_end_ignore\n"
 )
 DATADIR_TEST_VARIABLES = {"TEST_FILE", "TEST_FOLDER", "TEST_NMR_FOLDER"}
 
@@ -144,9 +150,13 @@ def test_gallery_examples_use_canonical_show_footer():
     offenders = []
     for path in _example_files():
         source = path.read_text(encoding="utf-8")
-        if "scp.show()" not in source:
+        core_example = path.is_relative_to(EXAMPLE_ROOTS[0])
+        if not core_example and "scp.show()" not in source:
             continue
-        if not source.endswith(CANONICAL_FOOTER):
+        allowed = (
+            (CANONICAL_FOOTER,) if core_example else (CANONICAL_FOOTER, LEGACY_FOOTER)
+        )
+        if not source.endswith(allowed):
             offenders.append(path.relative_to(REPO_ROOT).as_posix())
         assert "This ends the example" not in source
         assert "# scp.show()  #" not in source

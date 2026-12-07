@@ -8,8 +8,6 @@ coordinates, units and metadata. Galactic SPC files use the ``.spc`` extension
 and have a separate reader.
 """
 
-from tempfile import TemporaryDirectory
-
 import spectrochempy as scp
 
 # %%
@@ -22,8 +20,17 @@ spectrum.description = "Simulated infrared absorption band"
 
 # %%
 # Save and reload the dataset. The temporary directory is removed on exit.
+from tempfile import TemporaryDirectory
+
 with TemporaryDirectory() as directory:
     filename = spectrum.save_as(scp.pathclean(directory) / "spectrum.scp")
     restored = scp.NDDataset.load(filename)
 
 _ = restored.plot()
+
+# %%
+
+# sphinx_gallery_start_ignore
+if __name__ == "__main__":
+    scp.show()
+# sphinx_gallery_end_ignore
