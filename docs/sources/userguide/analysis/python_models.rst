@@ -14,6 +14,25 @@ functions also evaluate these continuous kernels directly; their legacy calls
 remain available during deprecation. Unmarked COMMON scripts retain their published conventions.
 The explicit ``continuous-1`` script entry described below uses the new models.
 
+Start with the executable :doc:`fitting_quickstart` for a complete workflow.
+The examples below use this small synthetic dataset; replace it with your
+one-dimensional ``NDDataset`` when fitting experimental observations.
+
+.. code-block:: python
+
+    import spectrochempy as scp
+
+    position = scp.Coord.linspace(
+        1560.0, 1670.0, 221, title="position", rounding=False
+    )
+    ds = (
+        scp.gaussian(position, height=3.0, center=1600.0, fwhm=10.0)
+        + scp.gaussian(position, area=12.0, center=1630.0, fwhm=10.0)
+        + 0.1
+    )
+    ds += scp.normal(scale=0.01, size=position.size, seed=7)
+    ds.title = "response"
+
 Two linked peaks and a background
 ---------------------------------
 
@@ -24,10 +43,10 @@ Two linked peaks and a background
         + scp.GaussianModel(prefix="p2_", area=12, center=1630, sigma=4)
         + scp.LinearModel(prefix="bg_")
     )
-    params = model.make_params()
-    params["p1_fwhm"].set(min=1, max=30)
-    params["p2_sigma"].set(expr="p1_sigma")
-    params["p1_center"].set(vary=False)
+    params = model.make_params(bg_slope=0, bg_intercept=0.1)
+    _ = params["p1_fwhm"].set(min=1, max=30)
+    _ = params["p2_sigma"].set(expr="p1_sigma")
+    _ = params["p1_center"].set(vary=False)
     opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     opt.result
