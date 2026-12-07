@@ -1,0 +1,604 @@
+:orphan:
+
+What's New in Revision 1.5.0
+---------------------------------------------------------------------------------------
+
+These are the changes in SpectroChemPy-1.5.0.
+See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+New Features
+~~~~~~~~~~~~
+
+Fitting and physical models
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Composable Python 1D models support ``Optimize(model=..., params=...)`` with
+  initial values, fixed parameters, bounds and explicit arithmetic links
+  declared through ``Parameter`` and ``Parameters``. Available models include
+  ``GaussianModel``, ``LorentzianModel``, ``PseudoVoigtModel``,
+  ``VoigtModel``, ``LinearModel``, ``ConstantModel``, ``PolynomialModel`` and
+  ``SigmoidModel``. Continuous peaks use explicit area/height and width
+  parameterizations, optional complete units and protected computed
+  quantities usable in acyclic links. Polynomial origin and scale are fixed
+  and explicit, with independent coefficients; sigmoid transitions use stable
+  logistic evaluation. Typed models share the existing unit, parameter and
+  result contracts and reuse the canonical fitting engine, including supported
+  backgrounds and transitions in
+  ``continuous-1`` scripts. The unpublished Gaussian model interface is
+  replaced; published profile functions, COMMON, historical polynomial and
+  sigmoid conventions, the DSL, ND callbacks and named recovery laws retain
+  their contracts (:pr:`1981`, :pr:`2041`, :pr:`2077`, :pr:`2098`,
+  :issue:`1989`).
+
+- Personal 1D ``Model`` functions and additive compositions accept explicit
+  multiplicative input/output units. ``Parameter`` declarations select declared
+  and calculation units, with positive physical references for diagnostic and
+  covariance probes. Native least-squares fitting returns values and uncertainty
+  in declared units, supports dimensional links, and preserves numerical-only
+  models, COMMON and ND behavior (:pr:`2060`, :issue:`1989`).
+
+- ``gaussian``, ``lorentzian``, ``pseudovoigt`` and ``voigt`` evaluate the fitting
+  models' continuous kernels with explicit ``center``, ``height`` or ``area``
+  and physical widths, including a complete optional unit contract. Historical
+  calls keep their results with ``DeprecationWarning``; mixed conventions and
+  unknown keywords are rejected. No removal version is scheduled. (:pr:`2086`)
+
+- ``Optimize`` accepts explicit ``CONVENTIONS: continuous-1`` scripts for the
+  continuous Python profiles and linear backgrounds, with shared parameter links,
+  full-precision adjusted text and an independent read-only ``initial_script``.
+  Unmarked scripts retain their historical behavior; ``legacy-1`` explicitly
+  marks that route. (:pr:`2091`)
+
+- ``Optimize(bounds_mode='native')`` opts 1D COMMON and Python least-squares
+  fits into physical-coordinate bounded TRF, including endpoint starts, with
+  explicit relative-step termination and the existing uncertainty exclusions.
+  Parameter declarations accept endpoints; Optimize validates the selected
+  start policy. Composable Python 1D models also accept ``scale="log"`` with
+  an explicit positive ``log_reference`` and positive physical bounds in
+  native least-squares mode. Initial configurations are copied, and fitted
+  values and uncertainty arrays remain physical. The default transform
+  policy, COMMON syntax, ND routes and historical ND numerical conditioning
+  retain their behavior (:pr:`1985`, :pr:`2018`, :issue:`1989`).
+
+- ``Optimize(model=..., parameters=...)`` fits nonseparable physical models on
+  a full multidimensional ``NDDataset`` grid, with optional positive linear
+  amplitude projection and native ``FitResult`` outputs. Full-grid callbacks,
+  with or without nonnegative amplitude projection, accept named
+  ``parameter_coordinates`` declarations with explicit positive log
+  references and unit conversion. The option requires strictly interior free
+  starts; physical results, uncertainty conventions and historical ND numeric
+  scales are preserved. Projected fits retain profiled-residual physical
+  Jacobians and unavailable covariance/standard errors. General native
+  separable profiles also accept these declarations, with explicit linear
+  origins for free spectral centers and unit-converted log references.
+  Historical analytic peak routing and profile conventions are preserved
+  (:pr:`1968`, :pr:`2037`, :pr:`2038`, :pr:`2040`, :issue:`1989`).
+
+- Python 1D fitting results expose read-only ``result.params[name]`` estimates
+  with values, units, kinds, standard errors and availability reasons.
+  Qualified linked errors use local first-order propagation of the existing
+  physical free covariance; free arrays, COMMON and ND retain their
+  contracts. ``Optimize.result.diagnostics`` qualifies physical first-order
+  stationarity separately from solver success, including independent feasible
+  probes near bounds. Starting values, solver selection, fit results and ND
+  paths are unchanged; unsupported or unresolved checks are explicitly
+  unavailable (:pr:`2065`, :pr:`1984`, :issue:`1989`).
+
+- ``Optimize.result`` displays a notebook fit summary and parameter table with
+  units, uncertainty statuses and reasons. Scientific interpretation, detailed
+  diagnostics, free-parameter uncertainty and initial configuration are
+  collapsible, with compact typography. ``Optimize.result.peaks`` provides a
+  separate table of resolved peak values and units while retaining list access.
+  Solver success and physical stationarity remain distinct;
+  ``Optimize.report()`` stays plain text (:pr:`2102`, :pr:`2110`).
+
+- ``Optimize(model="saturation_recovery" or "exponential_decay", parameters=...)``
+  fits a native 1D curve from an amplitude and a positive time constant, without
+  a user function. Results retain nonuniform physical coordinates, masks and
+  units, and expose the fitted amplitude and ``tau`` with their units (:pr:`1970`).
+
+Pipelines and model evaluation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``SpectralWindowTransformer`` selects a contiguous coordinate region and
+  ``SavGolTransformer`` applies Savitzky–Golay smoothing or derivatives in
+  ``Pipeline``. Both preserve observation identity, check the fitted spectral
+  grid and support independent cloning in cross-validation.
+  ``Pipeline.evaluate()`` evaluates an already fitted PLS pipeline without
+  refitting or changing it. ``RegressionEvaluationResult`` groups
+  predictions, residuals and per-target RMSEP, R², bias or MAE, retaining
+  target units, coordinates and explicit reasons for undefined metrics
+  (:pr:`2101`, :pr:`2103`).
+
+- ``CrossValidationResult`` and ``RegressionEvaluationResult`` display compact
+  notebook summaries and per-target metrics with units, definedness and reasons.
+  Dataset descriptions, folds and non-executable configurations are collapsible.
+  (:pr:`2113`)
+
+Preprocessing and scientific analysis
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``Baseline(model="arpls")`` and ``Baseline(model="aspls")`` add explicitly
+  selected reweighted baseline correction using NumPy/SciPy, also through
+  ``get_baseline`` and ``basc``. The experimental
+  ``Baseline(model="distribution")`` adds automatic signal/noise
+  classification, local interpolation and mean smoothing;
+  ``distribution_width`` is a half-width in samples. These models accept
+  finite real unmasked 1D or rowwise 2D spectra on regular grids. Reweighted
+  corrections record parameters in the correction history. Existing models
+  and defaults are unchanged, and no NMR dependency is added. Inspect fitted
+  baselines and broad or negative peak areas: convergence alone does not
+  guarantee quantitative preservation, and broad weak signals can be removed
+  as background (:pr:`1933`, :pr:`1932`).
+
+- ``despike(return_mask=True)`` returns the corrected spectrum and a boolean
+  dataset identifying modified values on the original coordinates. All methods
+  support ``dim`` and independent 1D/ND traces. Masked and non-finite samples
+  are preserved; short valid runs are documented. A synthetic example qualifies
+  narrow-band distortion and shows why changes are not confirmed cosmic rays
+  (:pr:`2011`).
+
+- ``correlation_spectroscopy`` accepts unevenly spaced perturbation values
+  (pressure steps of an isotherm, variable temperature steps, kinetics with a
+  short first interval) instead of raising ``ValueError``. Synchronous and
+  asynchronous maps are then computed with trapezoidal weights following
+  Noda (2003), so that interpolation onto a regular grid is no longer needed.
+  Results for equally spaced perturbation values are unchanged.
+  (:pr:`2080`, :issue:`2079`)
+
+- ``MCRALS`` reports the reconstruction error of the truncated SVD of the
+  data with the same number of components, the lowest any bilinear model can
+  reach (up to rounding), in
+  ``result.diagnostics["svd_reconstruction_error"]``, and the relative
+  distance between the MCR-ALS and SVD reconstructions in
+  ``result.diagnostics["svd_distance"]``. A reconstruction error far above
+  the SVD bound shows that the optimization stopped early or in a local
+  minimum, or that the constraints or the initial guess do not suit the data.
+  Both values are also printed in the INFO log; they do not change the fit
+  (:pr:`2046`).
+
+- ``ActionMassKinetics.integrate()`` accepts time coordinates directly,
+  preserving their units, title and labels in the result. Coordinate values
+  use the model's existing numerical time convention without implicit unit
+  conversion; non-time coordinate units are rejected. (:pr:`2089`)
+
+Data access and plotting
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``read_csv(layout="columns")`` reads all signals sharing the first numeric
+  column as their coordinate; text headers provide series labels.
+  ``read_csv(column="name")`` selects one numeric column from a mixed table
+  by its header name, without requiring a separate table reader; other
+  columns may contain text or dates. Row order is preserved and explicit
+  units are accepted. Coordinates retain their precision without rounding,
+  including through dataset copies and file merging. The default
+  single-series behavior and warning about ignored columns are unchanged
+  (:pr:`2066`, :pr:`2082`).
+
+- ``NDDataset.to_coord()`` converts one-dimensional values (including singleton
+  dimensions) to an independent coordinate without rounding or linearization,
+  with optional title and unit conversion. Multidimensional datasets and masked
+  values are rejected. (:pr:`2082`)
+
+- Plugins can supply known scientific constraints through
+  ``importer.measurement_identity`` for automatic import assembly, including
+  nested reads and native files. Known contradictions or plugin refusals keep
+  inputs separate even with ``merge=True``; unknown facts remain unknown.
+  Explicit combination operations retain their behavior
+  (:pr:`2022`, :issue:`1795`).
+
+- ``scp.subplots()`` creates an empty figure and axes grid for composing
+  dataset and analysis plots without importing ``matplotlib.pyplot``.
+  Existing ``ax``, ``show`` and ``output`` options control drawing and export.
+  ``scp.close(ax)`` and ``scp.close(fig)`` explicitly close one whole figure;
+  a target is required and unrelated figures remain open (:pr:`2095`, :pr:`2112`).
+
+Documentation and runtime guidance
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Task-based navigation and ordered galleries pair short worked examples with
+  detailed guides. Code precedes its output; notebook workflows use rich results
+  and retain useful scientific diagnostics. Import/export, processing, plotting,
+  regression, decomposition and plugin guides are expanded, with shared
+  bibliographic references. Downloaded Python examples include guarded figure
+  display calls excluded from rendered pages and notebooks (:pr:`2115`).
+
+- Small, simply labelled diagnostic matrices display row and column identities,
+  metric units and masked values directly in notebook tables. Nested analysis
+  diagnostics expand by group and component. ``Correlation2DResult`` summarizes
+  retained map geometry and units; large maps have explicitly bounded previews
+  without changing the retained data (:pr:`2114`).
+
+- The documentation Search button includes Core and registered external plugin
+  documentation, including NMR, by default, with optional project filters and
+  explicit version mappings. The separate Core + NMR search menu entry is
+  removed (:pr:`2062`, :pr:`2067`).
+
+- Run-time hints for surprising defaults. ``align(method="inner")`` warns when
+  the intersection keeps fewer than half of the points of the sparsest
+  coordinate in the common range, or keeps irregularly spaced points from
+  regular grids, and suggests ``method="interpolate"``. ``MCRALS.fit`` lists
+  the active constraints, defaults included, in its ``INFO`` log.
+  ``Baseline`` ``ranges`` that select no points are reported, in the error
+  raised when no support remains or in a warning when they are ignored, with a
+  reminder that integer limits are indices and float limits coordinates. The
+  error for integer ranges outside the coordinate domain carries the same
+  reminder (:issue:`1954`).
+
+Bug Fixes
+~~~~~~~~~
+
+Fitting and kinetics
+^^^^^^^^^^^^^^^^^^^^
+
+- 1D ``Optimize`` covariance and standard errors now account for the bound
+  transformation and describe physical free parameters for both COMMON and
+  Python models. Local uncertainty is unavailable near bounds, for
+  non-converged or rank-deficient fits, with a diagnostic exclusion reason.
+  The raw optimizer-coordinate ``jacobian`` remains unchanged (:pr:`1983`).
+
+- General separable ND fits use fitted scales for post-fit numerical derivatives
+  of built-in widths and time constants, including shared parameters. Local
+  covariance uses the same physical Jacobian. Solver iterations and fitted
+  parameters are unchanged (:pr:`2004`).
+
+- Native profile fits with large coordinate origins evaluate their Jacobian
+  and local covariance at the center actually returned, after its finite
+  precision reconstruction. Local and shared centers retain consistent
+  uncertainties with the fitted profile (:issue:`1989`, :pr:`2026`).
+
+- Native Voigt simulation and fitting accept extended-precision scalar widths
+  and mixing fractions at the float64 SciPy kernel boundary, while retaining
+  centered coordinate subtraction. Component widths that overflow or underflow
+  to zero during conversion are rejected explicitly. (:pr:`2042`)
+
+- ``Optimize.usermodels`` now keeps each registered model in an independent
+  adapter. Registering another function or configuring another optimizer no
+  longer replaces existing model functions and parameter signatures, preventing
+  incorrect fits with multiple user models. Model instances retain their bound
+  state and have independent parameter-name lists (:pr:`1941`).
+
+- ``Optimize`` accepts historical scripts and their ``usermodels`` together at
+  construction. Its report includes resolved COMMON parameters and free ND
+  peak values with existing errors and units, without changing result contracts.
+  ``simulate_peaks`` no longer emits profile-helper deprecations from internal
+  calls; historical ND numerical conventions are preserved. (:pr:`2096`)
+
+- COMMON parameter expressions using NumPy names such as ``sqrt(source)`` or
+  ``np.sqrt(source)`` no longer loop due to repeated ``np.`` prefixes: names
+  are qualified only once, including mixed and nested calls. Circular COMMON
+  references, including cycles through NumPy calls, now fail promptly in
+  ``Optimize.fit()`` with the names involved instead of hanging during
+  expression expansion. Valid aliases, parameter substitution and evaluation
+  retain their historical behavior; the Python model facade still accepts
+  arithmetic expressions only (:pr:`2044`, :pr:`2049`).
+
+- 1D ``Optimize`` no longer emits output-clearing control characters in quiet
+  mode or terminal processes. Notebook output clearing is restricted to
+  ``INFO`` and ``DEBUG`` reporting. The fitting gallery example also omits an
+  empty introductory code block (:pr:`2006`).
+
+- ``asymmetricvoigtmodel`` and ``asymmetricvoigt``: a negative ``asym`` now
+  gives the asymmetry on the other side of the peak instead of being silently
+  ignored and giving the symmetric profile: the profile for ``asym = -a`` is
+  the mirror image, about ``pos``, of the profile for ``+a``. Results for
+  ``asym >= 0`` are unchanged (:issue:`1948`).
+
+- ``ActionMassKinetics``: the analytical Jacobian (``use_jac=True``) is now correct
+  for stoichiometric coefficients greater than one; ``fit_to_concentrations``
+  honors ``method`` in ``optimizer_kwargs`` (it was silently ignored, and
+  Nelder-Mead was always used); the optimizer ``left_op`` is applied
+  once per evaluation instead of accumulating, and the model holds the optimal
+  parameters (and returns the matching concentrations) after the fit. With a
+  temperature profile ``T(t)``, ``k_dt`` is now optional (rate constants are then
+  computed at each step), the gas constant matches the isothermal path
+  (8.314462618 instead of 8.314, a relative change of about 1e-3 on rate
+  constants), and plain rate constants raise a clear error (:pr:`1923`).
+
+Imports, coordinates and metadata
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Copied interferogram coordinates retain their zero-path-difference index and
+  time-axis mode when recalibrated with ``Coord.set_laser_frequency()``.
+  (:pr:`2117`)
+
+- Native ``.scp`` saves retain the creation timestamp's UTC offset, avoiding
+  a time shift when reopening a dataset. Older offset-free creation timestamps
+  are restored as UTC, including datasets stored in ``.pscp`` projects.
+  (:pr:`2111`)
+
+- Automatic import merging keeps incompatible retained axes or ordered
+  dimensions in separate groups with a warning, instead of assembling
+  equal-size spectra under one coordinate. Contradictory named absorbance,
+  transmittance and Kubelka-Munk quantities or recognized JCAMP modalities
+  also remain separate instead of being silently converted or combined.
+  Unknown identities remain unknown; compatible scales within a signal family
+  are preserved. Compatible coordinate-unit rescaling is checked with
+  floating-point roundoff tolerance only. Explicit combination operations,
+  including ``stack`` and ``concatenate``, retain their behavior (:pr:`2019`,
+  :pr:`2020`).
+
+- Automatic OMNIC import assembly retains recognized native SPA/SRS axis and
+  signal definitions, keeping known contradictions separate across containers
+  and nested reads. SRS uses its selected series/background header;
+  associated SPA interferograms retain their own signal semantics. SRS
+  binary-content inputs, including ZIP members, use the shared reader opening
+  path. SPG imports reject contradictory recognized native axis and signal
+  definitions even when units match; opt-in member separation preserves these
+  constraints through import assembly, including nested ZIP archives.
+  Timestamp and source-label rows remain paired for two-member groups and
+  date sorting (:issue:`1795`, :pr:`2032`, :pr:`2029`).
+
+- ZIP imports flatten multi-dataset members, including nested archives and
+  heterogeneous SPC files, instead of returning nested collections or failing
+  during automatic merging. Existing compatibility checks and member-based
+  ``only`` limits are preserved (:issue:`1795`, :pr:`2027`).
+
+- Carroucell imports retain separate compatible groups from one sample holder
+  instead of failing when OMNIC returns multiple datasets. Temperature labels
+  follow each group's actual scan count and the complete imported time window,
+  preserving observation coordinates and units (:issue:`1795`, :pr:`2025`).
+
+- ``sortbydate=False`` now preserves observation order in every assembled
+  import group. Previously, the option was consumed by the first merged group,
+  so later groups could still be sorted (:issue:`1795`, :pr:`2033`).
+
+- Reading files no longer hides reader errors. Reading a single file (path,
+  one-element list or ``content=``) with ``read`` or a format reader
+  (``read_omnic``, ``read_jcamp``, ``read_csv``, ...) raises the reader's
+  original exception, with a note naming the file, instead of a warning and
+  ``None``: for example a corrupted file, or an OMNIC ``.spg`` with inconsistent
+  x axes, as documented. A local file or given content (even empty) that
+  cannot be read is no longer looked for in the remote test data repository,
+  except a file in ``datadir`` that reports a missing file (partially
+  downloaded test data); a file downloaded from that repository that cannot be
+  read raises too. When several files, a directory or zip members are read, an
+  unreadable file is skipped with a warning giving its name and the exception
+  type (previously only the message, and file-content ``SpectroChemPyError``
+  errors aborted the whole read); if no file can be read, the first error is
+  raised instead of returning ``None`` (:issue:`1950`).
+
+- ``read_csv`` now warns, with the file name and the number of ignored columns,
+  when a CSV file has more than one data column after the x column (only the
+  first data column is read), and its docstring examples show the actual
+  behavior (:issue:`1971`, :pr:`1978`).
+
+- Units of datasets and coordinates read from ``.scp`` files are now created by
+  SpectroChemPy's unit registry (``scp.ur``), as units created in memory are.
+  Combining a reread dataset with a processed one, for example
+  ``scp.trapezoid`` on the output of ``Baseline.transform()``, no longer raises
+  ``AttributeError``. The file format is unchanged (:issue:`1951`).
+
+- ``save_as(..., directory=...)`` respects the explicit destination directory
+  for imported datasets and projects instead of using their source directory.
+  Absolute filenames retain precedence (:pr:`2001`).
+
+- ``write_jcamp`` now writes the full label as the ``##TITLE`` of each spectrum
+  when the ``y`` coordinate has single-column labels (previously only the first
+  character was written). Single-column datetime labels no longer raise a
+  ``TypeError`` and are used as acquisition dates (:issue:`1949`).
+
+- Descending unsigned integer coordinates retain their values and signed
+  spacings instead of being silently replaced by zeros during linearization
+  (:pr:`1999`).
+
+- ``concatenate`` and ``stack`` now take the coordinates of the
+  non-concatenated dimensions from the first dataset, as specified by the
+  concatenate/stack metadata policy, instead of silently from the last one.
+  They warn when these coordinates differ between inputs: numeric values in
+  only some inputs, or values differing by more than the absolute 3-decimal
+  tolerance of dataset arithmetic (1.5e-3 in the units of the first dataset,
+  after unit conversion); labels are not compared. Use
+  ``align(..., method="interpolate")`` first to put the datasets on common
+  coordinates. ``stack`` of datasets without coordinates no longer files the
+  new stacking coordinate under the wrong dimension (:pr:`1955`).
+
+- Processing context transfer, including baseline correction of imported NMR
+  spectra, accepts protected nested metadata while preserving the target's
+  read-only state and keeping source metadata independent. Copying metadata
+  preserves independently protected subtrees without temporarily unlocking
+  the source (:pr:`1969`).
+
+Decomposition and regression
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Decomposition methods validate ``n_components`` as a positive integer or
+  ``None`` for ``transform``, ``inverse_transform`` and ``get_components``
+  (``PCA``, ``NMF``, ``SVD``, ``FastICA``, ...), and for ``PCA.printev`` and
+  ``PCA.plot_scree``. Zero and negative values now raise a ``ValueError``
+  naming the value; values above the fitted number still use all components.
+  ``PCA``, ``NMF`` and ``FastICA`` now honor
+  ``inverse_transform(n_components=k)`` by reconstructing from the first ``k``
+  components instead of silently ignoring the argument.
+  ``FastICA.inverse_transform`` accepts scores with fewer columns than fitted
+  components. With ``whiten=False``, where scikit-learn fits all features,
+  ``FastICA`` uses all fitted components by default; ``get_components()`` no
+  longer returns only the requested ``n_components``. The default
+  ``n_components=None`` no longer fails in ``fit`` (:pr:`1982`).
+
+- ``SVD.transform``, ``SVD.fit_transform``, ``SVD.inverse_transform``,
+  ``SVD.components`` and ``SVD.get_components`` no longer raise
+  ``NotImplementedError``. They return ``NDDataset`` scores
+  :math:`U \Sigma` (:math:`X V` for new data), right singular vectors
+  :math:`V^T` and rank-``n_components`` reconstructions, with the same
+  coordinates, units and metadata conventions as ``PCA``. Unlike ``PCA``,
+  SVD does not center the data. ``SVD.n_components`` is now available after
+  ``fit``. ``U``, ``s`` and ``VT`` are unchanged (:issue:`1972`, :pr:`1980`).
+
+- ``LSTSQ.coef`` and ``NNLS.coef`` work for multiple features and targets with
+  array or ``NDDataset`` inputs, with or without coordinates, instead of
+  raising errors including ``UnboundLocalError``. Coefficients have shape
+  (targets, features), retain units for dataset inputs and use coordinates of
+  the matching axes of ``Y`` and ``X`` when available. Array inputs return
+  arrays; scalar coefficients keep their existing return type. Dataset
+  outputs are independent copies. ``intercept`` follows the same rules for
+  multiple targets and returns ``0.0`` when ``fit_intercept=False`` instead
+  of raising an error (:issue:`1947`, :pr:`1958`, :pr:`1968`).
+
+- ``MCRALS`` now returns the iteration with the lowest lack of fit
+  (``reconstruction_error``) when the optimization stops without convergence
+  (``maxdiv`` or ``max_iter``). Previously, the last iteration was returned,
+  even when the fit had degraded since an earlier iteration.
+  ``result.diagnostics["returned_iteration"]`` gives the returned iteration.
+  ``ModelProfile`` arguments keep the state of the last iteration. Converged
+  fits are unchanged. (:pr:`2043`)
+
+- MCR-ALS closure targets retain their original observation alignment when
+  fully masked rows are excluded from fitting. Public outputs restore the
+  original geometry and masks (:issue:`2013`, :pr:`2106`).
+
+- ``EFA.f_ev`` and ``EFA.b_ev`` are now titled "eigenvalues" instead of
+  inheriting the title of the input data (:issue:`1973`, :pr:`1977`).
+
+- The ``MCRALS`` ``normSpec="euclid"`` help now correctly states that spectra
+  are normalized by their Euclidean (L2) norm, not their total area; behavior is
+  unchanged (:issue:`1975`, :pr:`1977`).
+
+Preprocessing and acquisition timing
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- FTIR Fourier transforms of time coordinates retain the zero-frequency bin
+  without a spurious division-by-zero warning when building the wavenumber
+  axis. Spectral values and the retained frequency bins are unchanged.
+  (:pr:`2116`)
+
+- ``despike`` preserves masked values and raises ``ValueError`` for non-positive
+  ``delta``, invalid window sizes, complex data and integer values that cannot
+  be represented exactly as float64 (:pr:`2011`).
+
+- PSD uses endpoint-exclusive acquisition times and a complete periodic cycle,
+  removing the one-sample period and phase bias. Matrix and integration routes
+  share the same time convention (:issue:`2012`, :pr:`2105`).
+
+Plotting and styles
+^^^^^^^^^^^^^^^^^^^
+
+- Plot styles shipped with SpectroChemPy are loaded directly from the package,
+  without installing copies in Matplotlib. Plotting and ``preferences.style``
+  share style lookup, including user styles. Style discovery no longer modifies
+  Matplotlib's available-style list. Identifiable, unmodified legacy copies
+  are cleaned up when writable; customized files are preserved (:issue:`1797`, :pr:`2108`).
+
+- ``preferences.makestyle()`` saves the current plotting preferences instead of
+  global Matplotlib settings, and defaults to the user styles directory rather
+  than the installed package. The snapshot contains supported Matplotlib
+  preferences and SpectroChemPy settings; exporting only explicitly chosen
+  settings remains deferred. Text that cannot be represented faithfully in a
+  Matplotlib stylesheet is rejected before writing. Matplotlib registration
+  requires ``to_mpl=True``
+  (:issue:`1798`, :pr:`2108`).
+
+- ``multiplot`` now accepts fewer datasets than ``nrow * ncol`` panels: the
+  unused panels are hidden and still returned with the other axes, instead of
+  raising "Not enough datasets given in this list". A grid given with both
+  ``nrow`` and ``ncol`` that is too small for the datasets now raises a clear
+  ``ValueError`` instead of being silently replaced. When only one of them is
+  given, the other is inferred to hold every dataset (``nrow=1`` with three
+  datasets gives a 1 x 3 grid). Without ``nrow`` and ``ncol``, the automatic
+  grid now holds every dataset: three datasets are plotted on a 2 x 2 grid
+  instead of dropping one, and five or more no longer fail with an
+  ``IndexError``; one, two and four datasets keep their layout. Calling
+  ``multiplot`` without any dataset still raises a ``ValueError``, with a
+  clearer message, and ``nrow`` or ``ncol`` values that are not positive
+  integers raise a ``ValueError`` (:issue:`1946`).
+
+- 2D plots: with ``clear=False``, line (stack) plots now keep the vertical
+  limits of the lines already drawn on the axes instead of clipping them to
+  the new dataset, as 1D plots do. ``x_reverse=False``, ``reverse=False`` and
+  ``y_reverse=False`` now disable the automatic reversal of wavenumber and ppm
+  axes, as documented; without these parameters the axes are reversed as
+  before (:issue:`1945`, :pr:`1956`).
+
+- ``plot_scree()`` reuses its cumulative axis when redrawn, preventing duplicate
+  axes. Overlays preserve earlier bars and cumulative curves without clipping
+  their ranges, and neighboring panels remain unchanged. (:pr:`2094`)
+
+- ``Baseline.plot`` and ``plot_baseline`` now emit a warning naming the keyword
+  arguments they ignore, instead of silently dropping them. The documentation
+  lists the supported options and the gallery example no longer passes unused
+  ones (:issue:`1976`, :pr:`1977`).
+
+Logging and display
+^^^^^^^^^^^^^^^^^^^
+
+- The default ``WARNING`` log level hides INFO messages again, as documented:
+  since 0.8.2, coordinate, masked-array, forced-unit and reader notices were
+  shown regardless of the level. ``set_loglevel``, ``preferences.log_level``
+  and the ``SpectroChemPy.log_level`` configuration option now apply to the
+  ``spectrochempy`` logger and its children, including plugins. ``INFO``
+  shows these messages, ``DEBUG`` also shows debug messages, and ``ERROR``
+  hides plugin warnings. Model constructors preserve the current global level
+  when ``log_level`` is omitted or ``None``; explicit levels still update it,
+  including in IRIS and tensor plugins (:issue:`1952`, :pr:`2008`).
+
+- Printing or displaying an ``NDDataset``, ``Coord`` or ``CoordSet`` no longer
+  changes the global NumPy print options; user arrays keep their own
+  ``np.set_printoptions`` settings (:issue:`1974`, :pr:`1979`). The text of these objects,
+  analysis-result parameters and diagnostics, and binary-operation history
+  entries is unchanged. Array-valued pint
+  ``Quantity`` objects (for instance ``Coord.values``), which are formatted by
+  pint rather than by SpectroChemPy, now follow the user's NumPy print options.
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+
+- In plain Matplotlib, use the dotted name
+  ``spectrochempy.plotting.stylesheets.scpy`` instead of ``scpy`` for a shipped
+  SpectroChemPy style (and similarly for ``paper``, ``talk``, etc.). Short names
+  continue to work in SpectroChemPy (:issue:`1797`, :pr:`2108`).
+
+- Reading a single unreadable file with ``read`` or a format reader now raises
+  the reader's exception instead of emitting a warning and returning ``None``;
+  reading several files raises when none of them can be read. Replace
+  ``if ds is None:`` checks by ``try: ... except Exception: ...`` around the
+  read (:issue:`1950`).
+
+- ``plot_compare`` (and ``plot_merit``) legends now use "experimental" and
+  "calculated" instead of automatic dataset names such as
+  ``NDDataset_1a2b3c4d``; names set on the datasets remain the default labels.
+  The legend is built from the plotted lines, so it shows their line styles and
+  transparency, and lists the other labelled artists of the axes whose label is
+  not already shown (:issue:`1954`).
+
+- ``Baseline`` ``ranges`` that select no points now raise a ``ValueError``
+  instead of a ``TraitError`` when no baseline support remains
+  (:issue:`1954`).
+
+Deprecations
+~~~~~~~~~~~~
+
+- Passing ``labels`` to ``plot_compare`` is deprecated: it is ignored and emits
+  a ``DeprecationWarning``. Use ``exp_label``, ``calc_label`` and
+  ``resid_label`` instead (:issue:`1954`).
+
+- The experimental ``spectrochempy-cantera`` plugin and its ``PFR`` model
+  (``scp.cantera.PFR`` and the deprecated alias ``scp.PFR``) will be removed in
+  the next minor release. ``PFR`` cannot be built with any Cantera version 3.0 or
+  later and has no known users. Cases that need Cantera can use it directly and
+  load the results into an ``NDDataset`` (:pr:`1925`).
+
+- Historical calls to ``gaussian``, ``lorentzian``, ``pseudovoigt`` and
+  ``voigt`` retain their numerical results but emit a ``DeprecationWarning``.
+  Use the explicit continuous ``center``, ``height`` or ``area`` and
+  physical-width conventions instead. No removal version is scheduled
+  (:pr:`2086`).
+
+Developer
+~~~~~~~~~
+
+- DOC: The Corn Pipeline example combines fold-local cross-validation,
+  fitted test evaluation and public parity plotting while retaining its stable
+  calibration/test partition and fixed PLS model. (:pr:`2104`)
+
+- TEST: Make lazy-import timing diagnostic on shared CI runners while retaining
+  the Matplotlib loading guard. Capture expected Conda CLI errors, check the
+  intended rejection reasons, and render gallery templates before strict
+  Docutils heading checks (:pr:`2035`).
+
+- DOC: Document defaults that can surprise where they apply: coordinate
+  rounding (``Coord``, ``interpolate``), contour start level and axis reversal
+  (``plot``), ``Baseline`` range limits, parameter order of ``Optimize``
+  uncertainties, ``MCRALS`` default unimodality and tolerance, and the
+  ``blocks`` parameter of ``ModelProfile``. New gallery examples show Gaussian
+  broadening in coordinate units and augmented MCR-ALS with fixed reference
+  concentrations (:issue:`1953`).
