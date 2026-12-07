@@ -60,15 +60,48 @@ prepared
 # It is not a dedicated cosmic-ray detector.
 
 # %%
-reconstructed = prepared.denoise(ratio=95, dim="x")
+reconstructed = prepared.denoise(ratio=90, dim="x")
 reconstructed
 
 # %%
 _ = scp.plot_multiple(
     [prepared[0].squeeze(), reconstructed[0].squeeze()],
-    labels=["Prepared measurement", "PCA reconstruction (95%)"],
+    labels=["Prepared measurement", "PCA reconstruction (90%)"],
     legend="best",
     method="pen",
+    figsize=(7, 3),
+)
+
+# %% [markdown]
+# The historical guide also compares a seven-point, second-order Savitzky–Golay
+# filter with this reconstruction. Inspect spike broadening as well as noise;
+# these settings are a comparison recipe, not a general recommendation.
+
+# %%
+smoothed = prepared.savgol(size=7, order=2)
+_ = smoothed.plot(figsize=(7, 3), title="Savitzky–Golay, 7 points, order 2")
+
+# %% [markdown]
+# ### Retain the gallery's detrending comparison
+#
+# The historical gallery uses a different preparation: all acquisitions,
+# a spectral crop starting at 60 cm⁻¹ and linear detrending. Keep that protocol
+# separate from the SNIP recipe above. Its default, 95% and 90% reconstructions
+# make the trade-off in retained variance visible.
+
+# %%
+gallery_prepared = dataset[:, 60.0:].detrend()
+gallery_default = gallery_prepared.denoise(dim="x")
+gallery_95 = gallery_prepared.denoise(ratio=95, dim="x")
+gallery_90 = gallery_prepared.denoise(ratio=90, dim="x")
+_ = scp.plot_multiple(
+    [
+        item[0].squeeze()
+        for item in [gallery_prepared, gallery_default, gallery_95, gallery_90]
+    ],
+    labels=["Detrended", "Default 99.8%", "95%", "90%"],
+    method="pen",
+    legend="best",
     figsize=(7, 3),
 )
 
@@ -142,6 +175,40 @@ _ = scp.plot_multiple(
     legend="best",
     figsize=(7, 3),
 )
+
+# %% [markdown]
+# The original parameter comparison uses `size=21, delta=2` on this same
+# spectrum. Retain it to inspect changes to genuine bands alongside the
+# less aggressive settings above.
+
+# %%
+aggressive, aggressive_changes = spectrum.despike(
+    method="katsumoto", dim="x", size=21, delta=2, return_mask=True
+)
+_ = scp.plot_multiple(
+    [spectrum, corrected, aggressive],
+    labels=["Prepared measurement", "Size 11, delta 5", "Size 21, delta 2"],
+    method="pen",
+    legend="best",
+    figsize=(7, 3),
+)
+aggressive_changes
+
+# %% [markdown]
+# The median comparison also applies to the complete series. The following
+# sequence retains the historical full-series despiking and subsequent 92%
+# reconstruction, as well as the separate Whitaker comparison. Corrections
+# along the spectral dimension do not use neighbouring acquisitions.
+
+# %%
+median_series = median_filter.transform(prepared, dim="x")
+_ = median_series.plot(figsize=(7, 3), title="Median, full series")
+despiked_series = prepared.despike(method="katsumoto", dim="x", size=11, delta=5)
+_ = despiked_series.plot(figsize=(7, 3), title="Katsumoto, full series")
+despiked_reconstruction = despiked_series.denoise(ratio=92, dim="x")
+_ = despiked_reconstruction.plot(figsize=(7, 3), title="Despiked, then PCA 92%")
+whitaker_series = prepared.despike(method="whitaker", dim="x", size=11, delta=5)
+_ = whitaker_series.plot(figsize=(7, 3), title="Whitaker, full series")
 
 # %% [markdown]
 # `changed` is a boolean dataset on the original coordinates. It flags finite,

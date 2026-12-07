@@ -19,24 +19,24 @@ import spectrochempy as scp
 # %%
 # Prepare a spectral series
 # --------------------------
-# Crop the inactive end of this acquisition. SNIP removes a background here;
-# it is a separate choice from PCA reconstruction.
+# Keep the original spectral crop and linear detrending recipe. The guide
+# retains the comparison with the default, 95% and 90% variance targets.
 dataset = scp.read("ramandata/labspec/serie190214-1.txt")
-prepared = dataset[0.0:6500.0, 70.0:].snip()
+prepared = dataset[:, 60.0:].detrend()
 prepared
 
 # %%
 # Reconstruct with a chosen explained-variance target
 # ----------------------------------------------------
-# 95 is a percentage of explained variance, not a percentage of noise removed.
+# The default 99.8 is a percentage of explained variance, not noise removed.
 # Weak chemical variation can be discarded together with noise.
-reconstructed = prepared.denoise(ratio=95, dim="x")
+reconstructed = prepared.denoise(dim="x")
 reconstructed
 
 # %%
 _ = scp.plot_multiple(
     [prepared[0].squeeze(), reconstructed[0].squeeze()],
-    labels=["Prepared measurement", "PCA reconstruction (95%)"],
+    labels=["Prepared measurement", "PCA reconstruction (default 99.8%)"],
     legend="best",
     method="pen",
     figsize=(7, 3),

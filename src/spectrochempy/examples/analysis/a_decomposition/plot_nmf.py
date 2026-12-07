@@ -26,7 +26,7 @@ dataset
 # %%
 # Inspect the fitted factors
 # --------------------------
-model = scp.NMF(n_components=4, max_iter=2000)
+model = scp.NMF(n_components=4, max_iter=200)
 _ = model.fit(dataset)
 model.result
 

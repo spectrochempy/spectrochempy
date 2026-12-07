@@ -62,12 +62,12 @@ _ = dataset.plot()
 # Fit four components, as in the original example. The example's component
 # count is supplied explicitly; this fit does not select a chemical model.
 # The default logging level is preserved rather than enabling verbose output.
-# The old 200-iteration budget stops before convergence on these data. Allow
-# 2000 iterations while keeping the same component count, loss, solver and
-# tolerance; the fitted diagnostics expose the actual number used.
+# Keep the historical 200-iteration budget. This fit reaches the budget
+# without convergence; inspect its warning and fitted diagnostics before
+# interpreting the factors. A larger budget would be a different protocol.
 
 # %%
-nmf = scp.NMF(n_components=4, max_iter=2000)
+nmf = scp.NMF(n_components=4, max_iter=200)
 _ = nmf.fit(dataset)
 nmf.result
 
