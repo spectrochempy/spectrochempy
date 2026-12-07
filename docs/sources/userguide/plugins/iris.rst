@@ -31,7 +31,9 @@ Use package-level classes from ``scp.iris`` and dataset-bound helpers from
 
     analysis = scp.iris.IRIS()
     kernel = dataset.iris.kernel_matrix(kernel_type="langmuir")
-    analysis.fit(dataset, kernel)
+    _ = analysis.fit(dataset, kernel)
+
+    analysis.result  # Rich summary in a notebook.
 
     distribution = analysis.result.f
     residual_sum_squares = analysis.result.RSS
