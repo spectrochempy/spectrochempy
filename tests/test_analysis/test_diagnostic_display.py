@@ -186,3 +186,20 @@ def test_large_masked_correlation_maps_render_bounded_previews(monkeypatch):
     assert len(html) < 20000
     assert_array_equal(dataset.data, data)
     assert_array_equal(dataset.mask, mask)
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (25,)])
+@pytest.mark.parametrize("dtype", [float, complex, bool, int])
+def test_nested_masked_array_fallback_preserves_mask_and_print_options(shape, dtype):
+    value = np.ma.array(np.ones(shape, dtype=dtype), mask=np.zeros(shape, dtype=bool))
+    value.mask.flat[0] = True
+    data, mask = value.data.copy(), value.mask.copy()
+    result = AnalysisResult(estimator="edge", diagnostics={"nested": {"value": value}})
+    with np.printoptions(precision=1, threshold=1000, edgeitems=1):
+        before = np.get_printoptions()
+        html = result._repr_html_()
+        assert np.get_printoptions() == before
+    assert "--" in html
+    assert "inf" not in html
+    assert_array_equal(value.data, data)
+    assert_array_equal(value.mask, mask)

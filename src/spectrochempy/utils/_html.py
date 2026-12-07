@@ -6,12 +6,11 @@ import numpy as np
 
 
 def _text(value):
-    if (
-        isinstance(value, np.ma.MaskedArray)
-        and value.ndim == 0
-        and np.ma.is_masked(value)
-    ):
-        return "masked"
+    if isinstance(value, np.ma.MaskedArray):
+        if value.ndim == 0 and np.ma.is_masked(value):
+            return "masked"
+        with np.printoptions(precision=8, threshold=12, edgeitems=2):
+            return str(value)
     if value is None:
         return "—"
     if isinstance(value, (float, np.floating)) and np.isfinite(value):
