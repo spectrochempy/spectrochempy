@@ -25,6 +25,10 @@ VERSION_STEPS = [
         "Determine core version for conda build",
     ),
 ]
+requires_bash = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None,
+    reason="Release workflow shell steps run on Ubuntu with Bash",
+)
 
 
 def workflow_steps(filename, job):
@@ -36,6 +40,7 @@ def named_step(filename, job, name):
     return next(s for s in workflow_steps(filename, job) if s.get("name") == name)
 
 
+@requires_bash
 @pytest.mark.parametrize(("filename", "job", "name"), VERSION_STEPS)
 @pytest.mark.parametrize(
     ("ref", "head", "expected"),
@@ -82,6 +87,7 @@ def test_artifact_version_selection(tmp_path, filename, job, name, ref, head, ex
             assert version == expected
 
 
+@requires_bash
 def test_manual_validation_uses_requested_candidate(tmp_path):
     step = named_step(
         "validate_release_artifacts.yml", "detect-version", "Determine core version"
@@ -142,6 +148,7 @@ def test_conda_validation_recipe_uses_detected_version(tmp_path, version):
     assert f"SETUPTOOLS_SCM_PRETEND_VERSION={version}" in recipe["build"]["script"]
 
 
+@requires_bash
 @pytest.mark.parametrize(
     ("version", "confirmed", "accepted"),
     [
@@ -175,6 +182,7 @@ def test_zenodo_confirmation_is_required_only_for_finals(version, confirmed, acc
     assert (result.returncode == 0) is accepted, result.stderr
 
 
+@requires_bash
 @pytest.mark.parametrize(
     ("existing", "auto_merge", "draft", "expected_actions"),
     [

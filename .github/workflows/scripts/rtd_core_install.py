@@ -10,8 +10,8 @@ import sys
 from importlib import import_module
 from importlib.metadata import distribution
 from pathlib import Path
-from urllib.parse import unquote
 from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from release_version import TAG_PREFIX
 from release_version import ReleaseVersionError
@@ -63,7 +63,8 @@ def core_identity(root=ROOT):
     url = urlsplit(direct.get("url", ""))
     if (
         url.scheme != "file"
-        or Path(unquote(url.path)).resolve() != root.resolve()
+        or bool(url.netloc)
+        or Path(url2pathname(url.path)).resolve() != root.resolve()
         or direct.get("dir_info", {}).get("editable") is not True
     ):
         raise ValueError("RTD Core must remain editable from this exact checkout")

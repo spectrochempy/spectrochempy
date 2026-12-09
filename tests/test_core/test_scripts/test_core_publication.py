@@ -332,7 +332,10 @@ def test_rtd_exact_release_version_and_branch_guard(tmp_path):
     assert install.release_target("latest", tmp_path, git) is None
 
 
-def test_plugin_cannot_replace_editable_core(tmp_path, monkeypatch):
+@pytest.mark.parametrize("directory", ["checkout", "checkout with spaces % and #"])
+def test_plugin_cannot_replace_editable_core(tmp_path, monkeypatch, directory):
+    tmp_path = tmp_path / directory
+    tmp_path.mkdir()
     direct = {"url": tmp_path.as_uri(), "dir_info": {"editable": True}}
     dist = SimpleNamespace(
         version="1.5.0rc1", read_text=lambda name: json.dumps(direct)
@@ -340,6 +343,19 @@ def test_plugin_cannot_replace_editable_core(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "distribution", lambda name: dist)
     assert install.core_identity(tmp_path)["version"] == "1.5.0rc1"
     direct["dir_info"]["editable"] = False
+    with pytest.raises(ValueError, match="editable"):
+        install.core_identity(tmp_path)
+
+
+def test_editable_core_identity_rejects_remote_file_host(tmp_path, monkeypatch):
+    direct = {
+        "url": "file://remote" + tmp_path.as_uri()[7:],
+        "dir_info": {"editable": True},
+    }
+    dist = SimpleNamespace(
+        version="1.5.0rc1", read_text=lambda name: json.dumps(direct)
+    )
+    monkeypatch.setattr(install, "distribution", lambda name: dist)
     with pytest.raises(ValueError, match="editable"):
         install.core_identity(tmp_path)
 
