@@ -205,7 +205,6 @@ exclude = ["~*"] # Exclude files and directories. "tests/**"
   "D400",
   "D415",
   "B018",
-  "T201",
 ]
 "src/spectrochempy/application/_notifications.py" = ["S603"]
 "src/spectrochempy/application/check_update.py" = ["PLC0415"]

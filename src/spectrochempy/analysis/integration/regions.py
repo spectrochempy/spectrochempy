@@ -68,6 +68,7 @@ class RegionIntegrationResults:
     Iterate or index this collection to access unchanged
     :class:`RegionIntegrationResult` objects. :attr:`rows` and :meth:`to_dict`
     return detached dictionaries containing region metadata and quantities.
+    Use :meth:`head` for a rich view of the first regions.
     Display previews show at most ten regions. Positive uncertainties use two
     significant digits; integrals are rounded to the same decimal place.
     Other floating-point values use six significant digits. Zero uncertainty
@@ -98,6 +99,27 @@ class RegionIntegrationResults:
 
     def __getitem__(self, index):
         return self.results[index]
+
+    def head(self, n):
+        """
+        Return the first *n* regions as a new rich result collection.
+
+        Parameters
+        ----------
+        n : int
+            Number of regions to keep, following Python slicing semantics.
+
+        Returns
+        -------
+        RegionIntegrationResults
+            Selected regions with their original values, metadata and
+            integration provenance. The source collection is unchanged.
+        """
+        return RegionIntegrationResults(
+            self.results[:n],
+            deepcopy(self._metadata[:n]),
+            tuple(self.history_entries),
+        )
 
     @property
     def rows(self):

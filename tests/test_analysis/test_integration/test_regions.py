@@ -480,3 +480,37 @@ def test_default_region_name_does_not_expose_internal_identifier():
     record = results.history_entries[-1]["parameters"]["regions"][0]
     assert record["region_id"] == identifier
     assert record["label"] == "Region 1"
+
+
+@pytest.mark.parametrize("count", [0, 1, 10])
+def test_head_keeps_rich_display_and_detached_python_data(count):
+    results = _spectrum().integrate_regions(
+        [
+            {"label": "First", "region_id": "a", "bounds": {"x": (0.5, 2)}},
+            {"label": "Second", "region_id": "b", "bounds": {"x": (2, 3.5)}},
+        ],
+        noise_std=0.2,
+    )
+    before = results.to_dict()
+    history = results.history_entries
+    selected = results.head(count)
+    assert isinstance(selected, scp.RegionIntegrationResults)
+    assert selected.results == results.results[:count]
+    assert selected.rows == before[:count]
+    assert selected.history_entries == history
+    assert len(selected) == min(count, 2)
+    assert f"Integration results — {len(selected)}" in selected._repr_html_()
+    if count:
+        assert selected[0] is results[0]
+        assert "<td>-1.88 ± 0.23</td>" in selected._repr_html_()
+        rows = selected.rows
+        rows[0]["bounds"].clear()
+        assert selected.rows[0]["bounds"]
+    if count == 1:
+        assert "First" in selected._repr_html_()
+        assert "Second" not in selected._repr_html_()
+    selected_history = selected.history_entries
+    selected_history[-1]["parameters"]["regions"].clear()
+    assert selected.history_entries == history
+    assert results.to_dict() == before
+    assert results.history_entries == history
