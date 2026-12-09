@@ -11,3 +11,11 @@ What's New in Revision 1.5.0rc2.dev
 
 These are the changes in SpectroChemPy-1.5.0rc2.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+New Features
+~~~~~~~~~~~~
+
+- Added ``integrate_regions`` and ``RegionIntegrationResults`` for integrating
+  named physical windows into a native notebook table with independent column
+  units, explicit numerical status, optional peak annotations and provenance.
+  No Pandas dependency is required.
