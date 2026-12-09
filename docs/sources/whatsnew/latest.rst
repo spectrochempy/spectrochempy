@@ -11,3 +11,13 @@ What's New in Revision 1.5.0rc2.dev
 
 These are the changes in SpectroChemPy-1.5.0rc2.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+Bug Fixes
+~~~~~~~~~
+
+- ``read_omnic`` with ``allow_inconsistent_x=True`` now attaches the header
+  metadata (``laser_frequency``, ``collection_length``, ``optical_velocity`` and
+  the ``omnic_*`` experiment information) to each spectrum of an SPG file.
+  When the compatible spectra of such a file are merged, the result keeps the
+  file's ``name``, ``filename``, description, acquisition date and header
+  metadata instead of the generic values of a multi-file concatenation.

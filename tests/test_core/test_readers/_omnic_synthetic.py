@@ -32,6 +32,7 @@ def synthetic_spg_members(members):
             member.get("firstx", 4000),
             member.get("lastx", 3999),
         )
+        struct.pack_into("<I", content, header + 68, member.get("collection_length", 0))
         struct.pack_into("<f", content, header + 80, 15798)
         struct.pack_into("<f", content, header + 188, 8.8617)
         struct.pack_into(f"<{len(values)}f", content, payload, *values)

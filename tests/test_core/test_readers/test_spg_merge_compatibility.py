@@ -312,3 +312,93 @@ def test_spg_sort_option_reaches_every_separated_group(sortbydate, nested):
             label[0].timestamp() for label in group.y.labels
         ]
         assert "_import_measurement_identity" not in group.__dict__
+
+
+def _absorbance_and_single_beam_spg():
+    # Two absorbance members with slightly different collection times and a
+    # single-beam background, as in an OMNIC adsorption series.
+    return synthetic_spg_members(
+        [
+            {"data": [1, 2], "timestamp": 4_000_000_020, "collection_length": 15846},
+            {"data": [3, 4], "timestamp": 4_000_000_010, "collection_length": 15851},
+            {
+                "ycode": 11,
+                "data": [5, 6],
+                "timestamp": 4_000_000_000,
+                "collection_length": 15852,
+            },
+        ]
+    )
+
+
+def test_spg_split_members_keep_their_header_metadata(tmp_path):
+    path = tmp_path / "series.spg"
+    path.write_bytes(_absorbance_and_single_beam_spg())
+    result = scp.read_spg(path, allow_inconsistent_x=True, merge=False)
+    assert len(result) == 3
+    lengths = sorted(ds.meta.collection_length.m for ds in result)
+    np.testing.assert_allclose(lengths, [158.46, 158.51, 158.52])
+    for ds in result:
+        assert ds.meta.laser_frequency == 15798 * scp.ur("cm^-1")
+        assert ds.meta.collection_length.units == scp.ur.s
+        np.testing.assert_allclose(ds.meta.optical_velocity, 8.8617, rtol=1e-6)
+
+
+@pytest.mark.parametrize("merge", [None, True])
+def test_spg_split_group_from_one_file_keeps_file_provenance(tmp_path, merge):
+    path = tmp_path / "series.spg"
+    path.write_bytes(_absorbance_and_single_beam_spg())
+    options = {} if merge is None else {"merge": merge}
+    with pytest.warns(UserWarning, match="signal quantities"):
+        result = scp.read_spg(path, allow_inconsistent_x=True, **options)
+    assert len(result) == 2
+    merged = next(ds for ds in result if ds.shape == (2, 2))
+    single = next(ds for ds in result if ds.shape == (1, 2))
+
+    np.testing.assert_array_equal(merged.data, [[3, 4], [1, 2]])
+    assert merged.name == "series"
+    assert merged.filename == path
+    assert merged.description.startswith("Omnic title:")
+    assert merged.meta.laser_frequency == 15798 * scp.ur("cm^-1")
+    # The collection time differs between members: the last member is kept,
+    # as for a consistent group.
+    np.testing.assert_allclose(merged.meta.collection_length.m, 158.51)
+    np.testing.assert_allclose(merged.meta.optical_velocity, 8.8617, rtol=1e-6)
+    members = scp.read_spg(path, allow_inconsistent_x=True, merge=False)
+    absorbance_dates = [
+        ds._acquisition_date for ds in members if ds.data[0, 0] in (1, 3)
+    ]
+    assert merged._acquisition_date == min(absorbance_dates)
+    assert merged.history_entries[0]["message"] == (
+        "Merged 2 imported datasets from series.spg"
+    )
+    assert single.filename == path
+    assert all("_import_single_source" not in ds.__dict__ for ds in result)
+
+
+def test_same_base_name_in_zip_is_not_taken_as_one_file():
+    content = synthetic_spg_members([{"data": [1, 2]}])
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("a/x.spg", content)
+        archive.writestr("b/x.spg", content)
+    ds = scp.read_zip({"pair.zip": buffer.getvalue()}, merge=True)
+    assert isinstance(ds, scp.NDDataset)
+    assert ds.shape == (2, 2)
+    assert ds.filename is None
+    assert ds.name != "x"
+
+
+def test_merge_of_several_files_still_has_no_single_filename(tmp_path):
+    for name, timestamp in [
+        ("first.spg", 4_000_000_000),
+        ("second.spg", 4_000_000_010),
+    ]:
+        (tmp_path / name).write_bytes(
+            synthetic_spg_members([{"data": [1, 2], "timestamp": timestamp}])
+        )
+    ds = scp.read_spg([tmp_path / "first.spg", tmp_path / "second.spg"])
+    assert isinstance(ds, scp.NDDataset)
+    assert ds.shape == (2, 2)
+    assert ds.filename is None
+    assert not ds.name.startswith(("first", "second"))

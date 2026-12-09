@@ -539,6 +539,15 @@ Unrecognized codes remain unknown, and free-text spectrum titles are not
 measurement classifiers. Member timestamps and source labels are paired by row,
 including two-member containers and date sorting.
 
+With ``allow_inconsistent_x=True``, each member carries the acquisition
+metadata of its own data header. When compatible members of one file are
+merged again, the result keeps the file's ``name``, ``filename``, description
+and earliest acquisition date. Its ``meta`` keeps the keys present in every
+member; a value that varies between members (such as the collection time of
+each spectrum) takes the value of the last member in file order, as for a
+consistent group. Only members split from the same read are treated this way:
+equal file names alone (two ZIP members with the same base name) are not.
+
 Synthetic binary regressions exercise these paths. They establish software
 behavior, not broader experimental validation of the shared native-code mappings.
 The certainty levels in :ref:`omnic-unit-codes` still apply.
