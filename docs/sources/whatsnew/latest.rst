@@ -17,7 +17,8 @@ Bug Fixes
 
 - ``read_omnic`` with ``allow_inconsistent_x=True`` now attaches the header
   metadata (``laser_frequency``, ``collection_length``, ``optical_velocity`` and
-  the ``omnic_*`` experiment information) to each spectrum of an SPG file.
+  the ``omnic_*`` experiment information) of each spectrum of an SPG file to
+  that spectrum.
   When the compatible spectra of such a file are merged, the result keeps the
   file's ``name``, ``filename``, description, acquisition date and header
   metadata instead of the generic values of a multi-file concatenation.

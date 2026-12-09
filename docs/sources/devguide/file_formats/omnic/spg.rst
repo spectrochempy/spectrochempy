@@ -540,7 +540,8 @@ measurement classifiers. Member timestamps and source labels are paired by row,
 including two-member containers and date sorting.
 
 With ``allow_inconsistent_x=True``, each member carries the acquisition
-metadata of its own data header. When compatible members of one file are
+metadata of its own data header and the ``omnic_*`` fields of the first
+subtype-0x79 block among its own key lines (none if it has no such block). When compatible members of one file are
 merged again, the result keeps the file's ``name``, ``filename``, description
 and earliest acquisition date. Its ``meta`` keeps the keys present in every
 member; a value that varies between members (such as the collection time of

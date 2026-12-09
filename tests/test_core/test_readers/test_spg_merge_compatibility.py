@@ -376,6 +376,35 @@ def test_spg_split_group_from_one_file_keeps_file_provenance(tmp_path, merge):
     assert all("_import_single_source" not in ds.__dict__ for ds in result)
 
 
+def test_spg_split_members_keep_their_own_experiment_info(tmp_path):
+    path = tmp_path / "titles.spg"
+    path.write_bytes(
+        synthetic_spg_members(
+            [
+                {"data": [1, 2], "experiment_title": "first experiment"},
+                {"data": [3, 4], "experiment_title": "second experiment"},
+                {"ycode": 11, "data": [5, 6]},
+            ]
+        )
+    )
+    result = scp.read_spg(path, allow_inconsistent_x=True, merge=False)
+    titles = {tuple(ds.data[0]): ds.meta.get("omnic_experiment_title") for ds in result}
+    assert titles == {
+        (1, 2): "first experiment",
+        (3, 4): "second experiment",
+        (5, 6): None,
+    }
+
+
+@pytest.mark.parametrize("description", ["", "user description"])
+def test_spg_split_group_keeps_a_shared_description(tmp_path, description):
+    path = tmp_path / "series.spg"
+    path.write_bytes(_absorbance_and_single_beam_spg())
+    with pytest.warns(UserWarning, match="signal quantities"):
+        result = scp.read_spg(path, allow_inconsistent_x=True, description=description)
+    assert {ds.description for ds in result} == {description}
+
+
 def test_same_base_name_in_zip_is_not_taken_as_one_file():
     content = synthetic_spg_members([{"data": [1, 2]}])
     buffer = io.BytesIO()

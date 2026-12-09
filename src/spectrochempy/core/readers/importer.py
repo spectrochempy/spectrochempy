@@ -1202,8 +1202,8 @@ def _restore_single_file_provenance(result, datasets, history):
     result.name = filename.stem
 
     descriptions = {ds.description for ds in datasets}
-    if len(descriptions) == 1 and (description := descriptions.pop()):
-        result.description = description
+    if len(descriptions) == 1:
+        result.description = descriptions.pop()
 
     dates = [ds._acquisition_date for ds in datasets if ds._acquisition_date]
     if dates:

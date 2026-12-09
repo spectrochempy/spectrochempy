@@ -7,21 +7,42 @@
 import struct
 
 
+def _experiment_info_block(title):
+    """Build a native subtype-0x79 Experiment Information block."""
+    block = bytearray(700)
+    block[0] = 0x79
+    encoded = title.encode("latin-1")
+    block[90 : 90 + len(encoded)] = encoded
+    return bytes(block)
+
+
 def synthetic_spg_members(members):
-    """Build an SPG container with independently declared member headers."""
-    start = 304 + 48 * len(members)
-    content = bytearray(start + 768 * len(members))
+    """
+    Build an SPG container with independently declared member headers.
+
+    A member with an ``experiment_title`` also gets a key 0x82 Experiment
+    Information block (subtype 0x79) in its own block of key lines.
+    """
+    stride = 1536
+    nrecords = sum(4 if "experiment_title" in m else 3 for m in members)
+    start = 304 + 16 * nrecords
+    content = bytearray(start + stride * len(members))
     content[:18] = b"Spectral Data File"
-    struct.pack_into("<H", content, 294, 3 * len(members))
+    struct.pack_into("<H", content, 294, nrecords)
+    entry = 304
     for index, member in enumerate(members):
-        header = start + 768 * index
+        header = start + stride * index
         values = member.get("data", [index + 1, index + 1.5])
         payload = header + 320
         label = header + 448
         records = [(2, header, 140), (3, payload, 4 * len(values)), (107, label, 260)]
-        for offset, (key, position, length) in enumerate(records):
-            entry = 304 + 16 * (3 * index + offset)
+        if "experiment_title" in member:
+            block = _experiment_info_block(member["experiment_title"])
+            records.append((130, header + 768, len(block)))
+            content[header + 768 : header + 768 + len(block)] = block
+        for key, position, length in records:
             struct.pack_into("<BBII", content, entry, key, 0, position, length)
+            entry += 16
         struct.pack_into("<I", content, header + 4, len(values))
         content[header + 8] = member.get("xcode", 1)
         content[header + 12] = member.get("ycode", 17)

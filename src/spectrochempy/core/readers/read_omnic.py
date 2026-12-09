@@ -628,7 +628,7 @@ def read_srs(*paths, **kwargs):
 # ======================================================================================
 # Private functions
 # ======================================================================================
-def _attach_spg_acquisition_meta(dataset, info, experiment_infos):
+def _attach_spg_acquisition_meta(dataset, info, experiment_info):
     """Attach SPG header acquisition parameters and experiment info to `dataset`."""
     # The optical velocity is read at header +188, beyond the 140-byte 0x02
     # block: it is only valid when the 0x6a block is stored right after the
@@ -638,15 +638,12 @@ def _attach_spg_acquisition_meta(dataset, info, experiment_infos):
     dataset.meta.optical_velocity = info["optical_velocity"]
     dataset.meta.laser_frequency = info["reference_frequency"] * ur("cm^-1")
 
-    # Attach experiment info if available.
-    # If all decoded 0x79 blocks are identical, attach once; if different,
-    # attach the first set only (conservative).
-    if experiment_infos:
-        first = experiment_infos[0]
-        for meta_key, val in first.items():
+    # Attach the decoded subtype-0x79 experiment info, if any.
+    if experiment_info:
+        for meta_key, val in experiment_info.items():
             setattr(dataset.meta, f"omnic_{meta_key}", val)
-        if not dataset.description.strip() and first.get("experiment_title"):
-            dataset.description = first["experiment_title"]
+        if not dataset.description.strip() and experiment_info.get("experiment_title"):
+            dataset.description = experiment_info["experiment_title"]
 
 
 @_importer_method
@@ -698,8 +695,12 @@ def _read_spg(*args, **kwargs):
         keys[i] = fromfile(fid, dtype="uint8", count=1)
         pos += 16
 
-    # Extract experiment info blocks (key 0x82, subtype 0x79).
+    # Extract experiment info blocks (key 0x82, subtype 0x79). Each spectrum
+    # is described by a block of key lines starting with a 0x02 key, so a
+    # 0x82 line belongs to the spectrum of the last 0x02 line before it.
     experiment_infos = []
+    spectrum_experiment_infos = {}
+    spectrum_of_line = np.cumsum(keys == 2) - 1
     key_is_82 = keys == 130
     for idx in np.nonzero(key_is_82)[0]:
         entry_pos = 304 + 16 * idx
@@ -715,6 +716,7 @@ def _read_spg(*args, **kwargs):
             exp = _decode_experiment_info_block(blk_data)
             if exp:
                 experiment_infos.append(exp)
+                spectrum_experiment_infos.setdefault(int(spectrum_of_line[idx]), exp)
 
     # the number of occurrences of the key '02' is number of spectra
     nspec = np.count_nonzero(keys == 2)
@@ -855,7 +857,9 @@ def _read_spg(*args, **kwargs):
                 single.history = (
                     f"Imported OMNIC SPG file {filename.name} (spectrum {i})"
                 )
-                _attach_spg_acquisition_meta(single, infos[i], experiment_infos)
+                _attach_spg_acquisition_meta(
+                    single, infos[i], spectrum_experiment_infos.get(i)
+                )
                 datasets.append(single)
 
             fid.close()
@@ -934,7 +938,11 @@ def _read_spg(*args, **kwargs):
     # data header, so these parameters may differ between members of a group;
     # for a consistent group the reader keeps the values of the last parsed
     # header (a simplification, not a format property).
-    _attach_spg_acquisition_meta(dataset, info, experiment_infos)
+    # If decoded 0x79 blocks differ between spectra, the first set is
+    # attached (conservative).
+    _attach_spg_acquisition_meta(
+        dataset, info, experiment_infos[0] if experiment_infos else None
+    )
 
     if kwargs.pop("sortbydate", True):
         dataset.sort(dim="y", inplace=True)
