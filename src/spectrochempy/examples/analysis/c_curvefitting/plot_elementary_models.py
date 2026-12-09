@@ -31,7 +31,9 @@ params["s_center"].set(min=1450, max=1750)
 params["s_width"].set(min=5, max=150)
 
 opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(observed)
-print(opt.report())
+opt.result
+
+# %%
 print("Fixed origin:", opt.initial_params["p_origin"].value)
 print("Fitted transition width:", opt.result.params["s_width"].value)
 _ = opt.plot()

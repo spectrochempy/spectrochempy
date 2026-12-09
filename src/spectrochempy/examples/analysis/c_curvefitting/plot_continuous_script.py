@@ -36,7 +36,9 @@ shape: LinearModel
     $ intercept: 0.08, -0.5, 0.5
 """
 opt = scp.Optimize(script=script, bounds_mode="native").fit(observed)
-print(opt.report())
+opt.result
+
+# %%
 print("Initial height:", opt.initial_params["p1_height"].value)
 print("Fitted area:", opt.result.params["p1_area"].value)
 _ = opt.plot()

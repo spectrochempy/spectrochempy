@@ -96,8 +96,7 @@ still rejected.
             "tau": {"coordinate_transform": "log", "log_reference": 1 * scp.ur.s},
         },
     ).fit(observed)
-    print(fit.result.amplitudes)
-    print(fit.result.diagnostics["covariance_reason"])  # profiled_amplitudes
+    fit.result
 
 The coefficients are dimensionless multipliers of the component values; their
 scientific interpretation depends on the normalization supplied by the

@@ -614,8 +614,8 @@ _ = ax.axvline(wr.m, linestyle="--", color="green")
 # ### A code snippet to display properties
 #
 # The self-contained code snippet below can be used to display in a matplotlib plot
-# and print the various
-# peak properties of a single peak as returned by `find_peaks()`:
+# and inspect the various
+# peak properties in a native result table returned by `find_peaks()`:
 
 # %%
 # user defined parameters ------------------------------
@@ -634,9 +634,9 @@ threshold = None  # minimal threshold or min and max threshold)
 wlen = None  # the length of the window used to compute the prominence
 rel_height = 0.47  # the fraction of the prominence used to compute the width
 
-# code: find peaks, plot and print properties -------------------
+# code: find peaks, display properties and plot -------------------
 
-peaks, properties = s.find_peaks(
+result = s.find_peaks(
     distance=10,
     height=height,
     prominence=prominence,
@@ -644,17 +644,14 @@ peaks, properties = s.find_peaks(
     threshold=threshold,
     width=width,
     rel_height=rel_height,
+    as_result=True,
 )
 
-table_pos = "  ".join([f"{peaks[i].x.value.m: >10.3f}" for i in range(len(peaks))])
-print(f"{'peak_position (cm⁻¹)': >26}: {table_pos}")
-for key in properties:
-    table_property = "  ".join(
-        [f"{properties[key][i].m: >10.3f}" for i in range(len(peaks))]
-    )
-    title = f"{key: >.16} ({properties[key][0].u: ~P})"
-    print(f"{title: >26}: {table_property}")
+peaks = result.peaks
+properties = result.properties
+result.table
 
+# %%
 ax = s.plot()
 _ = peaks.plot_scatter(
     ax=ax, marker="v", mfc="green", mec="green", data_only=True, clear=False

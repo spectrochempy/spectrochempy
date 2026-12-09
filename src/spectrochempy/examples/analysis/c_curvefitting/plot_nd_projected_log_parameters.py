@@ -49,10 +49,9 @@ fit = scp.Optimize(
         "tau": {"coordinate_transform": "log", "log_reference": 1000 * scp.ur.ms},
     },
 ).fit(observed)
-print("Nonlinear physical parameter:", fit.result.fitted_parameters)
-print("Dimensionless component coefficients:", fit.result.amplitudes)
-print("Uncertainty status:", fit.result.diagnostics["covariance_reason"])
-print("Standard errors:", fit.result.stderr)
+fit.result
+
+# %%
 _ = scp.plot_multiple(
     [observed[0].squeeze(), fit.result.fitted[0].squeeze()],
     labels=["Observed", "Fitted"],
