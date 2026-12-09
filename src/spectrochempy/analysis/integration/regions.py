@@ -216,8 +216,9 @@ def integrate_regions(dataset, regions, *, noise_std=None, noise_bounds=None):
         Real spectrum accepted by :func:`integrate_region`.
     regions : iterable of mappings
         Each entry requires ``bounds`` in the format of :func:`integrate_region`.
-        Optional ``label`` is a string; ``region_id`` is a unique string or
-        integer (default: one-based input position). Optional ``peak_position``
+        Optional ``label`` is a string (default: ``Region 1``, ``Region 2``,
+        etc., in input order); ``region_id`` is a unique string or integer
+        (default: one-based input position). Optional ``peak_position``
         is a scalar for 1D, or a mapping of all native dimensions for ND.
         Numbers use coordinate units; compatible Pint quantities are converted.
         Positions are supplied annotations, not detected or refined peaks.
@@ -288,7 +289,7 @@ def integrate_regions(dataset, regions, *, noise_std=None, noise_bounds=None):
         ):
             raise ValueError("region_id must be a unique string or integer")
         identifiers.add(identifier)
-        label = region.get("label", f"Region {identifier}")
+        label = region.get("label", f"Region {index}")
         if not isinstance(label, str):
             raise ValueError("Region label must be a string")
         result = integrate_region(

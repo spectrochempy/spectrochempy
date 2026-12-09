@@ -463,3 +463,20 @@ def test_display_rounding_retains_full_python_precision(value, uncertainty, expe
     assert results[0].value == value
     assert results[0].uncertainty == uncertainty
     assert results.history_entries == history
+
+
+def test_default_region_name_does_not_expose_internal_identifier():
+    identifier = "internal-7a8c43e0"
+    results = _spectrum().integrate_regions(
+        [{"region_id": identifier, "bounds": {"x": (0, 1)}}]
+    )
+    before = results.to_dict()
+    for rendered in (results._repr_html_(), repr(results)):
+        assert "Region 1" in rendered
+        assert identifier not in rendered
+    assert results.to_dict() == before
+    assert results.rows[0]["label"] == "Region 1"
+    assert results.rows[0]["region_id"] == identifier
+    record = results.history_entries[-1]["parameters"]["regions"][0]
+    assert record["region_id"] == identifier
+    assert record["label"] == "Region 1"
