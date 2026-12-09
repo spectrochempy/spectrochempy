@@ -43,8 +43,10 @@ results
 # Iteration and indexing expose these results; ``rows`` or ``to_dict()`` expose
 # detached dictionaries with unit-bearing bounds, values and optional positions.
 first_integral = results[0]
-print(first_integral.value, first_integral.unit)
-print(results.rows[0]["bounds"])
+first_row = results.rows[0]
+print(f"{first_row['label']} — area: {first_row['value']:~P}")
+low, high = first_row["bounds"]["x"]
+print(f"Bounds: [{low:~P}, {high:~P}]")
 
 # %%
 # A masked sample needed for boundary interpolation makes an integral
