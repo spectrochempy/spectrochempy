@@ -7,6 +7,7 @@
 
 import numpy as np
 import traitlets as tr
+from packaging.version import Version
 from sklearn import cross_decomposition
 
 from spectrochempy.analysis._base._analysisbase import CrossDecompositionAnalysis
@@ -24,7 +25,7 @@ __configurables__ = ["PLSRegression"]
 # get scikitkearn version
 from sklearn import __version__ as sklearn_version
 
-if sklearn_version < "1.5":
+if Version(sklearn_version) < Version("1.5"):
     # raise a deprecation warning if the version is less than 1.5 (added in scpy 0.8.2)
     warning_(
         f"Your version of scikit-learn ({sklearn_version}) is < 1.5 and will "
@@ -154,7 +155,7 @@ class PLSRegression(CrossDecompositionAnalysis):
         #
         return self._plsregression.fit_transform(X, y)
 
-    if sklearn_version < "1.5":
+    if Version(sklearn_version) < Version("1.5"):
 
         def _inverse_transform(self, X, Y_transform=None):
             # Transform data back to its original space.
@@ -165,7 +166,7 @@ class PLSRegression(CrossDecompositionAnalysis):
             # Transform data back to its original space.
             return self._plsregression.inverse_transform(X, y=y)
 
-    if sklearn_version < "1.5":
+    if Version(sklearn_version) < Version("1.5"):
 
         def _transform(self, X, Y=None):
             # Apply the dimension reduction.

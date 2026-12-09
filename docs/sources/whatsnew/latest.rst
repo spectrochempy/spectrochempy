@@ -19,3 +19,9 @@ New Features
   named physical windows into a native notebook table with independent column
   units, explicit numerical status, optional peak annotations and provenance.
   No Pandas dependency is required (:pr:`2120`).
+
+Bug Fixes
+~~~~~~~~~
+
+- Compare scikit-learn versions numerically in PLS compatibility checks,
+  preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).

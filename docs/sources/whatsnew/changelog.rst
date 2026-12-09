@@ -31,6 +31,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Compare scikit-learn versions numerically in PLS compatibility checks,
+  preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).
+
 
 .. section
 
