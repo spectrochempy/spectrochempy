@@ -41,8 +41,11 @@ Actions steps can forward them to ``$GITHUB_OUTPUT`` or ``$GITHUB_ENV``.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import subprocess
+from pathlib import Path
 
 try:
     from packaging.version import InvalidVersion
@@ -89,9 +92,56 @@ def parse_release(version: str) -> Version:
             "(canonical form without separator, e.g. 1.0.0rc1)."
         )
     try:
-        return Version(version)
+        parsed = Version(version)
     except InvalidVersion as exc:  # pragma: no cover - regex already guards
         raise ReleaseVersionError(f"Unsupported release version {version!r}.") from exc
+    if str(parsed) != version:
+        raise ReleaseVersionError(f"Non-canonical release version {version!r}.")
+    return parsed
+
+
+def published_release(event: dict) -> dict[str, str]:
+    """Validate a published Core event and derive its isolated destinations."""
+    release = event.get("release", {}) if isinstance(event, dict) else {}
+    if not isinstance(release, dict):
+        raise ReleaseVersionError("Invalid release payload")
+    if (
+        not isinstance(event, dict)
+        or event.get("action") != "published"
+        or release.get("draft") is not False
+        or not isinstance(release.get("published_at"), str)
+        or not release["published_at"]
+    ):
+        raise ReleaseVersionError("A publicly published release is required")
+    tag = release.get("tag_name", "")
+    if not isinstance(tag, str) or not tag.startswith(TAG_PREFIX):
+        raise ReleaseVersionError("Not a Core release tag")
+    version = canonical_version(tag.removeprefix(TAG_PREFIX))
+    expected = is_prerelease(version)
+    if (
+        not isinstance(release.get("prerelease"), bool)
+        or release["prerelease"] != expected
+    ):
+        raise ReleaseVersionError("GitHub prerelease flag disagrees with the tag")
+    return {
+        **describe(version),
+        "conda_label": "prerelease" if expected else "main",
+        "docs_branch": "prerelease" if expected else "stable",
+    }
+
+
+def verify_live_release(event: dict, live: dict) -> dict[str, str]:
+    """Reject a replaced, unpublished or reclassified release on a rerun."""
+    route = published_release(event)
+    if not isinstance(live, dict):
+        raise ReleaseVersionError("Invalid live release metadata")
+    if (
+        event["release"].get("id") is None
+        or event["release"]["id"] != live.get("id")
+        or route != published_release({"action": "published", "release": live})
+    ):
+        raise ReleaseVersionError("Published release changed since the event")
+    return route
 
 
 def canonical_version(version: str) -> str:
@@ -232,6 +282,23 @@ def latest_core_tag() -> str:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) in (2, 4) and argv[0] == "published-event":
+        try:
+            event = json.loads(Path(argv[1]).read_text())
+            data = published_release(event)
+            if len(argv) == 4:
+                if argv[2] != "--live":
+                    raise ReleaseVersionError("Expected --live release metadata")
+                data = verify_live_release(event, json.loads(Path(argv[3]).read_text()))
+            expected_tag = os.environ.get("GITHUB_REF_NAME")
+            if expected_tag and expected_tag != data["tag"]:
+                raise ReleaseVersionError("Published event disagrees with checkout tag")
+        except (ReleaseVersionError, ValueError, OSError) as exc:
+            print(str(exc), file=__import__("sys").stderr)
+            return 1
+        for key, value in data.items():
+            print(f"{key}={value}")
+        return 0
     if argv == ["latest-tag"]:
         try:
             print(latest_core_tag())

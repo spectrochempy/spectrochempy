@@ -521,7 +521,9 @@ def _stable_release_version():
 
 last_release = _stable_release_version()
 docs_context = os.environ.get("SCPY_DOCS_CONTEXT", "").strip()
-if docs_context not in {"development", "preview", "stable"}:
+if os.environ.get("READTHEDOCS_VERSION") == "prerelease":
+    docs_context = "prerelease"
+elif docs_context not in {"development", "preview", "stable", "prerelease"}:
     docs_context = "development" if _is_prerelease_or_dev(version) else "stable"
 preview_name = os.environ.get("SCPY_DOCS_PREVIEW_NAME", "").strip()
 

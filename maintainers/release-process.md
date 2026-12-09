@@ -13,7 +13,7 @@ du dépôt `spectrochempy/spectrochempy` :
 | Secret | Usage |
 |--------|-------|
 | `ANACONDA_API_TOKEN` | Publication sur Anaconda.org (compte `spectrocat`) — core + plugins |
-| `RELEASER_APP_PRIVATE_KEY` | Clé privée de la GitHub App `spectrochempy-releaser` (automation des releases core via PR + auto-merge, et contournement des règles pour les pushes/tags de release plugin) |
+| `RELEASER_APP_PRIVATE_KEY` | Clé privée de la GitHub App `spectrochempy-releaser` (préparation des releases core via PR draft, et contournement des règles pour les pushes/tags de release plugin) |
 
 | Variable | Usage |
 |----------|-------|
@@ -43,8 +43,8 @@ release.
 
 Pour les **releases core**, le workflow `prepare_new_release.yml`
 s'authentifie désormais aussi avec cette GitHub App, mais dans un mode plus
-strict : l'app crée la branche `release/X.Y.Z`, ouvre la PR de release et
-tente d'activer l'**auto-merge**. La fusion elle-même reste soumise aux checks
+strict : l'app crée la branche `release/X.Y.Z` et ouvre la PR de release en
+**draft, sans auto-merge**. La fusion elle-même reste soumise aux checks
 et aux reviews normaux du dépôt ; elle n'utilise pas de bypass humain. Cette
 authentification via GitHub App évite aussi le mode `approval-required`
 associé aux PR créées avec le seul `GITHUB_TOKEN`.
@@ -53,10 +53,6 @@ La création et la suppression de tags sont protégées par des **tag rulesets**
 séparés. La GitHub App `spectrochempy-releaser` doit également figurer dans
 la liste de bypass de ces rulesets.
 
-> **Important** : l'option de dépôt **Allow auto-merge** doit être activée
-> (`Settings → General → Pull Requests → Allow auto-merge`) pour que la PR de
-> release core puisse être fusionnée automatiquement après CI verte.
->
 > **Important** : ne pas conserver simultanément une ancienne **Branch
 > protection rule** (legacy) sur `master`. Les règles de dépôt sont
 > cumulatives, et une legacy rule continuerait de bloquer l'application de
@@ -83,14 +79,13 @@ Avant de lancer une release plugin :
 
 Avant de lancer une release core :
 
-- [ ] Confirmer que l'option **Allow auto-merge** du dépôt est activée
 - [ ] Confirmer que la GitHub App `spectrochempy-releaser` est installée sur
       le repo avec les permissions nécessaires pour créer/éditer une PR et
-      activer l'auto-merge
+      la maintenir en draft sans auto-merge
 
 ### Comptes externes
 
-- **Zenodo (core uniquement)** : l'intégration GitHub → Zenodo doit être activée sur le dépôt
+- **Zenodo (finales core uniquement)** : l'intégration GitHub → Zenodo doit être activée sur le dépôt
   ([instructions Zenodo](https://docs.github.com/en/repositories/archiving-a-github-repository/referencing-and-citing-content)).
   Une Release GitHub du **core** (tag `spectrochempy-vX.Y.Z`) déclenche automatiquement l'archivage DOI.
   Les releases plugins (tag `spectrochempy-XXX-vX.Y.Z`) ne doivent **pas** être archivées par Zenodo
@@ -316,7 +311,7 @@ même motif que `test_conda_publish.py` (chargement du script via
 
 ## Release du core
 
-> **Note Zenodo** : avant une release du core, vérifier que l'intégration
+> **Note Zenodo** : avant une release finale du core, vérifier que l'intégration
 > GitHub est active dans Zenodo. Si elle a été désactivée pour une phase
 > de release plugin, la réactiver (voir
 > [Zenodo and plugin releases](#zenodo-and-plugin-releases)).
@@ -355,7 +350,7 @@ Depuis l'interface GitHub :
 ```
 versionString = X.Y.Z                          # stable finale (ex: 1.0.0)
 versionString = X.Y.ZrcN                       # release candidate (ex: 1.0.0rc1)
-confirm_zenodo_enabled = true                  # ← cocher après avoir vérifié Zenodo
+confirm_zenodo_enabled = true                  # finale seulement, après vérification Zenodo
 ```
 
 > **Format de version accepté** : `X.Y.Z` (stable) ou `X.Y.ZrcN`
@@ -367,11 +362,12 @@ confirm_zenodo_enabled = true                  # ← cocher après avoir vérifi
 > et le classifieur PyPI via le script partagé
 > `.github/workflows/scripts/release_version.py`.
 
-> **Important** : avant de lancer le workflow, vérifier que l'intégration
+> **Important** : avant de préparer une finale, vérifier que l'intégration
 > GitHub → Zenodo est **On** (voir [Zenodo](#zenodo) ci-dessus).
 > La case `confirm_zenodo_enabled` doit être cochée pour que le workflow
-> démarre — cela garantit que Zenodo est prêt à archiver la future release
-> sans intervention manuelle au moment de la publication.
+> démarre pour une finale — cela garantit que Zenodo est prêt à archiver la
+> future release. Une RC ne requiert pas cette confirmation : seules les
+> versions finales doivent être déposées sur Zenodo.
 
 ### 3. Déroulement automatisé
 
@@ -382,8 +378,9 @@ Le workflow :
   - `docs/sources/whatsnew/latest.rst`
   - `CITATION.cff`
   - `zenodo.json`
-- Ouvre une **Pull Request** vers `master` avec le token de la GitHub App
-- Tente d'activer l'**auto-merge** (squash) sur cette PR
+- Ouvre une **Pull Request en draft** vers `master` avec le token de la GitHub App
+- Désactive l'auto-merge et remet en draft une PR existante avant de mettre à
+  jour sa branche ; une fusion exige une décision explicite du mainteneur
 
 Pour une release candidate, le fichier de notes contient les changements
 depuis la candidate précédente. Lors de la préparation de la version stable
@@ -397,19 +394,23 @@ si `changelog.rst` est vide juste après la dernière RC.
 Dans la Pull Request :
 
 - Vérifier les fichiers modifiés (release notes, CITATION.cff, zenodo.json)
-- Le titre doit être : `Release version X.Y.Z`
+- Le titre doit être : `REL: Release version X.Y.Z`
 - Vérifier que les versions sont correctes
 - Si des dépendances ont changé, vérifier `pyproject.toml` et
   `environments/environment_build.yml` également
-- Vérifier que l'état **auto-merge enabled** apparaît bien sur la PR
-- Si ce n'est pas le cas, activer l'auto-merge manuellement et noter
-  l'avertissement émis par le workflow
+- Vérifier que la PR reste en **draft**, sans auto-merge, jusqu'à la résolution
+  des retours de revue et la décision de release
+- Les workflows de construction et de validation utilisent la version exacte
+  d'une branche `release/X.Y.Z` ou `release/X.Y.ZrcN`. Le validateur peut aussi
+  recevoir `versionString` lors d'un déclenchement manuel
 
-### 5. Laisser GitHub fusionner la PR
+### 5. Autoriser la fusion après revue
 
 - Ne pas merger manuellement la PR par bypass si les checks ne sont pas verts
-- Une fois les checks requis et l'éventuelle review satisfaits, GitHub fusionne
-  automatiquement la PR
+- Une revue indépendante doit approuver le head exact et tous les checks requis
+  doivent réussir ; toute modification du head exige une nouvelle revue
+- Le mainteneur peut alors sortir la PR du draft et autoriser explicitement sa
+  fusion, sans contourner les règles du dépôt
 - Cette fusion déclenche automatiquement le workflow
   **Publish a draft new release**
 
@@ -422,25 +423,23 @@ Le workflow `publish_draft_new_release.yml` crée une **Draft Release** avec :
 - Corps : lien permanent vers le fichier de notes relu dans le commit exact
   de la release ; la page GitHub n'est donc jamais créée sans description
 
-Pour une release **finale** uniquement (flag `prerelease` faux), la même
-exécution met aussi à jour les branches documentaires, **dès la fusion de la PR
-de release** (donc avant la publication de la Draft) :
+La création d'un brouillon ne déplace **aucune branche documentaire**. Seul
+`sync_rtd_versions.yml`, déclenché par `release.published`, peut les modifier :
 
-- elle vérifie d'abord que `stable` existe et que le commit de release **en
-  descend** : elle n'avance jamais `stable` vers un commit antérieur, ce qui
-  empêche qu'un *Re-run* d'une ancienne exécution fasse reculer la documentation
-  `stable` ;
-- elle crée la branche d'archive `X.Y.Z` au commit de fusion de la PR de
-  release, si elle n'existe pas encore ; si elle existe déjà à un autre
-  commit, le workflow échoue sans rien modifier ;
-- elle avance la branche `stable` au même commit
-  (`git push --force-with-lease`), afin que la documentation `stable` suive
-  cette release.
+- une RC publiée avance `prerelease` sans déplacer `stable` ; une ancienne RC
+  rejouée ne fait jamais reculer cette branche ;
+- une finale publiée crée l'archive numérique `X.Y.Z` une seule fois et avance
+  `stable` ; une archive existante à un autre commit est refusée ;
+- les mises à jour utilisent un push atomique avec leases explicites et
+  vérification d'ascendance. Une concurrence fait échouer le push complet ;
+- les versions sont lues dans les métadonnées du commit tagué et comparées selon
+  PEP 440, jamais déduites du plus grand tag du dépôt ;
+- les builds RTD sont déclenchés explicitement par API, sans dépendre d'un
+  webhook de push généré par `GITHUB_TOKEN`.
 
-Une release candidate ne crée ni branche `X.Y.Z` ni déplacement de `stable`.
-Ces branches ne sont pas protégées par les rulesets du dépôt et sont poussées
-par le `GITHUB_TOKEN` du workflow (`contents: write`). Aucun tag `X.Y.Z` n'est
-créé.
+Le workflow compare l'événement et la release encore publique sur GitHub.
+Le flag `prerelease` doit correspondre au tag canonique ; draft, tag invalide,
+release remplacée ou reclassifiée sont refusés avant publication.
 
 Aller sur la
 [page des releases](https://github.com/spectrochempy/spectrochempy/releases)
@@ -474,16 +473,10 @@ release pour cette récupération : son commit de fusion changerait la cible
 RC1. Pour une autre version, adapter explicitement version, commit et statut
 de préversion.
 
-Une récupération manuelle ne déclenche pas la mise à jour des branches
-documentaires décrite au §6. Si le workflow n'a pas pu la faire, créer la
-branche d'archive et avancer `stable` sur le commit de release — après avoir
-vérifié que ce commit descend bien de `stable` :
-
-```bash
-git push origin <commit-de-release>:refs/heads/X.Y.Z
-git push --force-with-lease=refs/heads/stable:<sha-actuel-de-stable> \
-  origin <commit-de-release>:refs/heads/stable
-```
+Une récupération manuelle d'un brouillon ne déplace aucune branche. Après sa
+publication effective, relancer si nécessaire le workflow de synchronisation
+sur le même événement publié : ses contrôles d'immuabilité, d'ascendance et de
+leases restent obligatoires. Ne pas avancer `stable` depuis un brouillon.
 
 ### 7. Publier la Release GitHub
 
@@ -492,10 +485,12 @@ git push --force-with-lease=refs/heads/stable:<sha-actuel-de-stable> \
 - La publication déclenche automatiquement le workflow
   **Build and publish packages** qui publie sur :
 
-  - **PyPI** (label stable, sans `--force`)
-  - **Anaconda.org** (label `main`, avec `--force` pour déplacer une build
-    déjà publiée sur `dev` vers le label stable)
-  - **Zenodo** (via l'intégration GitHub)
+  - **PyPI** : version exacte du tag, RC comprise, après validation des artefacts
+  - **Anaconda.org** : label `prerelease` pour les RC, `main` pour les finales ;
+    contrôle du nom, de la version embarquée, de SHA-256 et des labels, sans
+    `--force`. Un artefact identique déjà publié est conservé ; une différence
+    fait échouer la relance au lieu d'écraser la version
+  - **Zenodo** : finales seulement, via l'intégration GitHub
 
 ### Modèle actuel de documentation versionnée
 
@@ -515,7 +510,8 @@ Les versions documentaires de Read the Docs proviennent des **branches** et des
 | Version RTD | Source | Mise à jour |
 |---|---|---|
 | `latest` | branche `master` | à chaque push sur `master` |
-| `stable` | **branche** `stable` | avancée automatiquement à chaque release finale (cf. §6) |
+| `stable` | **branche** `stable` | avancée après publication d'une finale (cf. §6) |
+| `prerelease` | **branche** `prerelease` | avancée après publication d'une RC ; jamais utilisée par défaut |
 | `X.Y.Z` | **branche** d'archive `X.Y.Z` | créée une fois au commit de release, jamais déplacée |
 | `spectrochempy-vX.Y.Z` | tag du core | archives historiques, jamais réécrites |
 
@@ -541,20 +537,55 @@ Pour publier une **release candidate** (ex. `1.0.0rc1`, avant la finale
    - Titre : `SpectroChemPy vX.Y.ZrcN`
 3. Publier la Draft comme d'habitude — la publication déclenche PyPI. PyPI
    reçoit une version `X.Y.ZrcN` (PEP 440, plus récente que les dev
-   mais plus vieille que la finale). Le paquet Conda de la RC reste un
-   artefact CI : le label `main` est réservé aux releases finales stables.
+   mais plus vieille que la finale). Conda reçoit la RC sur
+   `spectrocat/label/prerelease` uniquement ; `main` reste réservé aux finales.
 4. Zenodo **ignore automatiquement les prereleases GitHub** : aucune
    archive DOI n'est produite pour l'RC (comportement de l'intégration
    Zenodo). Ce n'est pas une erreur.
-5. La documentation de l'RC est prise en charge par Read the Docs selon sa
-   configuration de versions ; aucune release candidate ne doit créer de
-   publication GitHub Pages séparée.
+5. Le workflow publié avance la branche `prerelease` et demande explicitement
+   son build RTD natif via API. La page affiche le numéro RC et un avertissement.
+   La branche et le sélecteur `stable` restent inchangés. Après une finale, la
+   version RTD `prerelease` du même cycle est masquée dans le sélecteur sans
+   suppression de ses liens ; une candidate d'un cycle ultérieur reste visible.
 6. Pour la finale `1.0.0`, relancer simplement le workflow avec
    `versionString = 1.0.0`. La release finale est une release stable,
    qui obtient le tag `spectrochempy-v1.0.0` et son archive Zenodo.
 7. Après la publication de la finale, le classifieur PyPI passe à
    `5 - Production/Stable` (dérivé par `release_version.py`) — les RC et
    les versions 0.x restent en `4 - Beta`.
+
+L'index des changelogs n'affiche les RC que dans une vue RC, pour le cycle
+correspondant et jusqu'à la candidate demandée. Dès qu'une finale existe pour
+ce cycle, elle remplace ses candidates dans la liste. Les vues stables et de
+développement ne listent aucune RC, y compris les anciens cycles. Les fichiers
+de notes RC restent archivés : le générateur les utilise pour construire le
+changelog final cumulatif et les anciens liens restent accessibles.
+
+Avant la première utilisation, vérifier sur le dashboard RTD que `latest`
+pointe sur `master`, que `stable` pointe sur la branche protégée `stable` et
+que le défaut n'est pas `prerelease`. Le workflow vérifie ces mappings sans
+les modifier et exige le secret `SCPY_RTD_API_TOKEN`. Le canal `prerelease` et
+les archives numériques doivent être des versions de type branche.
+L'activation et les builds utilisent l'[API RTD v3](https://docs.readthedocs.com/platform/stable/api/v3.html).
+La création de branches avec `GITHUB_TOKEN` ne suffit donc pas à elle seule.
+
+Sur les vues de release, RTD vérifie que le checkout correspond au commit de
+la branche protégée et installe le Core éditable avec sa version exacte. Une
+contrainte épingle ce Core lors de l'installation du NMR publié ; son identité
+et `pip check` sont contrôlés après les plugins. L'installation ne peut pas
+remplacer silencieusement le Core par une autre version.
+
+Installation volontaire d'une RC publiée :
+
+```bash
+python -m pip install "spectrochempy==1.5.0rc1"
+conda install -c spectrocat/label/prerelease -c spectrocat -c conda-forge spectrochempy=1.5.0rc1
+```
+
+Les tests locaux avec services simulés ne prouvent pas la configuration du
+dashboard, les permissions ou un build hébergé réussi. Avant publication,
+vérifier `/prerelease/`, le numéro installé, le bandeau, les exemples et les
+plugins sur le candidat exact ; la finale doit être requalifiée séparément.
 
 `latest.rst` ne doit pas être modifié manuellement : il est régénéré depuis
 `docs/sources/whatsnew/changelog.rst` par le hook pre-commit.
@@ -1197,12 +1228,12 @@ entrées sont incorrectes car :
       `spectrochempy` sur PyPI → Trusted Publishers → GitHub repository
       `spectrochempy/spectrochempy`, workflow `build_package.yml`,
       environment `pypi`)
-- [ ] Vérifier que l'option **Allow auto-merge** du dépôt est activée
+- [ ] Vérifier que la PR de release reste en draft, sans auto-merge
 - [ ] Lancer **Prepare a new release** avec la version X.Y.Z
 - [ ] Vérifier la PR de release (CITATION.cff, zenodo.json, whatsnew)
 - [ ] Pour une stable suivant des RC, vérifier que `vX.Y.Z.rst` consolide les
       notes de toutes les `vX.Y.ZrcN.rst`
-- [ ] Vérifier que l'auto-merge est activé sur la PR → attendre la Draft Release
+- [ ] Après revue du head exact et checks verts, autoriser la fusion → attendre la Draft Release
 - [ ] Vérifier la Draft Release, puis publier
 - [ ] Vérifier PyPI : `pip install spectrochempy==X.Y.Z`
 - [ ] Vérifier Anaconda : `anaconda show spectrocat/spectrochempy`
