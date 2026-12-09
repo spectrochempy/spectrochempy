@@ -19,12 +19,20 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Added ``integrate_regions`` and ``RegionIntegrationResults`` for integrating
+  named physical windows into a native notebook table with independent column
+  units, explicit numerical status, optional peak annotations and provenance.
+  No Pandas dependency is required (:pr:`2120`).
+
 
 .. section
 
 Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
+
+- Compare scikit-learn versions numerically in PLS compatibility checks,
+  preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).
 
 
 .. section

@@ -466,6 +466,8 @@ Sums, integral, difference
     trapezoid
     simpson
     integrate_region
+    integrate_regions
+    RegionIntegrationResults
     RegionIntegrationResult
 
 

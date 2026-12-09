@@ -12,7 +12,11 @@ Uses deterministic synthetic latent-variable data instead of real datasets.
 Numerical correctness is validated against sklearn's PLSRegression.
 """
 
+import runpy
+from pathlib import Path
+
 import numpy as np
+import sklearn
 import pytest
 from numpy.testing import assert_allclose
 from sklearn.cross_decomposition import PLSRegression as sklPLSRegression
@@ -367,3 +371,24 @@ class TestPLSMaskedData:
             match="prediction feature columns must match",
         ):
             pls.predict(Xpredict)
+
+
+@pytest.mark.parametrize("version", ["1.10.0", "1.10.0rc1"])
+def test_two_digit_sklearn_version_uses_modern_api(monkeypatch, pls_data, version):
+    monkeypatch.setattr(sklearn, "__version__", version)
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "src/spectrochempy/analysis/crossdecomposition/pls.py"
+    )
+    model_class = runpy.run_path(str(source))["PLSRegression"]
+    model = model_class(n_components=pls_data["n_components"])
+    model.fit(pls_data["Xc"], pls_data["Yc"])
+    scores = model.transform(both=True)
+    reconstructed = model.inverse_transform(*scores, both=True)
+    reference = sklPLSRegression(n_components=pls_data["n_components"])
+    reference.fit(pls_data["Xc"].data, pls_data["Yc"].data)
+    expected = reference.inverse_transform(
+        *reference.transform(pls_data["Xc"].data, pls_data["Yc"].data)
+    )
+    for actual, wanted in zip(reconstructed, expected, strict=True):
+        assert_allclose(actual.data, wanted)

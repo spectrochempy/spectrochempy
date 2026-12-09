@@ -66,6 +66,8 @@ _LAZY_IMPORTS = {
     "PSDResult": "spectrochempy.processing.psd.psd",
     "simpson": "spectrochempy.analysis.integration.integrate",
     "trapezoid": "spectrochempy.analysis.integration.integrate",
+    "integrate_regions": "spectrochempy.analysis.integration.regions",
+    "RegionIntegrationResults": "spectrochempy.analysis.integration.regions",
     "integrate_region": "spectrochempy.analysis.integration.region",
     "RegionIntegrationResult": "spectrochempy.analysis.integration.region",
     "ActionMassKinetics": "spectrochempy.analysis.kinetic.kineticutilities",

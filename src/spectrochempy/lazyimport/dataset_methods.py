@@ -24,6 +24,7 @@ NDDataset methods from API.
 _LAZY_DATASETS_IMPORTS = {
     "simpson": "spectrochempy.analysis.integration.integrate",
     "trapezoid": "spectrochempy.analysis.integration.integrate",
+    "integrate_regions": "spectrochempy.analysis.integration.regions",
     "integrate_region": "spectrochempy.analysis.integration.region",
     "find_peaks": "spectrochempy.analysis.peakfinding.peakfinding",
     "characterize_peaks_1d": "spectrochempy.analysis.peakfinding.characterization",

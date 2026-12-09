@@ -133,7 +133,7 @@ def _peak_display_value(value):
     return str(value)
 
 
-def _peak_table_text(table, summary):
+def _peak_table_text(table, summary, *, item_name="peaks"):
     """Render a compact terminal table."""
     headers, rows, count = _peak_table_preview(table)
     widths = [
@@ -149,11 +149,11 @@ def _peak_table_text(table, summary):
     lines = [summary, line(headers), line(["-" * width for width in widths])]
     lines.extend(line(row) for row in rows)
     if count > len(rows):
-        lines.append(f"Showing {len(rows)} of {count} peaks.")
+        lines.append(f"Showing {len(rows)} of {count} {item_name}.")
     return "\n".join(lines)
 
 
-def _peak_table_html(table, summary):
+def _peak_table_html(table, summary, *, item_name="peaks"):
     """Render escaped HTML suitable for notebook and gallery display."""
     headers, rows, count = _peak_table_preview(table)
     heading = "".join(f'<th scope="col">{escape(header)}</th>' for header in headers)
@@ -162,7 +162,9 @@ def _peak_table_html(table, summary):
         for row in rows
     )
     footer = (
-        f"<p>Showing {len(rows)} of {count} peaks.</p>" if count > len(rows) else ""
+        f"<p>Showing {len(rows)} of {count} {item_name}.</p>"
+        if count > len(rows)
+        else ""
     )
     return (
         '<div class="scp-output" style="overflow-x: auto">'
