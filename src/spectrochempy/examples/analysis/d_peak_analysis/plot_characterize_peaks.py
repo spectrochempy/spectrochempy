@@ -20,7 +20,7 @@ spectrum = scp.gaussian(
 spectrum += scp.gaussian(
     grid, center=1.5, height=2, sigma=0.3, axis_unit="Hz", signal_unit="V"
 )
-peaks = spectrum.find_peaks(height=0.2, as_result=True)
+peaks = spectrum.find_peaks(height=0.2, use_coord=False, as_result=True)
 measurements = spectrum.characterize_peaks_1d(peaks.sample_index)
 measurements
 
