@@ -12,8 +12,8 @@ import spectrochempy as scp
 # %%
 # Measure two sampled peaks
 # --------------------------
-x = scp.Coord.linspace(-4, 4, 161, units="Hz")
-grid = scp.linspace(-4, 4, 161, coordset=[x])
+x = scp.Coord.linspace(-4, 4, 129, units="Hz")
+grid = scp.linspace(-4, 4, 129, coordset=[x])
 spectrum = scp.gaussian(
     grid, center=-1, height=3, sigma=0.4, axis_unit="Hz", signal_unit="V"
 )
