@@ -17,6 +17,7 @@ import struct
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
+from uuid import uuid4
 
 import numpy as np
 
@@ -627,6 +628,27 @@ def read_srs(*paths, **kwargs):
 # ======================================================================================
 # Private functions
 # ======================================================================================
+def _attach_spg_acquisition_meta(dataset, info, experiment_infos):
+    """Attach SPG header acquisition parameters and experiment info to `dataset`."""
+    # The optical velocity is read at header +188, beyond the 140-byte 0x02
+    # block: it is only valid when the 0x6a block is stored right after the
+    # data header (see the OMNIC format reference, "Offsets beyond the
+    # 140-byte block").
+    dataset.meta.collection_length = info["collection_length"] / 100 * ur("s")
+    dataset.meta.optical_velocity = info["optical_velocity"]
+    dataset.meta.laser_frequency = info["reference_frequency"] * ur("cm^-1")
+
+    # Attach experiment info if available.
+    # If all decoded 0x79 blocks are identical, attach once; if different,
+    # attach the first set only (conservative).
+    if experiment_infos:
+        first = experiment_infos[0]
+        for meta_key, val in first.items():
+            setattr(dataset.meta, f"omnic_{meta_key}", val)
+        if not dataset.description.strip() and first.get("experiment_title"):
+            dataset.description = first["experiment_title"]
+
+
 @_importer_method
 def _read_spg(*args, **kwargs):
     # read spg file
@@ -713,6 +735,7 @@ def _read_spg(*args, **kwargs):
     units = []
     titles = []
     native_identities = []
+    infos = []
 
     # Extracts positions of '02' keys
     key_is_02 = keys == 2  # ex: [T F F F F T F (...) F T ....]'
@@ -727,6 +750,7 @@ def _read_spg(*args, **kwargs):
         pos_header = fromfile(fid, dtype="uint32", count=1)
         # get infos
         info = _read_header(fid, pos_header, is_first_spectrum=(i == 0))
+        infos.append(info)
         nx[i] = info["nx"]
         firstx[i] = info["firstx"]
         lastx[i] = info["lastx"]
@@ -793,6 +817,9 @@ def _read_spg(*args, **kwargs):
     if not xaxis_consistent:
         if kwargs.get("allow_inconsistent_x", False):
             datasets = []
+            # Private token shared by the members of this read only, so that
+            # import assembly can tell they come from one file.
+            source_token = uuid4().hex
             for i in range(nspec):
                 single = dataset.__class__(
                     np.expand_dims(_getintensities(fid, position03[i]), axis=0)
@@ -819,6 +846,7 @@ def _read_spg(*args, **kwargs):
                 single.acquisition_date = acquisitiondates[i]
                 single.origin = "omnic"
                 single._import_measurement_identity = native_identities[i]
+                single._import_single_source = source_token
                 single.description = kwargs.get(
                     "description",
                     f"Omnic title: {spg_title}\nOmnic filename: {filename}",
@@ -827,6 +855,7 @@ def _read_spg(*args, **kwargs):
                 single.history = (
                     f"Imported OMNIC SPG file {filename.name} (spectrum {i})"
                 )
+                _attach_spg_acquisition_meta(single, infos[i], experiment_infos)
                 datasets.append(single)
 
             fid.close()
@@ -901,27 +930,11 @@ def _read_spg(*args, **kwargs):
 
     dataset.history = f"Imported OMNIC SPG file {filename.name}"
 
-    # Attach acquisition metadata from the header.
-    # Each spectrum has its own data header, so these parameters are stored
-    # per spectrum and may differ between members of a group. The reader
-    # reduces them to the values of the last parsed header (a simplification,
-    # not a format property). The optical velocity is read at header +188,
-    # beyond the 140-byte 0x02 block: it is only valid when the 0x6a block is
-    # stored right after the data header (see the OMNIC format reference,
-    # "Offsets beyond the 140-byte block").
-    dataset.meta.collection_length = info["collection_length"] / 100 * ur("s")
-    dataset.meta.optical_velocity = info["optical_velocity"]
-    dataset.meta.laser_frequency = info["reference_frequency"] * ur("cm^-1")
-
-    # Attach experiment info if available.
-    # If all decoded 0x79 blocks are identical, attach once; if different,
-    # attach the first set only (conservative).
-    if experiment_infos:
-        first = experiment_infos[0]
-        for meta_key, val in first.items():
-            setattr(dataset.meta, f"omnic_{meta_key}", val)
-        if not dataset.description.strip() and first.get("experiment_title"):
-            dataset.description = first["experiment_title"]
+    # Attach acquisition metadata from the header. Each spectrum has its own
+    # data header, so these parameters may differ between members of a group;
+    # for a consistent group the reader keeps the values of the last parsed
+    # header (a simplification, not a format property).
+    _attach_spg_acquisition_meta(dataset, info, experiment_infos)
 
     if kwargs.pop("sortbydate", True):
         dataset.sort(dim="y", inplace=True)

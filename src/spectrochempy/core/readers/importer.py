@@ -11,6 +11,7 @@ import io
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from warnings import warn
 from zipfile import ZipFile
 
@@ -49,6 +50,7 @@ from spectrochempy.utils.file import get_directory_name
 from spectrochempy.utils.file import get_filenames
 from spectrochempy.utils.file import pathclean
 from spectrochempy.utils.jsonutils import UNSAFE_LEGACY_LOADING_MESSAGE
+from spectrochempy.utils.meta import Meta
 from spectrochempy.utils.objects import ScpObjectList
 
 _IMPORT_DEPTH = ContextVar("spectrochempy_import_depth", default=0)
@@ -182,6 +184,7 @@ class Importer(HasTraits):
         if _IMPORT_DEPTH.get() == 1:
             for dataset in self.datasets:
                 dataset.__dict__.pop("_import_measurement_identity", None)
+                dataset.__dict__.pop("_import_single_source", None)
 
         # now we will reset preference for this newly loaded datasets
         if len(self.datasets) > 0:
@@ -1179,6 +1182,47 @@ def _compatible_import_groups(datasets, identities, *, report=True):
     return groups
 
 
+def _restore_single_file_provenance(result, datasets, history):
+    """
+    Restore file-level provenance when every merged member comes from one read file.
+
+    `concatenate` clears ``name`` and ``filename``, writes a generic
+    description, and keeps ``meta`` and ``acquisition_date`` only when all
+    inputs agree, because a multi-source result has no truthful single source. A reader that splits one file into several datasets (an OMNIC SPG
+    group read with ``allow_inconsistent_x=True``) marks its members with a
+    private token shared by that read only: when all merged members carry the
+    same token, the merged group has a single truthful source. Equal file
+    names alone are not enough (two ZIP members may share a base name).
+    """
+    tokens = {getattr(ds, "_import_single_source", None) for ds in datasets}
+    if len(tokens) != 1 or None in tokens or not datasets[0].filename:
+        return
+    filename = pathclean(datasets[0].filename)
+    result.filename = filename
+    result.name = filename.stem
+
+    descriptions = {ds.description for ds in datasets}
+    if len(descriptions) == 1 and (description := descriptions.pop()):
+        result.description = description
+
+    dates = [ds._acquisition_date for ds in datasets if ds._acquisition_date]
+    if dates:
+        result._acquisition_date = min(dates)
+
+    # Keep the metadata keys present in every member. A value shared by all
+    # members is kept as is; a value that varies from one member to another
+    # (e.g. the collection time of each spectrum) takes the last member's
+    # value in file order, as the reader does for a consistent SPG group.
+    meta = Meta()
+    last = datasets[-1].meta
+    for key in last:
+        if all(key in ds.meta for ds in datasets[:-1]):
+            setattr(meta, key, deepcopy(last[key]))
+    result._meta = meta
+
+    result.history = [f"{history} from {filename.name}"]
+
+
 def merge_datasets(datasets, **kwargs):
     """Merge compatible retained grids along the observation dimension."""
     if not datasets:
@@ -1257,11 +1301,14 @@ def merge_datasets(datasets, **kwargs):
                 dataset.origin = merged_name
                 dataset.name = merged_name  # Set name to same as origin
 
-            if dataset.coordset is not None and kwargs.get("sortbydate", True):
-                dataset.sort(dim=0, inplace=True)
-
             # Remove any filename that might have been set
             dataset.filename = None
+            _restore_single_file_provenance(
+                dataset, datasets, dataset.history_entries[-1]["message"]
+            )
+
+            if dataset.coordset is not None and kwargs.get("sortbydate", True):
+                dataset.sort(dim=0, inplace=True)
 
             return [dataset]
 
@@ -1303,6 +1350,9 @@ def merge_datasets(datasets, **kwargs):
                     merged.history = f"Merged {len(shape_group)} imported datasets"
 
                 _carry_import_identity(merged, shape_group, identities)
+                _restore_single_file_provenance(
+                    merged, shape_group, merged.history_entries[-1]["message"]
+                )
 
                 if merged.coordset is not None and kwargs.get("sortbydate", True):
                     merged.sort(dim=0, inplace=True)
