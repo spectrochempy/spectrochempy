@@ -68,6 +68,7 @@ class RegionIntegrationResults:
     Iterate or index this collection to access unchanged
     :class:`RegionIntegrationResult` objects. :attr:`rows` and :meth:`to_dict`
     return detached dictionaries containing region metadata and quantities.
+    Individual entries of :attr:`rows` also support rich notebook display.
     Use :meth:`head` for a rich view of the first regions or :meth:`select`
     to choose regions by name.
     Display previews show at most ten regions. Positive uncertainties use two
@@ -160,8 +161,13 @@ class RegionIntegrationResults:
 
     @property
     def rows(self):
-        """Return detached rows with unit-bearing bounds, areas and positions."""
-        return self.to_dict()
+        """
+        Return detached dictionaries with unit-bearing data and notebook display.
+
+        Each row supports normal dictionary access and a rich HTML table when
+        displayed directly in a notebook. Use :meth:`to_dict` for plain dicts.
+        """
+        return [_RegionIntegrationRow(row) for row in self.to_dict()]
 
     @property
     def history_entries(self):
@@ -193,8 +199,8 @@ class RegionIntegrationResults:
             )
         return rows
 
-    def _display_table(self):
-        rows = self.to_dict()
+    @staticmethod
+    def _display_table(rows):
         dims = tuple(rows[0]["bounds"]) if rows else ()
         positions = any(row["peak_position"] is not None for row in rows)
         names = {
@@ -204,8 +210,8 @@ class RegionIntegrationResults:
             "reason": "Unavailable reason",
             "uncertainty_status": "Uncertainty availability",
         }
-        if self.results and self.results[0].unit is not None:
-            names["value"] += f" ({self.results[0].unit:~P})"
+        if rows and rows[0]["unit"] is not None:
+            names["value"] += f" ({rows[0]['unit']:~P})"
         columns = [names["label"]]
         bounds_names = {}
         position_names = {}
@@ -256,12 +262,23 @@ class RegionIntegrationResults:
 
     def __repr__(self):
         return _peak_table_text(
-            self._display_table(), self._summary(), item_name="regions"
+            self._display_table(self.to_dict()), self._summary(), item_name="regions"
         )
 
     def _repr_html_(self):
         return _peak_table_html(
-            self._display_table(), self._summary(), item_name="regions"
+            self._display_table(self.to_dict()), self._summary(), item_name="regions"
+        )
+
+
+class _RegionIntegrationRow(dict):
+    """A detached result dictionary with native notebook display."""
+
+    def _repr_html_(self):
+        return _peak_table_html(
+            RegionIntegrationResults._display_table([self]),
+            "Integration results — 1 region",
+            item_name="regions",
         )
 
 

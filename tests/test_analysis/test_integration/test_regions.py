@@ -568,3 +568,46 @@ def test_select_duplicate_names_retains_identifiers_and_invalid_integrals():
         results.select(1)
     with pytest.raises(KeyError, match="No region named"):
         results.head(0).select("Same")
+
+
+def test_individual_row_has_rich_display_and_detached_dictionary_data():
+    results = _spectrum().integrate_regions(
+        [
+            {"label": "First", "region_id": "a", "bounds": {"x": (0.5, 2)}},
+            {"label": "Second", "region_id": "b", "bounds": {"x": (2, 3.5)}},
+        ],
+        noise_std=0.2,
+    )
+    before = results.to_dict()
+    row = results.rows[1]
+    assert isinstance(row, dict)
+    assert row == before[1]
+    assert row["value"] == results[1].value * results[1].unit
+    html = row._repr_html_()
+    assert "<caption>Integration results — 1 region</caption>" in html
+    assert "<td>Second</td>" in html
+    assert "First" not in html
+    assert "<td>-3.62 ± 0.23</td>" in html
+    assert "Region ID" not in html
+    assert row == before[1]
+    row["label"] = "<strong>Updated name</strong>"
+    assert "&lt;strong&gt;Updated name&lt;/strong&gt;" in row._repr_html_()
+    row["bounds"].clear()
+    assert results.to_dict() == before
+    assert results.rows[1] == before[1]
+    assert results.to_dict()[1].__class__ is dict
+
+
+def test_invalid_individual_row_retains_diagnostic_display():
+    source = _spectrum()
+    source.mask = True
+    results = source.integrate_regions([{"bounds": {"x": (0, 1)}}], noise_std=1)
+    row = results.rows[0]
+    html = row._repr_html_()
+    assert "Numerically valid" in html
+    assert "Missing or invalid data" in html
+    assert "Uncertainty availability" in html
+    assert row["valid"] is False
+    assert row["reason"] == "incomplete_support"
+    assert row["uncertainty_status"] == "incomplete_support"
+    assert row["value"] is None

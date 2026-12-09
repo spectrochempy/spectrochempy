@@ -43,7 +43,11 @@ results
 # Iteration and indexing expose these results; ``rows`` or ``to_dict()`` expose
 # detached dictionaries with unit-bearing bounds, values and optional positions.
 first_integral = results[0]
-first_row = results.rows[0]
+
+# %%
+# Display one row directly for a rich table. Its values remain accessible as
+# dictionary fields, for example ``results.rows[0]["value"]``.
+results.rows[0]
 
 # %%
 # Select a region by name to display it as the same rich notebook table.
