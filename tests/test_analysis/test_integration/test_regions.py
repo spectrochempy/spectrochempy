@@ -482,7 +482,7 @@ def test_default_region_name_does_not_expose_internal_identifier():
     assert record["label"] == "Region 1"
 
 
-@pytest.mark.parametrize("count", [0, 1, 10])
+@pytest.mark.parametrize("count", [0, 1, 2, 10])
 def test_head_keeps_rich_display_and_detached_python_data(count):
     results = _spectrum().integrate_regions(
         [
@@ -514,3 +514,57 @@ def test_head_keeps_rich_display_and_detached_python_data(count):
     assert selected.history_entries == history
     assert results.to_dict() == before
     assert results.history_entries == history
+
+
+def test_select_name_keeps_rich_display_and_original_python_data():
+    results = _spectrum().integrate_regions(
+        [
+            {"label": "First", "region_id": "a", "bounds": {"x": (0.5, 2)}},
+            {"label": "Second", "region_id": "b", "bounds": {"x": (2, 3.5)}},
+        ],
+        noise_std=0.2,
+    )
+    before = results.to_dict()
+    history = results.history_entries
+    selected = results.select("Second")
+    assert isinstance(selected, scp.RegionIntegrationResults)
+    assert len(selected) == 1
+    assert selected[0] is results[1]
+    assert selected.rows == before[1:]
+    assert selected.history_entries == history
+    for rendered in (selected._repr_html_(), repr(selected)):
+        assert "Second" in rendered
+        assert "First" not in rendered
+        assert "-3.62 ± 0.23" in rendered
+    rows = selected.rows
+    rows[0]["bounds"].clear()
+    selected_history = selected.history_entries
+    selected_history[-1]["parameters"]["regions"].clear()
+    assert selected.rows == before[1:]
+    assert selected.history_entries == history
+    assert results.to_dict() == before
+    assert results.history_entries == history
+
+
+def test_select_duplicate_names_retains_identifiers_and_invalid_integrals():
+    source = _spectrum()
+    source.mask = [True, False, False, False, False, False]
+    results = source.integrate_regions(
+        [
+            {"label": "Same", "region_id": "a", "bounds": {"x": (0.5, 2)}},
+            {"label": "Other", "region_id": "b", "bounds": {"x": (1, 2)}},
+            {"label": "Same", "region_id": "c", "bounds": {"x": (2, 3.5)}},
+        ]
+    )
+    selected = results.select("Same")
+    assert selected.results == (results[0], results[2])
+    assert [row["region_id"] for row in selected.rows] == ["a", "c"]
+    assert selected.rows[0]["reason"] == "incomplete_support"
+    assert "Missing or invalid data" in selected._repr_html_()
+    assert "Numerically valid" in selected._repr_html_()
+    with pytest.raises(KeyError, match="No region named"):
+        results.select("Missing")
+    with pytest.raises(TypeError, match="string"):
+        results.select(1)
+    with pytest.raises(KeyError, match="No region named"):
+        results.head(0).select("Same")

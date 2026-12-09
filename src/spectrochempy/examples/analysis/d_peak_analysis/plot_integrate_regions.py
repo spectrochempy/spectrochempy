@@ -46,9 +46,10 @@ first_integral = results[0]
 first_row = results.rows[0]
 
 # %%
-# To display only the first region as the same rich notebook table, use
-# ``head(1)``. The original collection and its Python data remain unchanged.
-results.head(1)
+# Select a region by name to display it as the same rich notebook table.
+# ``head(2)`` would show the first two regions; ``select("Peak 2")`` shows
+# the region named "Peak 2". The original collection remains unchanged.
+results.select("Peak 2")
 
 # %%
 # A masked sample needed for boundary interpolation makes an integral

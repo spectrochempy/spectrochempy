@@ -68,7 +68,8 @@ class RegionIntegrationResults:
     Iterate or index this collection to access unchanged
     :class:`RegionIntegrationResult` objects. :attr:`rows` and :meth:`to_dict`
     return detached dictionaries containing region metadata and quantities.
-    Use :meth:`head` for a rich view of the first regions.
+    Use :meth:`head` for a rich view of the first regions or :meth:`select`
+    to choose regions by name.
     Display previews show at most ten regions. Positive uncertainties use two
     significant digits; integrals are rounded to the same decimal place.
     Other floating-point values use six significant digits. Zero uncertainty
@@ -118,6 +119,42 @@ class RegionIntegrationResults:
         return RegionIntegrationResults(
             self.results[:n],
             deepcopy(self._metadata[:n]),
+            tuple(self.history_entries),
+        )
+
+    def select(self, label):
+        """
+        Return regions matching a name as a rich result collection.
+
+        Parameters
+        ----------
+        label : str
+            Exact region name to select. Repeated names retain every matching
+            region in input order.
+
+        Returns
+        -------
+        RegionIntegrationResults
+            Matching regions with their original data and integration provenance.
+            The source collection is unchanged.
+
+        Raises
+        ------
+        KeyError
+            No region has the requested name.
+        TypeError
+            The requested name is not a string.
+        """
+        if not isinstance(label, str):
+            raise TypeError("label must be a string")
+        indices = tuple(
+            index for index, row in enumerate(self._metadata) if row["label"] == label
+        )
+        if not indices:
+            raise KeyError(f"No region named {label!r}")
+        return RegionIntegrationResults(
+            tuple(self.results[index] for index in indices),
+            deepcopy(tuple(self._metadata[index] for index in indices)),
             tuple(self.history_entries),
         )
 
