@@ -10,7 +10,7 @@ on:
         description: "The version we want to release (e.g. 1.0.0 or 1.0.0rc1)"
         required: true
       confirm_zenodo_enabled:
-        description: "Confirm Zenodo GitHub integration is ENABLED before creating the release PR (see maintainers/release-process.md)"
+        description: "For a final release, confirm Zenodo GitHub integration is ENABLED (not required for an RC)"
         required: true
         type: boolean
         default: false
@@ -136,8 +136,17 @@ jobs:
       - name: Secure pip bootstrap
         uses: ./.github/actions/verified-pip
       - name: Check Zenodo integration is enabled
+        env:
+          RELEASE_VERSION: ${{ inputs.versionString }}
+          CONFIRM_ZENODO: ${{ inputs.confirm_zenodo_enabled }}
         run: |
-          if [ "${{ inputs.confirm_zenodo_enabled }}" != "true" ]; then
+          python .github/workflows/scripts/release_version.py validate "$RELEASE_VERSION"
+          if ! python .github/workflows/scripts/release_version.py \
+            stable-tag-version "spectrochempy-v$RELEASE_VERSION" >/dev/null; then
+            echo "Release candidate: no Zenodo deposit; confirmation is not required."
+            exit 0
+          fi
+          if [ "$CONFIRM_ZENODO" != "true" ]; then
             echo "::error::Zenodo GitHub integration must be ENABLED before preparing a core release."
             echo "::error::1. Go to https://zenodo.org/account/settings/github/"
             echo "::error::2. Verify (or toggle) the spectrochempy/spectrochempy repository is Enabled"
@@ -173,6 +182,25 @@ jobs:
 
       - name: Create or reset release branch
         run: git checkout -B release/${{ github.event.inputs.versionString }}
+
+      - name: Keep an existing release PR in draft before updating its branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.versionString }}
+        run: |
+          pr_number=$(gh pr list --state open --base master \
+            --head "release/$RELEASE_VERSION" --json number --jq '.[0].number // empty')
+          if [ -n "$pr_number" ]; then
+            auto_merge=$(gh pr view "$pr_number" --json autoMergeRequest --jq '.autoMergeRequest != null')
+            if [ "$auto_merge" = "true" ]; then
+              gh pr merge "$pr_number" --disable-auto
+            fi
+            is_draft=$(gh pr view "$pr_number" --json isDraft --jq '.isDraft')
+            if [ "$is_draft" != "true" ]; then
+              gh pr ready "$pr_number" --undo
+            fi
+          fi
 
       - name: Initialize mandatory git config
         run: |
@@ -273,10 +301,12 @@ jobs:
           changes on the requirements/environment files:
           ${{ steps.make-commit.outputs.commit }}.
 
-          Auto-merge is enabled automatically by this workflow. The PR will merge with the
-          normal repository requirements once the required checks and reviews pass.
+          This PR is prepared as a draft without auto-merge. The maintainer must
+          address release review feedback, confirm an independent review of the exact
+          head and all required checks, then explicitly authorize the merge.
 
-          Publishing this release will trigger publishing on pypi, anaconda and zenodo.
+          Publishing the resulting GitHub release triggers the publication workflows.
+          Published RCs route Conda to prerelease; finals route to main. Zenodo is final-only.
           EOF
 
           pr_title="REL: Release version $RELEASE_VERSION"
@@ -303,7 +333,8 @@ jobs:
               -f title="$pr_title" \
               -f body="$pr_body" \
               -f head="release/$RELEASE_VERSION" \
-              -f base="master")"
+              -f base="master" \
+              -F draft=true)"
             pr_number="$(printf '%s' "$pr_json" | python3 -c 'import json,sys; data=json.load(sys.stdin); print(data["number"])')"
             pr_url="$(printf '%s' "$pr_json" | python3 -c 'import json,sys; data=json.load(sys.stdin); print(data["html_url"])')"
 
@@ -323,34 +354,13 @@ jobs:
           echo "number=$pr_number" >> "$GITHUB_OUTPUT"
           echo "url=$pr_url" >> "$GITHUB_OUTPUT"
 
-      - name: Enable auto-merge on release PR
-        id: auto-merge
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+      - name: Summarize prepared release PR
         run: |
-          auto_merge_enabled=false
-          if gh pr merge "${{ steps.release-pr.outputs.number }}" \
-            --repo "${{ github.repository }}" \
-            --auto \
-            --squash \
-            --match-head-commit "${{ steps.make-commit.outputs.commit }}"; then
-            auto_merge_enabled=true
-          else
-            echo "::warning::Failed to enable auto-merge for ${{ steps.release-pr.outputs.url }}."
-            echo "::warning::Check that the repository setting 'Allow auto-merge' is enabled and that the spectrochempy-releaser app can manage pull requests."
-            echo "::warning::The repository ruleset must also allow squash merges for master."
-          fi
-
-          echo "enabled=$auto_merge_enabled" >> "$GITHUB_OUTPUT"
-
           {
             echo "### Release PR prepared"
             echo
             echo "- PR: ${{ steps.release-pr.outputs.url }}"
             echo "- Head commit: ${{ steps.make-commit.outputs.commit }}"
-            if [ "$auto_merge_enabled" = "true" ]; then
-              echo "- Merge mode: auto-merge (squash)"
-            else
-              echo "- Merge mode: manual follow-up required (auto-merge could not be enabled)"
-            fi
+            echo "- State: draft; auto-merge disabled"
+            echo "- Merge mode: explicit maintainer decision after review and required checks"
           } >> "$GITHUB_STEP_SUMMARY"

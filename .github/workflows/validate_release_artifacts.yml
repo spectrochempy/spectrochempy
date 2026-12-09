@@ -31,6 +31,10 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
+      versionString:
+        description: Optional exact release version to validate (e.g. 1.5.0rc1)
+        required: false
+        type: string
       validate_conda:
         description: Also build and validate the Conda package
         type: boolean
@@ -69,6 +73,9 @@ jobs:
 
       - name: Determine core version
         id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.versionString }}
+          RELEASE_HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           python -m pip install --quiet "certifi>=2026.10.19" packaging
           LATEST_CORE_TAG=$(python .github/workflows/scripts/release_version.py latest-tag)
@@ -76,8 +83,15 @@ jobs:
             echo "::error::No core tag found — cannot determine core version"
             exit 1
           fi
-          if [[ "${{ github.ref_name }}" == spectrochempy-v* ]]; then
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            CORE_VERSION="$RELEASE_VERSION"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
+          elif [[ "$GITHUB_REF_NAME" == spectrochempy-v* ]]; then
             CORE_VERSION="${GITHUB_REF_NAME#spectrochempy-v}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
+          elif [[ "$RELEASE_HEAD_REF" == release/* ]]; then
+            CORE_VERSION="${RELEASE_HEAD_REF#release/}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
           else
             LATEST_CORE_VERSION="${LATEST_CORE_TAG#spectrochempy-v}"
             COMMITS_SINCE_CORE_TAG=$(git rev-list --count "$LATEST_CORE_TAG"..HEAD)
@@ -207,6 +221,8 @@ jobs:
           echo "RATTLER_HOME=$RUNNER_TEMP/rattler" >> "$GITHUB_ENV"
 
       - name: Generate conda recipe
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ needs.detect-version.outputs.core_version }}
         run: |
           python3 .github/workflows/scripts/generate_conda_recipe.py
           cat recipe/recipe.yaml

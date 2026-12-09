@@ -5,7 +5,7 @@
 # Conda publication strategy:
 #   - Core non-release builds (pushes, PRs) are retained as CI artifacts only.
 #   - Final core release builds are uploaded to the main (stable) label only.
-#   - Core prerelease builds are retained as CI artifacts only.
+#   - Published Core prereleases are uploaded to the prerelease label only.
 #   - Plugin release builds are uploaded to the main label only.
 #   - Plugin dev builds use temporary next-patch .devN versions derived from
 #     plugin tags for validation and are retained as CI artifacts only.
@@ -93,6 +93,7 @@ jobs:
     outputs:
       is_core_release: ${{ steps.detect.outputs.is_core_release }}
       is_stable_core_release: ${{ steps.detect.outputs.is_stable_core_release }}
+      conda_label: ${{ steps.detect.outputs.conda_label }}
       is_plugin_release: ${{ steps.detect.outputs.is_plugin_release }}
       plugin_name: ${{ steps.detect.outputs.plugin_name }}
       plugin_version: ${{ steps.detect.outputs.plugin_version }}
@@ -110,11 +111,18 @@ jobs:
 
       - name: Detect release type
         id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/workflows/scripts/conda_publish.py verify-tag \
             "${{ github.ref_name }}" && IS_PLUGIN=true || IS_PLUGIN=false
 
           if [[ "${{ github.ref_name }}" == spectrochempy-v* ]] && [[ "${{ github.event_name }}" == "release" ]]; then
+            python3 .github/workflows/scripts/release_version.py published-event "$GITHUB_EVENT_PATH"
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/live-release.json"
+            python3 .github/workflows/scripts/release_version.py published-event \
+              "$GITHUB_EVENT_PATH" --live "$RUNNER_TEMP/live-release.json" > core-publication.txt
+            cat core-publication.txt >> "$GITHUB_OUTPUT"
             echo "is_core_release=true" >> "$GITHUB_OUTPUT"
             echo "is_plugin_release=false" >> "$GITHUB_OUTPUT"
             echo "Detected: core release (${{ github.ref_name }})"
@@ -149,7 +157,7 @@ jobs:
 
   build-and-publish_pypi:
     name: Build and publish distribution to PyPI
-    needs: classify-pr-scope
+    needs: [classify-pr-scope, detect-release-scope]
     if: >
       (github.repository == 'spectrochempy/spectrochempy' ||
       github.event_name == 'workflow_dispatch') &&
@@ -176,6 +184,8 @@ jobs:
         uses: ./.github/actions/verified-pip
 
       - name: Determine core version for PyPI build
+        env:
+          RELEASE_HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           python3 -m pip install --quiet packaging
           LATEST_CORE_TAG=$(python .github/workflows/scripts/release_version.py latest-tag)
@@ -183,8 +193,12 @@ jobs:
             echo "::error::No core tag found — cannot determine core version"
             exit 1
           fi
-          if [[ "${{ github.ref_name }}" == spectrochempy-v* ]]; then
+          if [[ "$GITHUB_REF_NAME" == spectrochempy-v* ]]; then
             CORE_VERSION="${GITHUB_REF_NAME#spectrochempy-v}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
+          elif [[ "$RELEASE_HEAD_REF" == release/* ]]; then
+            CORE_VERSION="${RELEASE_HEAD_REF#release/}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
           else
             LATEST_CORE_VERSION="${LATEST_CORE_TAG#spectrochempy-v}"
             COMMITS_SINCE_CORE_TAG=$(git rev-list --count "$LATEST_CORE_TAG"..HEAD)
@@ -209,12 +223,28 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
           skip-existing: true
 
+      - name: Validate exact Core artifacts before PyPI publication
+        if: github.event_name == 'release' && needs.detect-release-scope.outputs.is_core_release == 'true'
+        run: |
+          python -m pip install twine
+          python .github/workflows/scripts/validate_release_artifacts.py python \
+            --package spectrochempy --version "$SETUPTOOLS_SCM_PRETEND_VERSION" --dist dist
+
+      - name: Recheck publication immediately before PyPI upload
+        if: github.event_name == 'release' && needs.detect-release-scope.outputs.is_core_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/live-release.json"
+          python .github/workflows/scripts/release_version.py published-event \
+            "$GITHUB_EVENT_PATH" --live "$RUNNER_TEMP/live-release.json"
+
       - name: Publish package to PyPI
         if: |
           github.event_name == 'release' &&
           github.event.action == 'published' &&
           github.repository == 'spectrochempy/spectrochempy' &&
-          startsWith(github.ref_name, 'spectrochempy-v')
+          needs.detect-release-scope.outputs.is_core_release == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
 
   build_and_publish_conda_package:
@@ -261,6 +291,8 @@ jobs:
           echo "RATTLER_HOME=$RUNNER_TEMP/rattler" >> "$GITHUB_ENV"
 
       - name: Determine core version for conda build
+        env:
+          RELEASE_HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           python -m pip install --quiet "certifi>=2026.10.19" packaging
           LATEST_CORE_TAG=$(python .github/workflows/scripts/release_version.py latest-tag)
@@ -268,8 +300,12 @@ jobs:
             echo "::error::No core tag found — cannot determine core version"
             exit 1
           fi
-          if [[ "${{ github.ref_name }}" == spectrochempy-v* ]]; then
+          if [[ "$GITHUB_REF_NAME" == spectrochempy-v* ]]; then
             CORE_VERSION="${GITHUB_REF_NAME#spectrochempy-v}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
+          elif [[ "$RELEASE_HEAD_REF" == release/* ]]; then
+            CORE_VERSION="${RELEASE_HEAD_REF#release/}"
+            python .github/workflows/scripts/release_version.py validate "$CORE_VERSION"
           else
             LATEST_CORE_VERSION="${LATEST_CORE_TAG#spectrochempy-v}"
             COMMITS_SINCE_CORE_TAG=$(git rev-list --count "$LATEST_CORE_TAG"..HEAD)
@@ -305,41 +341,28 @@ jobs:
           path: output
           key: core-conda-package-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Upload to Anaconda.org
+      - name: Upload verified Core to Anaconda.org
         if: |
           github.repository == 'spectrochempy/spectrochempy' &&
           github.event_name == 'release' &&
-          needs.detect-release-scope.outputs.is_stable_core_release == 'true'
+          needs.detect-release-scope.outputs.is_core_release == 'true'
         env:
           ANACONDA_API_TOKEN: ${{ secrets.ANACONDA_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python -m pip install zstandard
           shopt -s nullglob globstar
-
-          if [ -z "${ANACONDA_API_TOKEN:-}" ]; then
-            echo "::error::ANACONDA_API_TOKEN is not set. Cannot upload to Anaconda.org."
+          packages=(output/**/*.tar.bz2 output/**/*.conda)
+          if [ ${#packages[@]} -ne 1 ]; then
+            echo "::error::Exactly one Core Conda artifact is required"
             exit 1
           fi
-
-          upload_package() {
-            local label="$1"
-            local force_flag="$2"
-            local packages=(output/**/*.tar.bz2 output/**/*.conda)
-
-            if [ ${#packages[@]} -eq 0 ]; then
-              echo "::error::No conda packages found in output/"
-              exit 1
-            fi
-
-            for package in "${packages[@]}"; do
-              echo "Uploading $package with label: $label"
-              anaconda --token "$ANACONDA_API_TOKEN" whoami
-              anaconda --token "$ANACONDA_API_TOKEN" show spectrocat/spectrochempy
-              anaconda --token "$ANACONDA_API_TOKEN" upload $force_flag -l "$label" "$package"
-            done
-          }
-
-          upload_package "main" "--force"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/live-release.json"
+          python .github/workflows/scripts/release_version.py published-event \
+            "$GITHUB_EVENT_PATH" --live "$RUNNER_TEMP/live-release.json"
+          python .github/workflows/scripts/publish_core_conda.py \
+            "$GITHUB_EVENT_PATH" "${packages[0]}"
 
   discover-conda-plugins:
     name: Discover plugins with conda recipes

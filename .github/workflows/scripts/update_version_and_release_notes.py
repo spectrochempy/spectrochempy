@@ -477,13 +477,26 @@ def _generate_release_index(revision):
     """
     # Collect and sort version files using semantic version ordering so
     # releases such as 0.10.x sort after 0.9.x.
+    current_version = Version(revision)
+    active_candidate_base = (
+        current_version.base_version
+        if current_version.is_prerelease and not current_version.is_devrelease
+        else None
+    )
     release_files = []
     for path in WN.glob("v*.rst"):
         match = re.fullmatch(r"v(\d+\.\d+\.\d+(?:rc\d+)?)\.rst", path.name)
         if not match:
             continue
         version_str = match.group(1)
-        release_files.append((Version(version_str), f"v{version_str}"))
+        parsed_version = Version(version_str)
+        if parsed_version.is_prerelease and (
+            parsed_version.base_version != active_candidate_base
+            or parsed_version > current_version
+            or (WN / f"v{parsed_version.base_version}.rst").exists()
+        ):
+            continue
+        release_files.append((parsed_version, f"v{version_str}"))
 
     release_files.sort(key=lambda item: item[0], reverse=True)
 
@@ -493,6 +506,9 @@ def _generate_release_index(revision):
     for parsed_version, base_name in release_files:
         family = f"{parsed_version.major}.{parsed_version.minor}"
         grouped_versions[family].append((parsed_version, base_name))
+    current_family = f"{current_version.major}.{current_version.minor}"
+    if current_version.is_devrelease:
+        grouped_versions.setdefault(current_family, [])
 
     # Generate index content
     with open(WN / "index.rst", "w") as f:
@@ -504,8 +520,12 @@ def _generate_release_index(revision):
             reverse=True,
         )
 
-        for i, vers in enumerate(families):
-            latest = "\n    latest" if i == 0 and ".dev" in revision else ""
+        for vers in families:
+            latest = (
+                "\n    latest"
+                if vers == current_family and current_version.is_devrelease
+                else ""
+            )
             f.write(
                 f"""
 Version {vers}

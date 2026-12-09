@@ -32,6 +32,8 @@ def public_mode():
 
 
 def selected():
+    if os.environ.get("READTHEDOCS_VERSION") == "prerelease":
+        return False
     return public_mode() or (
         os.environ.get("SCPY_RTD_DOCS_ARTIFACTS") == "1"
         and os.environ.get("READTHEDOCS_VERSION_TYPE") != "external"
