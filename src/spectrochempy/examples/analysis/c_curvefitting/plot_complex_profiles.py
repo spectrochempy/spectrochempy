@@ -25,6 +25,7 @@ pseudovoigt = scp.complex_pseudovoigt(x, fwhm=2, gaussian_fraction=0.35, **optio
 _ = scp.plot_multiple(
     [gaussian.real, lorentzian.real, voigt.real, pseudovoigt.real],
     labels=["Gaussian", "Lorentzian", "Voigt", "Pseudo-Voigt"],
+    method="pen",
     legend=True,
     title="Compare real absorption",
 )
@@ -39,6 +40,7 @@ _ = scp.plot_multiple(
 _ = scp.plot_multiple(
     [gaussian.imag, lorentzian.imag, voigt.imag, pseudovoigt.imag],
     labels=["Gaussian", "Lorentzian", "Voigt", "Pseudo-Voigt"],
+    method="pen",
     legend=True,
     title="Compare imaginary dispersion",
 )
