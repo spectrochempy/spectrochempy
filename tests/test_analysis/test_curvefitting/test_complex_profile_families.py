@@ -224,3 +224,63 @@ def test_public_identity_and_range_errors(family, widths):
     assert helper is getattr(_models, "complex_" + family)
     with pytest.raises(ValueError, match="qualified numerical range"):
         helper([1e308], center=-1e308, height=1, **widths)
+
+
+@pytest.mark.parametrize("mode", ["height", "area"])
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("intensity_sign", [-1, 1])
+@pytest.mark.parametrize("displacement", [1e-20, 1e-160])
+def test_voigt_scaling_preserves_representable_tiny_dispersion(
+    mode, sign, intensity_sign, displacement
+):
+    helper = scp.complex_voigt
+    reference = helper(
+        [1e-180],
+        center=0,
+        sigma=1,
+        gamma=1,
+        dispersion_sign=sign,
+        **{mode: intensity_sign * 1e140},
+    )
+    result = helper(
+        [displacement],
+        center=0,
+        sigma=1e160,
+        gamma=1e160,
+        dispersion_sign=sign,
+        **{mode: intensity_sign * (1e140 if mode == "height" else 1e300)},
+    )
+    assert result.imag[0] != 0
+    np.testing.assert_allclose(
+        result.imag, reference.imag * (displacement * 1e20), rtol=2e-14, atol=0
+    )
+    np.testing.assert_allclose(result.real, reference.real, rtol=2e-14, atol=0)
+
+
+@pytest.mark.parametrize(
+    "family,widths,coefficient",
+    [
+        ("gaussian", {"sigma": 1e100}, math.sqrt(2 / math.pi)),
+        ("gaussian", {"fwhm": 1e100}, 4 * math.sqrt(math.log(2) / math.pi)),
+        ("lorentzian", {"gamma": 1e100}, 1),
+        ("lorentzian", {"fwhm": 1e100}, 2),
+    ],
+)
+@pytest.mark.parametrize("displacement", [1e-300, 1e-220])
+def test_underflowed_offset_does_not_destroy_representable_dispersion(
+    family, widths, coefficient, displacement
+):
+    value = getattr(scp, "complex_" + family)(
+        [displacement], center=0, height=1e300, **widths
+    )[0]
+    assert value.real == pytest.approx(1e300)
+    assert value.imag == pytest.approx(
+        -coefficient * (displacement * 1e200), rel=2e-14, abs=0
+    )
+
+
+def test_voigt_recovers_underflowed_faddeeva_imaginary_factor():
+    result = scp.complex_voigt([1], center=0, area=1e308, sigma=1e-100, gamma=1e200)
+    reference = scp.complex_lorentzian([1], center=0, area=1e308, gamma=1e200)
+    assert result.imag[0] < 0
+    np.testing.assert_allclose(result.imag, reference.imag, rtol=2e-14, atol=0)

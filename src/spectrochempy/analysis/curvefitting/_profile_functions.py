@@ -36,6 +36,7 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import _Continuous
 from spectrochempy.analysis.curvefitting._continuous_profiles import _PseudoVoigtPeak
 from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtAreaPeak
 from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtHeightPeak
+from spectrochempy.analysis.curvefitting._voigt_center import _moments
 from spectrochempy.analysis.curvefitting._voigt_center import _VoigtCenterDensity
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
@@ -229,6 +230,18 @@ def _complex_lorentzian(
                 dispersion[central] = height_value * small / (1 + small**2)
                 large = offset[~central]
                 dispersion[~central] = (height_value / large) / (1 + (1 / large) ** 2)
+                lost_offset = (np.abs(offset) < np.finfo(float).tiny) & (
+                    values != position
+                )
+                if lost_offset.any():
+                    dispersion[lost_offset] = _scaled_product(
+                        (
+                            height_value,
+                            values[lost_offset] - position,
+                            2.0 if width_name == "fwhm" else 1.0,
+                        ),
+                        (width,),
+                    )
         except FloatingPointError as error:
             raise ValueError(
                 "Continuous profile outside qualified numerical range"
@@ -301,6 +314,19 @@ def _voigt(
     )
 
 
+def _scaled_product(numerators, denominators):
+    mantissa, exponent = 1.0, 0
+    for value in numerators:
+        part, power = np.frexp(value)
+        mantissa = mantissa * part
+        exponent = exponent + power
+    for value in denominators:
+        part, power = np.frexp(value)
+        mantissa = mantissa / part
+        exponent = exponent - power
+    return np.ldexp(mantissa, exponent)
+
+
 def _complex_channels(absorption, dispersion, sign):
     if not np.isfinite(dispersion).all():
         raise ValueError("Continuous profile outside qualified numerical range")
@@ -351,6 +377,24 @@ def _complex_gaussian(
                     else offset / math.sqrt(2)
                 )
                 dispersion = height_value * ((2 / math.sqrt(math.pi)) * dawsn(offset))
+                lost_offset = (np.abs(offset) < np.finfo(float).tiny) & (
+                    values != position
+                )
+                if lost_offset.any():
+                    factor = (
+                        math.sqrt(4 * math.log(2))
+                        if width_name == "fwhm"
+                        else 1 / math.sqrt(2)
+                    )
+                    dispersion[lost_offset] = _scaled_product(
+                        (
+                            height_value,
+                            values[lost_offset] - position,
+                            factor,
+                            2 / math.sqrt(math.pi),
+                        ),
+                        (width,),
+                    )
         except FloatingPointError as error:
             raise ValueError(
                 "Continuous profile outside qualified numerical range"
@@ -414,9 +458,24 @@ def _complex_voigt(
                 offset = ((values - position) / gaussian_width) / math.sqrt(2)
                 z = offset.astype(complex)
                 z.imag = (lorentzian_width / gaussian_width) / math.sqrt(2)
-                dispersion = area_value * (
-                    (wofz(z).imag / gaussian_width) / math.sqrt(2 * math.pi)
+                imaginary = wofz(z).imag
+                dispersion = _scaled_product(
+                    (area_value, imaginary),
+                    (gaussian_width, math.sqrt(2 * math.pi)),
                 )
+                delta = values - position
+                scale = max(gaussian_width, lorentzian_width)
+                near_center = (np.abs(delta) <= scale * 1e-8) & (delta != 0)
+                lost_offset = (np.abs(imaginary) < np.finfo(float).tiny) & near_center
+                if np.any((imaginary == 0) & (delta != 0) & ~near_center):
+                    raise ValueError(
+                        "Continuous profile outside qualified numerical range"
+                    )
+                if lost_offset.any():
+                    _, scale, moments = _moments(gaussian_width, lorentzian_width)
+                    dispersion[lost_offset] = _scaled_product(
+                        (area_value, delta[lost_offset], moments[1]), (scale, scale)
+                    )
         except (FloatingPointError, OverflowError) as error:
             raise ValueError(
                 "Continuous profile outside qualified numerical range"
