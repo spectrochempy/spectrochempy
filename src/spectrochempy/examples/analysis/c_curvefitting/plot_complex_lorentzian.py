@@ -20,6 +20,7 @@ profile = scp.complex_lorentzian(
 _ = scp.plot_multiple(
     [profile.real, profile.imag],
     labels=["Absorption", "Dispersion"],
+    legend=True,
     title="Complex Lorentzian — unphased channels",
 )
 
@@ -42,6 +43,7 @@ conjugate = scp.complex_lorentzian(
 _ = scp.plot_multiple(
     [profile.imag, conjugate.imag],
     labels=["Dispersion sign −1", "Dispersion sign +1"],
+    legend=True,
     title="Choose the dispersion convention explicitly",
 )
 
