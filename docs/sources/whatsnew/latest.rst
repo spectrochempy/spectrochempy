@@ -19,7 +19,7 @@ New Features
   helpers with continuous absorption/dispersion conventions, explicit units
   and widths, signed height or area, and copied coordinates and masks.
   Preserve the existing real kernels and pure limits; document the shared
-  dispersion sign and Gaussian area-fraction convention.
+  dispersion sign and Gaussian area-fraction convention (:pr:`2126`).
 
 - Add ``complex_lorentzian`` with continuous absorption height/area, explicit
   dispersion sign and the existing profile unit, coordinate and mask contract
