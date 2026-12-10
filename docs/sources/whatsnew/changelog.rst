@@ -39,6 +39,11 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Keep absolute phase targets in dataset metadata so successive ``pk()``
+  calls, including after saving and reloading, apply only the required
+  correction. Repeating the same linear phase target no longer adds phase.
+  (:pr:`2125`).
+
 - Compare scikit-learn versions numerically in PLS compatibility checks,
   preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).
 
