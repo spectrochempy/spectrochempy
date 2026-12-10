@@ -950,6 +950,9 @@ Lineshape models
     gaussianmodel
     lorentzian
     complex_lorentzian
+    complex_gaussian
+    complex_voigt
+    complex_pseudovoigt
     lorentzianmodel
     pseudovoigt
     pseudovoigtmodel

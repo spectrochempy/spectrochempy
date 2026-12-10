@@ -22,6 +22,9 @@ __all__ = [
     "gaussianmodel",
     "lorentzian",
     "complex_lorentzian",
+    "complex_gaussian",
+    "complex_voigt",
+    "complex_pseudovoigt",
     "lorentzianmodel",
     "pseudovoigt",
     "pseudovoigtmodel",
@@ -441,6 +444,225 @@ def complex_lorentzian(
         area=area,
         fwhm=fwhm,
         gamma=gamma,
+        axis_unit=axis_unit,
+        signal_unit=signal_unit,
+        dispersion_sign=dispersion_sign,
+    )
+
+
+def complex_gaussian(
+    x,
+    *,
+    center,
+    height=None,
+    area=None,
+    fwhm=None,
+    sigma=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    r"""
+    Return a Gaussian absorption with its continuous dispersive partner.
+
+    Parameters
+    ----------
+    x : array-like, Coord or NDDataset
+        Finite real 1D abscissae, including descending or irregular grids.
+        A dataset supplies its coordinate, or its data if none exists.
+    center : float or Quantity
+        Explicit continuous center, in the axis unit.
+    height, area : float or Quantity, optional
+        Exactly one signed intensity: real absorption at center, or its
+        continuous real-line integral before phase rotation.
+    fwhm, sigma : float or Quantity, optional
+        Exactly one positive absorption FWHM or Gaussian standard deviation.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require both units.
+    dispersion_sign : {-1, +1}, optional, default=-1
+        Dispersion sign above the center, independent of coordinate order.
+        Booleans are refused.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Complex array, quantity in typed mode, or independent dataset with
+        copied coordinates and masks. Source values and metadata are unchanged.
+
+    Notes
+    -----
+    With t = (x-center)/(sigma*sqrt(2)), absorption is H*exp(-t**2)
+    and dispersion is dispersion_sign*H*2/sqrt(pi)*Dawson(t).
+    No periodic or grid-dependent numerical Hilbert transform is used.
+    Area describes the real absorption only; the dispersive tail is not
+    absolutely integrable. No sampling-step normalization, phase rotation or
+    domain metadata inference is applied. The real helper's qualified numerical
+    range is retained; nonfinite dispersive intermediates are also refused.
+
+    See Also
+    --------
+    gaussian : Real absorption with the same intensity and width modes.
+    complex_lorentzian : Complex Lorentzian and shared input conventions.
+    """
+    from spectrochempy.analysis.curvefitting._profile_functions import _complex_gaussian
+
+    return _complex_gaussian(
+        x,
+        center=center,
+        height=height,
+        area=area,
+        fwhm=fwhm,
+        sigma=sigma,
+        axis_unit=axis_unit,
+        signal_unit=signal_unit,
+        dispersion_sign=dispersion_sign,
+    )
+
+
+def complex_voigt(
+    x,
+    *,
+    center,
+    sigma,
+    gamma,
+    height=None,
+    area=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    r"""
+    Return complex Voigt absorption and dispersion with explicit widths.
+
+    Parameters
+    ----------
+    x : array-like, Coord or NDDataset
+        Finite real 1D abscissae, including descending or irregular grids.
+        A dataset supplies its coordinate, or its data if none exists.
+    center : float or Quantity
+        Explicit continuous center, in the axis unit.
+    sigma, gamma : float or Quantity
+        Gaussian standard deviation and Lorentzian HWHM. Nonnegative,
+        not both zero. No total Voigt FWHM or mixture fraction is inferred.
+    height, area : float or Quantity, optional
+        Exactly one signed intensity: real absorption at center or its
+        continuous real-line integral before phase rotation.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require both units.
+    dispersion_sign : {-1, +1}, optional, default=-1
+        Dispersion sign above the center, independent of coordinate order.
+        Booleans are refused.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Complex array, quantity in typed mode, or independent dataset with
+        copied coordinates and masks. Source values and metadata are unchanged.
+
+    Notes
+    -----
+    For positive sigma and gamma, use the Faddeeva response at
+    z = ((x-center)+1j*gamma)/(sigma*sqrt(2)), scaled to the requested
+    absorption intensity. The default negative dispersion is the conjugate
+    of that response. Zero gamma gives the complex Gaussian; zero sigma
+    gives the complex Lorentzian, with the same intensity mode.
+    Area describes only the real absorption, not the absolute integral of
+    the complex response. No sampling-step normalization, phase rotation
+    or domain metadata inference is applied. The real helper's qualified
+    numerical range is retained; nonfinite dispersive intermediates are
+    also refused, including width ratios outside floating-point range.
+
+    See Also
+    --------
+    voigt : Real absorption with the same native widths.
+    complex_gaussian, complex_lorentzian : Pure limits.
+    """
+    from spectrochempy.analysis.curvefitting._profile_functions import _complex_voigt
+
+    return _complex_voigt(
+        x,
+        center=center,
+        sigma=sigma,
+        gamma=gamma,
+        height=height,
+        area=area,
+        axis_unit=axis_unit,
+        signal_unit=signal_unit,
+        dispersion_sign=dispersion_sign,
+    )
+
+
+def complex_pseudovoigt(
+    x,
+    *,
+    center,
+    fwhm,
+    gaussian_fraction,
+    height=None,
+    area=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    r"""
+    Return a coherent complex Gaussian/Lorentzian area-fraction mixture.
+
+    Parameters
+    ----------
+    x : array-like, Coord or NDDataset
+        Finite real 1D abscissae, including descending or irregular grids.
+        A dataset supplies its coordinate, or its data if none exists.
+    center : float or Quantity
+        Explicit continuous center, in the axis unit.
+    fwhm : float or Quantity
+        Positive common absorption FWHM of both components.
+    gaussian_fraction : float or dimensionless Quantity
+        Gaussian area fraction in [0, 1], including when using height.
+        It is not a height fraction or a Voigt convolution width ratio.
+    height, area : float or Quantity, optional
+        Exactly one signed intensity: total real absorption at center or
+        its continuous real-line integral before phase rotation.
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither. Bare values use these computation units;
+        area uses signal times axis. Unit-bearing inputs require both units.
+    dispersion_sign : {-1, +1}, optional, default=-1
+        Common dispersion sign above the center, independent of grid order.
+        Booleans are refused.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Complex array, quantity in typed mode, or independent dataset with
+        copied coordinates and masks. Source values and metadata are unchanged.
+
+    Notes
+    -----
+    Both absorption and dispersion use the same component area weights.
+    Fractions zero and one give the complex Lorentzian and Gaussian.
+    This is a linear mixture, not the Voigt convolution. Area describes
+    only the real absorption; the dispersive tail is not absolutely integrable.
+    No sampling-step normalization, phase rotation or domain metadata
+    inference is applied. The real helper's qualified numerical range is
+    retained; nonfinite dispersive intermediates are also refused.
+
+    See Also
+    --------
+    pseudovoigt : Real absorption with the same area-fraction convention.
+    complex_gaussian, complex_lorentzian : Pure components.
+    """
+    from spectrochempy.analysis.curvefitting._profile_functions import (
+        _complex_pseudovoigt,
+    )
+
+    return _complex_pseudovoigt(
+        x,
+        center=center,
+        fwhm=fwhm,
+        gaussian_fraction=gaussian_fraction,
+        height=height,
+        area=area,
         axis_unit=axis_unit,
         signal_unit=signal_unit,
         dispersion_sign=dispersion_sign,

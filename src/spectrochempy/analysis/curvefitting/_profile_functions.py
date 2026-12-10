@@ -21,9 +21,12 @@ Voigt takes Gaussian sigma and Lorentzian gamma, including either pure limit;
 both zero is refused. No total Voigt FWHM or historical ratio is inferred.
 """
 
+import math
 from copy import deepcopy
 
 import numpy as np
+from scipy.special import dawsn
+from scipy.special import wofz
 
 from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
@@ -33,6 +36,7 @@ from spectrochempy.analysis.curvefitting._continuous_profiles import _Continuous
 from spectrochempy.analysis.curvefitting._continuous_profiles import _PseudoVoigtPeak
 from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtAreaPeak
 from spectrochempy.analysis.curvefitting._continuous_profiles import _VoigtHeightPeak
+from spectrochempy.analysis.curvefitting._voigt_center import _VoigtCenterDensity
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity
@@ -292,6 +296,203 @@ def _voigt(
         kernel,
         x,
         ((intensity, value), ("center", center), ("sigma", sigma), ("gamma", gamma)),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _complex_channels(absorption, dispersion, sign):
+    if not np.isfinite(dispersion).all():
+        raise ValueError("Continuous profile outside qualified numerical range")
+    result = absorption.astype(complex)
+    result.imag = sign * dispersion
+    return result
+
+
+def _complex_sign(value):
+    sign = _scalar(value, 1.0)
+    if sign not in (-1, 1):
+        raise ValueError("dispersion_sign must be -1 or +1")
+    return sign
+
+
+def _complex_gaussian(
+    x,
+    *,
+    center,
+    height=None,
+    area=None,
+    fwhm=None,
+    sigma=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    sign = _complex_sign(dispersion_sign)
+    intensity, value = _one_parameter((("height", height), ("area", area)), "intensity")
+    width_name, size = _one_parameter((("fwhm", fwhm), ("sigma", sigma)), "width")
+    peak = _ContinuousPeak("gaussian", intensity, width_name)
+
+    def kernel(values, amplitude, position, width):
+        absorption = peak(values, amplitude, position, width)
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                height_value = (
+                    amplitude * peak._normalization / width
+                    if intensity == "area"
+                    else amplitude
+                )
+                offset = (values - position) / width
+                offset = (
+                    offset * math.sqrt(4 * math.log(2))
+                    if width_name == "fwhm"
+                    else offset / math.sqrt(2)
+                )
+                dispersion = height_value * ((2 / math.sqrt(math.pi)) * dawsn(offset))
+        except FloatingPointError as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        return _complex_channels(absorption, dispersion, sign)
+
+    return _evaluate_profile(
+        "complex_gaussian",
+        kernel,
+        x,
+        ((intensity, value), ("center", center), (width_name, size)),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _complex_voigt(
+    x,
+    *,
+    center,
+    sigma,
+    gamma,
+    height=None,
+    area=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    sign = _complex_sign(dispersion_sign)
+    intensity, value = _one_parameter((("height", height), ("area", area)), "intensity")
+    peak = _VoigtAreaPeak() if intensity == "area" else _VoigtHeightPeak()
+
+    def kernel(values, amplitude, position, gaussian_width, lorentzian_width):
+        absorption = peak(values, amplitude, position, gaussian_width, lorentzian_width)
+        if gaussian_width == 0:
+            return _complex_lorentzian(
+                values,
+                center=position,
+                gamma=lorentzian_width,
+                dispersion_sign=sign,
+                **{intensity: amplitude},
+            )
+        if lorentzian_width == 0:
+            return _complex_gaussian(
+                values,
+                center=position,
+                sigma=gaussian_width,
+                dispersion_sign=sign,
+                **{intensity: amplitude},
+            )
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                area_value = (
+                    amplitude
+                    if intensity == "area"
+                    else amplitude
+                    / _VoigtCenterDensity()(gaussian_width, lorentzian_width)
+                )
+                offset = ((values - position) / gaussian_width) / math.sqrt(2)
+                z = offset.astype(complex)
+                z.imag = (lorentzian_width / gaussian_width) / math.sqrt(2)
+                dispersion = area_value * (
+                    (wofz(z).imag / gaussian_width) / math.sqrt(2 * math.pi)
+                )
+        except (FloatingPointError, OverflowError) as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        return _complex_channels(absorption, dispersion, sign)
+
+    return _evaluate_profile(
+        "complex_voigt",
+        kernel,
+        x,
+        ((intensity, value), ("center", center), ("sigma", sigma), ("gamma", gamma)),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _complex_pseudovoigt(
+    x,
+    *,
+    center,
+    fwhm,
+    gaussian_fraction,
+    height=None,
+    area=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    sign = _complex_sign(dispersion_sign)
+    intensity, value = _one_parameter((("height", height), ("area", area)), "intensity")
+    peak = _PseudoVoigtPeak(intensity)
+
+    def kernel(values, amplitude, position, width, fraction):
+        absorption = peak(values, amplitude, position, width, fraction)
+        if fraction == 0:
+            return _complex_lorentzian(
+                values,
+                center=position,
+                fwhm=width,
+                dispersion_sign=sign,
+                **{intensity: amplitude},
+            )
+        if fraction == 1:
+            return _complex_gaussian(
+                values,
+                center=position,
+                fwhm=width,
+                dispersion_sign=sign,
+                **{intensity: amplitude},
+            )
+        gh, lh = peak._mixed_heights(amplitude, width, fraction)
+        gaussian = _complex_gaussian(
+            values, center=position, fwhm=width, height=gh, dispersion_sign=1
+        )
+        lorentzian = _complex_lorentzian(
+            values, center=position, fwhm=width, height=lh, dispersion_sign=1
+        )
+        try:
+            with np.errstate(over="raise", invalid="raise", under="ignore"):
+                dispersion = gaussian.imag + lorentzian.imag
+        except FloatingPointError as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        return _complex_channels(absorption, dispersion, sign)
+
+    return _evaluate_profile(
+        "complex_pseudovoigt",
+        kernel,
+        x,
+        (
+            (intensity, value),
+            ("center", center),
+            ("fwhm", fwhm),
+            ("gaussian_fraction", gaussian_fraction),
+        ),
         axis_unit,
         signal_unit,
     )

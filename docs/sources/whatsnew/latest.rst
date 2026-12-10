@@ -15,6 +15,12 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- Add ``complex_gaussian``, ``complex_voigt`` and ``complex_pseudovoigt``
+  helpers with continuous absorption/dispersion conventions, explicit units
+  and widths, signed height or area, and copied coordinates and masks.
+  Preserve the existing real kernels and pure limits; document the shared
+  dispersion sign and Gaussian area-fraction convention.
+
 - Add ``complex_lorentzian`` with continuous absorption height/area, explicit
   dispersion sign and the existing profile unit, coordinate and mask contract
   (:pr:`2124`).
