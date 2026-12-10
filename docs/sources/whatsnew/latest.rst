@@ -15,6 +15,10 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- Show peak characterization results as native notebook and console tables,
+  with units and readable width availability while preserving numerical records
+  (:pr:`2122`).
+
 - Added ``integrate_regions`` and ``RegionIntegrationResults`` for integrating
   named physical windows into a native notebook table with independent column
   units, explicit numerical status, optional peak annotations and provenance.

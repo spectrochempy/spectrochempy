@@ -15,6 +15,8 @@ from spectrochempy.analysis.curvefitting.simulation import _interval_unit
 from spectrochempy.analysis.curvefitting.simulation import _parameter_value
 from spectrochempy.analysis.peakfinding.peakfinding import PeakFindingResult
 from spectrochempy.analysis.peakfinding.peakfinding import PeakTable
+from spectrochempy.analysis.peakfinding.peakfinding import _peak_table_html
+from spectrochempy.analysis.peakfinding.peakfinding import _peak_table_text
 from spectrochempy.analysis.peakfinding.peakfinding import _peakfinding_coordinates
 from spectrochempy.analysis.segmentation import _threshold_record
 from spectrochempy.analysis.segmentation import segment_regions
@@ -28,16 +30,109 @@ __all__ = ["PeakCharacterizationResult", *__dataset_methods__]
 
 @dataclass(frozen=True)
 class PeakCharacterizationResult:
-    """Per-peak measurements, group membership and structured provenance."""
+    """
+    Per-peak measurements, group membership and structured provenance.
+
+    Notebook and console displays show at most ten peaks with units and
+    readable width availability. ``rows`` retains the original dictionaries,
+    full precision and machine-readable status codes. Displaying a result does
+    not change its measurements or provenance.
+    """
 
     rows: tuple
     groups: tuple
     _history: tuple
 
+    def _display_table(self):
+        rows = self.rows
+        dimensions = tuple(
+            dict.fromkeys(dim for row in rows for dim in row.get("widths", {}))
+        )
+        if not rows and self._history:
+            entry = self._history[-1]
+            if entry.get("operation") == "characterize_peaks_2d":
+                dimensions = tuple(entry.get("parameters", {}).get("dims", ()))
+        if dimensions:
+            columns = ["Peak index", "Group", "Region", "Height"]
+            displayed = [
+                {
+                    "Peak index": row.get("peak_index"),
+                    "Group": row.get("group_id"),
+                    "Region": row.get("region_label"),
+                    "Height": row.get("sample_height"),
+                }
+                for row in rows
+            ]
+            for dim in dimensions:
+                width_column = f"{dim} FWHM"
+                columns.append(width_column)
+                for row, view in zip(rows, displayed, strict=True):
+                    view[width_column] = row.get("widths", {}).get(dim)
+                statuses = [row.get("width_status", {}).get(dim) for row in rows]
+                if any(status != "available" for status in statuses):
+                    column = f"{dim} width availability"
+                    columns.append(column)
+                    for status, view in zip(statuses, displayed, strict=True):
+                        view[column] = _width_availability(status)
+        else:
+            columns = ["Sample index", "Position", "Height", "FWHM"]
+            displayed = [
+                dict(
+                    zip(
+                        columns,
+                        (
+                            row.get(key)
+                            for key in (
+                                "sample_index",
+                                "position",
+                                "sample_height",
+                                "fwhm",
+                            )
+                        ),
+                        strict=True,
+                    )
+                )
+                for row in rows
+            ]
+            if any(row.get("width_status") != "available" for row in rows):
+                columns.append("Width availability")
+                for row, view in zip(rows, displayed, strict=True):
+                    view["Width availability"] = _width_availability(
+                        row.get("width_status")
+                    )
+        return PeakTable(None, rows=displayed, columns=columns)
+
+    def _display_summary(self):
+        count = len(self.rows)
+        return f"Peak characterization — {count} {'peak' if count == 1 else 'peaks'}"
+
+    def __repr__(self):
+        return _peak_table_text(self._display_table(), self._display_summary())
+
+    def _repr_html_(self):
+        return _peak_table_html(self._display_table(), self._display_summary())
+
     @property
     def history_entries(self):
         """Return detached structured history entries."""
         return deepcopy(list(self._history))
+
+
+_WIDTH_AVAILABILITY = {
+    "available": "Available",
+    "boundary": "Half-height crossing outside data",
+    "invalid_sample": "Masked or non-finite data",
+    "rising_profile": "Profile rises before crossing",
+    "numeric_range": "Outside numeric range",
+    "shared_region": "Shared region",
+    "nonpositive_height": "Height not above baseline",
+}
+
+
+def _width_availability(status):
+    if status is None:
+        return "Unavailable"
+    return _WIDTH_AVAILABILITY.get(status, str(status).replace("_", " ").capitalize())
 
 
 def _fraction(value):

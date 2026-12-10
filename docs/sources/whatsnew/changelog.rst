@@ -19,6 +19,10 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Show peak characterization results as native notebook and console tables,
+  with units and readable width availability while preserving numerical records
+  (:pr:`2122`).
+
 - Added ``integrate_regions`` and ``RegionIntegrationResults`` for integrating
   named physical windows into a native notebook table with independent column
   units, explicit numerical status, optional peak annotations and provenance.
