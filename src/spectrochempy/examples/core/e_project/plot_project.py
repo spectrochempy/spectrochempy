@@ -3,7 +3,6 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-# ruff: noqa
 """
 Project creation
 =======================================
@@ -33,11 +32,11 @@ proj.projects_names
 # Add datasets to a subproject
 # -----------------------------
 # Create two datasets:
-ir = scp.NDDataset([1.1, 2.2, 3.3], coords=[[1, 2, 3]])
+ir = scp.NDDataset([1.1, 2.2, 3.3], coordset=[[1, 2, 3]])
 ir
 
 # %%
-tg = scp.NDDataset([1, 3, 4], coords=[[1, 2, 3]])
+tg = scp.NDDataset([1, 3, 4], coordset=[[1, 2, 3]])
 tg
 
 # %%
@@ -48,18 +47,29 @@ proj.A350["TG"] = tg
 # %%
 # Access project members
 # -----------------------
-print(proj.A350)
-print(proj)
+proj.A350
+
+# %%
+proj
+
+# %%
 print(proj.A350.label)
-print(proj.A350.TG)
+
+# %%
+proj.A350.TG
 
 # %%
 # Save and reload
 # ----------------
-proj.save()
+# Use a temporary directory for this example. The file is removed when the
+# block ends; choose a permanent directory to keep a saved project.
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as folder:
+    filename = proj.save_as(directory=folder, confirm=False)
+    newproj = scp.Project.load(filename)
 
 # %%
-newproj = scp.Project.load("project_1", allow_unsafe_legacy=True)
 newproj
 
 # %%
