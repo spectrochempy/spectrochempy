@@ -3,13 +3,12 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-# ruff: noqa
 """
 Reading datasets
 ================
 
-In this example, we show the use of the generic ``read`` method to create dataset
-either from local or remote files.
+In this example, we show the use of the generic ``read`` method to create datasets
+from local or remote files.
 """
 
 # %%
@@ -19,7 +18,7 @@ import spectrochempy as scp
 # %%
 # Import dataset from local files
 # -------------------------------
-# Read a IR data recorded in Omnic format (``.spg`` extension).
+# Read an IR dataset recorded in Omnic format (``.spg`` extension).
 # We just pass the file name as parameter.
 dataset = scp.read("irdata/nh4y-activation.spg")
 dataset
@@ -40,7 +39,7 @@ dataset = scp.read(filename)
 # set ``merge`` to ``False`` . This test-data directory may also contain historical
 # trusted native ``.scp`` archives, which require explicit legacy opt-in.
 dataset_list = scp.read("irdata", merge=False, allow_unsafe_legacy=True)
-print(dataset_list)
+dataset_list
 
 # %%
 # to get full details on the parameters that can be used, look at the API documentation:
@@ -53,10 +52,24 @@ print(dataset_list)
 dataset_list = scp.read("https://www.eigenvector.com/data/Corn/corn.mat")
 
 # %%
-# In this case the matlab data contains 7 arrays that have been automatically
-# transformed to ``NDDataset`` .
-for nd in dataset_list:
-    print(f"{nd.name} : {nd.shape}")
+# The MATLAB file contains seven arrays. With the default merge setting,
+# compatible arrays are combined into fewer datasets. The native view shows
+# their names and shapes; ``dataset_list.names`` retrieves the names in Python.
+dataset_list
+
+# %%
+# Select a dataset by name
+# ------------------------
+# ``select_by_name`` returns the first name containing the supplied text,
+# ignoring case. Here the property values retain their original file name.
+properties = dataset_list.select_by_name("propvals")
+properties
+
+# %%
+# A merged dataset can have an automatically generated name. Select the
+# largest two-dimensional dataset without relying on its position in the list.
+spectra = dataset_list.select_largest(ndim=2)
+spectra
 
 # %%
 # The `eigenvector.com <https://eigenvector.com>`__ website contains the same data in a
@@ -66,14 +79,12 @@ for nd in dataset_list:
 dataset_list = scp.read(
     "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip"
 )
-print(dataset_list)
+dataset_list
 
 # %%
 # Plot each of the datasets
-_ = dataset_list[-1].plot()
-_ = dataset_list[-2].plot()
-_ = dataset_list[-3].plot()
-_ = dataset_list[-4].plot()
+for imported_dataset in dataset_list:
+    _ = imported_dataset.plot()
 
 # %%
 
