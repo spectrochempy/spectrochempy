@@ -149,15 +149,9 @@ class _PseudoVoigtPeak:
             return _ContinuousPeak(family, self.intensity, "fwhm")(
                 x, intensity, center, fwhm
             )
-        intensity, fwhm = (_scalar(value, 1.0) for value in (intensity, fwhm))
-        if fwhm <= 0:
-            raise ValueError("fwhm must be strictly positive")
-        norm = fraction * _GAUSSIAN_CENTER_DENSITY + (1 - fraction) * (2 / math.pi)
-        height = intensity * norm / fwhm if self.intensity == "area" else intensity
-        if not math.isfinite(height):
-            raise ValueError("Continuous profile outside qualified numerical range")
-        gaussian_height = height * (fraction * _GAUSSIAN_CENTER_DENSITY / norm)
-        lorentzian_height = height * ((1 - fraction) * (2 / math.pi) / norm)
+        gaussian_height, lorentzian_height = self._mixed_heights(
+            intensity, fwhm, fraction
+        )
         gaussian = _ContinuousPeak("gaussian", "height", "fwhm")(
             x, gaussian_height, center, fwhm
         )
@@ -174,6 +168,18 @@ class _PseudoVoigtPeak:
         if not np.all(np.isfinite(result)):
             raise ValueError("Continuous profile outside qualified numerical range")
         return result
+
+    def _mixed_heights(self, intensity, fwhm, fraction):
+        intensity, fwhm = (_scalar(value, 1.0) for value in (intensity, fwhm))
+        if fwhm <= 0:
+            raise ValueError("fwhm must be strictly positive")
+        norm = fraction * _GAUSSIAN_CENTER_DENSITY + (1 - fraction) * (2 / math.pi)
+        height = intensity * norm / fwhm if self.intensity == "area" else intensity
+        if not math.isfinite(height):
+            raise ValueError("Continuous profile outside qualified numerical range")
+        gaussian_height = height * (fraction * _GAUSSIAN_CENTER_DENSITY / norm)
+        lorentzian_height = height * ((1 - fraction) * (2 / math.pi) / norm)
+        return gaussian_height, lorentzian_height
 
     def _validate_profile_parameters(self, configured, initial, prefix):
         _validate_profile_width(configured, initial, prefix, "fwhm")
