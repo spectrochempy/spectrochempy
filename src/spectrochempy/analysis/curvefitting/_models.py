@@ -21,6 +21,7 @@ __all__ = [
     "gaussian",
     "gaussianmodel",
     "lorentzian",
+    "complex_lorentzian",
     "lorentzianmodel",
     "pseudovoigt",
     "pseudovoigtmodel",
@@ -365,6 +366,84 @@ def lorentzian(
             "signal_unit": signal_unit,
         },
         kwargs,
+    )
+
+
+def complex_lorentzian(
+    x,
+    *,
+    center,
+    height=None,
+    area=None,
+    fwhm=None,
+    gamma=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    r"""
+    Return a complex Lorentzian with continuous absorption conventions.
+
+    Parameters
+    ----------
+    x : array-like, Coord or NDDataset
+        Finite real 1D abscissae, including descending or irregular grids.
+        A dataset supplies its coordinate, or its data if no coordinate exists.
+    center : float or Quantity
+        Continuous peak center, in the axis unit.
+    height, area : float or Quantity, optional
+        Supply exactly one signed intensity. Height is the real absorption
+        at the continuous center; area is its integral over the real line,
+        before any phase rotation. No sampling-step normalization is applied.
+    fwhm, gamma : float or Quantity, optional
+        Supply exactly one positive width: absorption FWHM or HWHM (gamma).
+    axis_unit, signal_unit : str or Unit, optional
+        Declare both or neither, as for the continuous real profile helpers.
+        Unit-bearing inputs require the complete multiplicative unit contract.
+        Bare parameters use these units; area uses signal times axis.
+    dispersion_sign : {-1, +1}, optional, default=-1
+        Sign of the imaginary dispersion for x greater than center. Coordinate
+        order does not change this convention. Booleans are refused.
+
+    Returns
+    -------
+    numpy.ndarray, Quantity or NDDataset
+        Numerical inputs return complex arrays, or quantities in typed mode.
+        Coord/dataset inputs return an independent complex dataset with copied
+        coordinates and masks. Source values and metadata are not modified.
+
+    Notes
+    -----
+    With u = (x - center) / gamma, the result is
+    ``height * (1 + 1j * dispersion_sign * u) / (1 + u**2)``.
+    The default is therefore ``height / (1 + 1j * u)``. The imaginary
+    component is the dispersive partner, not zero padding of a real profile.
+    ``area`` describes only the real absorption, not an absolute integral of
+    the complex response. Its dispersive tail is not absolutely integrable.
+    Phase rotation and domain-specific metadata are separate operations.
+    This helper performs no FFT, referencing, baseline correction or NMR
+    metadata inference.
+    The numerical range is the same qualified range as the real Lorentzian;
+    nonfinite intermediates are refused.
+
+    See Also
+    --------
+    lorentzian : Real Lorentzian, with the same continuous intensity modes.
+    """
+    from spectrochempy.analysis.curvefitting._profile_functions import (
+        _complex_lorentzian,
+    )
+
+    return _complex_lorentzian(
+        x,
+        center=center,
+        height=height,
+        area=area,
+        fwhm=fwhm,
+        gamma=gamma,
+        axis_unit=axis_unit,
+        signal_unit=signal_unit,
+        dispersion_sign=dispersion_sign,
     )
 
 

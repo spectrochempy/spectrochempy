@@ -23,6 +23,8 @@ both zero is refused. No total Voigt FWHM or historical ratio is inferred.
 
 from copy import deepcopy
 
+import numpy as np
+
 from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
@@ -179,6 +181,65 @@ def _lorentzian(
         center,
         (("area", area), ("height", height)),
         (("fwhm", fwhm), ("gamma", gamma)),
+        axis_unit,
+        signal_unit,
+    )
+
+
+def _complex_lorentzian(
+    x,
+    *,
+    center,
+    height=None,
+    area=None,
+    fwhm=None,
+    gamma=None,
+    axis_unit=None,
+    signal_unit=None,
+    dispersion_sign=-1,
+):
+    sign = _scalar(dispersion_sign, 1.0)
+    if sign not in (-1, 1):
+        raise ValueError("dispersion_sign must be -1 or +1")
+    intensity, value = _one_parameter((("height", height), ("area", area)), "intensity")
+    width_name, size = _one_parameter((("fwhm", fwhm), ("gamma", gamma)), "width")
+    peak = _ContinuousPeak("lorentzian", intensity, width_name)
+
+    def kernel(values, amplitude, position, width):
+        absorption = peak(values, amplitude, position, width)
+        height_value = (
+            amplitude * peak._normalization / width
+            if intensity == "area"
+            else amplitude
+        )
+        try:
+            with np.errstate(
+                over="raise", invalid="raise", divide="raise", under="ignore"
+            ):
+                offset = (values - position) / width
+                if width_name == "fwhm":
+                    offset = 2 * offset
+                central = np.abs(offset) <= 1
+                dispersion = np.empty_like(offset)
+                small = offset[central]
+                dispersion[central] = height_value * small / (1 + small**2)
+                large = offset[~central]
+                dispersion[~central] = (height_value / large) / (1 + (1 / large) ** 2)
+        except FloatingPointError as error:
+            raise ValueError(
+                "Continuous profile outside qualified numerical range"
+            ) from error
+        if not np.isfinite(dispersion).all():
+            raise ValueError("Continuous profile outside qualified numerical range")
+        result = absorption.astype(complex)
+        result.imag = sign * dispersion
+        return result
+
+    return _evaluate_profile(
+        "complex_lorentzian",
+        kernel,
+        x,
+        ((intensity, value), ("center", center), (width_name, size)),
         axis_unit,
         signal_unit,
     )

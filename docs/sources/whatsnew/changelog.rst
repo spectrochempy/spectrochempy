@@ -19,6 +19,9 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Add ``complex_lorentzian`` with continuous absorption height/area, explicit
+  dispersion sign and the existing profile unit, coordinate and mask contract.
+
 - Show peak characterization results as native notebook and console tables,
   with units and readable width availability while preserving numerical records
   (:pr:`2122`).
