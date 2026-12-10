@@ -61,15 +61,10 @@ _ = ax.legend()
 # from the signal, and the uncertainty does not account for baseline drift
 # or correlated noise.
 
-result = spectrum.integrate_region(bounds, noise_bounds=noise_bounds)
-if result.valid:
-    print(f"Integral: {result.value:.3f} {result.unit:~P}")
-    if result.uncertainty_status == "available":
-        print(f"Standard uncertainty: {result.uncertainty:.3f} {result.unit:~P}")
-    else:
-        print(f"Uncertainty unavailable: {result.uncertainty_status}")
-else:
-    print(f"Integral unavailable: {result.reason}")
+results = spectrum.integrate_regions(
+    [{"label": "Signal", "bounds": bounds}], noise_bounds=noise_bounds
+)
+results
 
 # %%
 

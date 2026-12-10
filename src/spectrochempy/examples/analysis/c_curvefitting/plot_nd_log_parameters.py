@@ -44,11 +44,9 @@ fit = scp.Optimize(
         "tau": {"coordinate_transform": "log", "log_reference": 1000 * scp.ur.ms},
     },
 ).fit(observed)
-print(fit.result.fitted_parameters)
-print(fit.result.parameter_names)
-print(fit.result.stderr)
-print(fit.result.parameters["parameter_coordinates"]["tau"])
-print(fit.report())
+fit.result
+
+# %%
 _ = scp.plot_multiple(
     [observed[-1].squeeze(), fit.result.fitted[-1].squeeze()],
     labels=["Observed", "Fitted"],

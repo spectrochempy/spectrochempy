@@ -200,6 +200,13 @@ select = [
 exclude = ["~*"] # Exclude files and directories. "tests/**"
 
 [tool.ruff.lint.per-file-ignores]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_continuous_script.py" = ["B018"]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_elementary_models.py" = ["B018"]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_fit_cosy_2d.py" = ["B018"]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_fit_multiplet_2d.py" = ["B018"]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_nd_log_parameters.py" = ["B018"]
+"src/spectrochempy/examples/analysis/c_curvefitting/plot_nd_projected_log_parameters.py" = ["B018"]
+"src/spectrochempy/examples/analysis/d_peak_analysis/plot_region_integration_2d.py" = ["B018"]
 "src/spectrochempy/examples/analysis/d_peak_analysis/plot_integrate_regions.py" = [
   "D205",
   "D400",

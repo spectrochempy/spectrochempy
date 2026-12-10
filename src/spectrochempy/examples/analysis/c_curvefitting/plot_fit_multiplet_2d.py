@@ -74,10 +74,7 @@ starting_peaks = [
     ]
 ]
 result = scp.Optimize(peaks=starting_peaks).fit(spectrum).result
-print(f"Converged: {result.diagnostics['success']}")
-print(f"Residual RMSE: {result.diagnostics['rmse']:.4f} V")
-for i, peak in enumerate(result.peaks, start=1):
-    print(f"Peak {i} height: {peak['height']:.3f} V")
+result
 
 # %%
 # Compare observations, fit and residuals
