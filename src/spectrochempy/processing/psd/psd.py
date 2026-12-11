@@ -11,12 +11,15 @@ FFT or Hilbert transforms. It demodulates periodically modulated spectroscopic
 data without learning any model parameters from data.
 """
 
+import numbers
+
 import numpy as np
 import traitlets as tr
 from scipy.integrate import simpson
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.core.units import Quantity
 from spectrochempy.extern.traittypes import Array
 from spectrochempy.utils.baseconfigurable import BaseConfigurable
 from spectrochempy.utils.decorators import signature_has_configurable_traits
@@ -89,7 +92,10 @@ class PSD(BaseConfigurable):
 
     1. Matrix transform demodulation: ``A_demodulated = T · A_averaged``
     2. Explicit integration demodulation:
-       ``A_demodulated(φ, λ) = (2/period) ∫ A_averaged(t, λ) · sin(k·ω·t + φ) dt``
+       ``A_demodulated(φ, λ) = (2/period) ∫ A_averaged(t, λ) · sin(k·ω·τ + φ) dt``
+
+    where τ is the time elapsed since the onset of the stimulation (see
+    ``stimulus_delay`` and ``spectrum_time_reference``).
 
     Parameters
     ----------
@@ -99,14 +105,35 @@ class PSD(BaseConfigurable):
     n_spectra_per_cycle : int or None, default=None
         Number of spectra per cycle. If None, inferred from data shape.
     harmonic : int, default=1
-        Demodulation harmonic index (k in sin(k*ω*t + phi)).
+        Demodulation harmonic index (k in sin(k*ω*τ + phi)).
     phi : array-like, default=np.arange(0.0, 360.0, 15.0)
         Phase angles for demodulation (in degrees).
+    stimulus_delay : float, Quantity or str, default=0.0
+        Time from the onset of the stimulation (e.g. the gas switch that starts
+        the cycle) to the time of the first spectrum of the cycle, in the units
+        of the time coordinate (a Quantity, or a string such as ``"4 s"``, is
+        converted). Positive when the
+        first spectrum is recorded after the switch. It sets the origin of the
+        demodulation phase: ``phi`` and the returned phase lag are then counted
+        from the stimulation and become independent of when acquisition
+        started. Without a time coordinate, it is a fraction of the period.
+        With a time coordinate without units (or dimensionless), it is a float
+        or a dimensionless Quantity in the scale of that coordinate. A
+        dimensionless Quantity is rejected when the time coordinate has time
+        units. With other units, only the defaults are accepted (origin at the
+        first spectrum). With the default 0, the origin is the first spectrum.
+        Ignored for a single spectrum per cycle.
+    spectrum_time_reference : {"start", "center", "end"}, default="center"
+        Instant of the acquisition of each spectrum to which its time coordinate
+        refers: start, middle or end of an acquisition window of one sampling
+        interval ``dt``. The spectrum is assigned to the center of that window
+        (shift of ``+dt/2``, ``0`` or ``-dt/2``). The default leaves the time
+        coordinate unchanged.
     integration_rule : {"riemann", "trapezoid", "simpson"}, default="trapezoid"
         Integration rule for numerical integration weights.
         Samples describe one cycle without repeating its endpoint. The period is
         the sampled span plus the mean sampling interval (``n * dt`` on a
-        regular grid). Phase is relative to the first sample. ``"riemann"``
+        regular grid). ``"riemann"``
         uses left-endpoint intervals; trapezoid and Simpson close the cycle
         with the first sample. Simpson requires an odd sample count >= 3.
     phase_unit : {"degrees", "radians"}, default="degrees"
@@ -115,6 +142,26 @@ class PSD(BaseConfigurable):
     Notes
     -----
     - Requires phi to contain 0° and 90° for in_phase/quadrature extraction.
+    - **Phase origin.** The demodulation uses
+      ``τ_i = t_i - t_0 + stimulus_delay + δ(spectrum_time_reference)``,
+      where ``t_0`` is the time of the first spectrum of the cycle and
+      ``δ = +dt/2, 0, -dt/2`` for ``"start"``, ``"center"``, ``"end"``.
+      ``dt = period / n`` is the mean sampling interval of the cycle, with
+      ``period = (t_last - t_0)·n/(n - 1)`` (``n`` spectra per cycle), the
+      same estimate as used for the integration weights. If the acquisition
+      of a spectrum is shorter than ``dt`` (dead time between spectra), use
+      ``"center"`` and include half the exposure time in ``stimulus_delay``.
+      Shifting the origin by ``Δτ`` only rotates the result: amplitudes are
+      unchanged and, for a positive ``Δτ``, every phase lag at harmonic k
+      decreases by ``k·360·Δτ/period`` degrees (modulo 360). For example, a cycle whose first spectrum
+      starts at the switch and whose time coordinate marks the start of each
+      acquisition is placed at ``τ_0 = 0`` instead of ``dt/2`` with the
+      defaults, a phase error of ``180·k/n`` degrees (6° for k = 1, n = 30).
+    - All spectra of all cycles must be acquired at the same times relative to
+      the onset of each stimulation; a delay that varies from cycle to cycle is
+      not corrected and blurs the cycle average.
+    - Averaging over the acquisition window also attenuates harmonic k by
+      ``sin(π·k·dt/period) / (π·k·dt/period)``; this factor is not corrected.
     - Matrix demodulation is default and faster.
     - Integration demodulation uses explicit numerical integration with a configurable integration rule.
     - All rules use the actual time coordinate. Without one, samples are equally
@@ -147,7 +194,8 @@ class PSD(BaseConfigurable):
 
     where φ is the demodulation phase angle, λ is the channel,
     and t_rel is normalized relative time within one modulation period
-    (t_rel = 0 at the start of the period, t_rel = 1 at the end).
+    (t_rel = 0 at the first spectrum, t_rel = 1 one period later), shifted by
+    ``(stimulus_delay + δ) / period``.
 
     Examples
     --------
@@ -160,6 +208,12 @@ class PSD(BaseConfigurable):
     >>> result.quadrature
     >>> result.amplitude
     >>> result.phase_lag
+
+    Gas switch 4 s before the first spectrum of each cycle, time coordinate
+    marking the start of each acquisition:
+
+    >>> psd = scp.PSD(n_spectra_per_cycle=60, stimulus_delay=4.0,
+    ...               spectrum_time_reference="start")
     """
 
     # ----------------------------------------------------------------------------------
@@ -184,6 +238,18 @@ class PSD(BaseConfigurable):
     phi = tr.Union(
         (tr.List(), Array()),
         help="Phase angles for demodulation (in degrees).",
+    ).tag(config=True)
+
+    stimulus_delay = tr.Union(
+        (tr.Float(), tr.Instance(numbers.Real), tr.Instance(Quantity), tr.Unicode()),
+        default_value=0.0,
+        help="Time from the stimulation onset to the first spectrum of the cycle.",
+    ).tag(config=True)
+
+    spectrum_time_reference = tr.Enum(
+        ["start", "center", "end"],
+        default_value="center",
+        help="Instant of the acquisition window to which spectrum times refer.",
     ).tag(config=True)
 
     integration_rule = tr.Enum(
@@ -233,6 +299,32 @@ class PSD(BaseConfigurable):
         value = proposal.value
         if value is not None and value <= 0:
             raise ValueError(f"n_spectra_per_cycle must be positive. Got {value}.")
+        return value
+
+    @tr.validate("stimulus_delay")
+    def _validate_stimulus_delay(self, proposal):
+        value = proposal.value
+        if isinstance(value, str):  # e.g. "4 second"
+            try:
+                value = Quantity(value)
+            except Exception as exc:
+                raise ValueError(
+                    f"stimulus_delay string must be a quantity. Got {value!r}."
+                ) from exc
+        if isinstance(value, Quantity):
+            if np.ndim(value.magnitude) != 0:
+                raise ValueError("stimulus_delay must be a scalar.")
+            if np.iscomplexobj(value.magnitude):
+                raise ValueError(f"stimulus_delay must be real. Got {value}.")
+            if not (value.dimensionless or value.check("[time]")):
+                raise ValueError(
+                    f"stimulus_delay must be a time (or dimensionless). Got {value}."
+                )
+            magnitude = value.magnitude
+        else:  # any real number, e.g. numpy.int64
+            value = magnitude = float(value)
+        if not np.isfinite(magnitude):
+            raise ValueError(f"stimulus_delay must be finite. Got {value}.")
         return value
 
     @tr.validate("phi")
@@ -400,6 +492,44 @@ class PSD(BaseConfigurable):
         period = (time[-1] - time[0]) * n / (n - 1)
         return np.append((time - time[0]) / period, 1.0)
 
+    def _origin_shift(self, n, time_coord):
+        """Return (stimulus_delay + δ) / period, the shift of the phase origin."""
+        if n == 1:
+            return 0.0
+        time = np.asarray(time_coord.magnitude, dtype=float)
+        period = (time[-1] - time[0]) * n / (n - 1)
+        delay = self.stimulus_delay
+        reference = self.spectrum_time_reference
+        units = getattr(time_coord, "units", None)
+        scale = "" if units is None else units  # unit of a dimensionless delay
+        if units is not None and Quantity(1.0, units).dimensionless:
+            units = None  # dimensionless coordinate (e.g. percent): no time units
+        if units is not None and not Quantity(1.0, units).check("[time]"):
+            if (isinstance(delay, Quantity) or delay != 0.0) or reference != "center":
+                raise ValueError(
+                    "stimulus_delay and spectrum_time_reference need a time "
+                    f"coordinate; got units {units}."
+                )
+            return 0.0  # default: former behaviour, origin at the first spectrum
+        if isinstance(delay, Quantity):
+            if units is None:
+                if not delay.dimensionless:
+                    raise ValueError(
+                        "stimulus_delay is a time Quantity but the time coordinate "
+                        "has no units; give stimulus_delay as a float."
+                    )
+                delay = delay.to(scale).magnitude
+            elif delay.dimensionless:
+                raise ValueError(
+                    "stimulus_delay is dimensionless but the time coordinate has "
+                    f"units ({units}); give it as a time Quantity or a float in "
+                    "these units."
+                )
+            else:
+                delay = delay.to(units).magnitude
+        delta = {"start": 0.5, "center": 0.0, "end": -0.5}[reference] / n
+        return float(delay) / period + delta
+
     def _compute_T(self, n_spectra, time_coord):
         """Compute coefficients over a complete, periodically closed cycle."""
         n = n_spectra
@@ -430,7 +560,8 @@ class PSD(BaseConfigurable):
             w[-2] += (h1**2 + 3 * h0 * h1) / (6 * h0)
             w[-3] -= h1**3 / (6 * h0 * (h0 + h1))
         w[0] += w[-1]
-        angles = 2 * np.pi * self.harmonic * t[:-1] + np.radians(phi[:, None])
+        shift = self._origin_shift(n, time_coord)
+        angles = 2 * np.pi * self.harmonic * (t[:-1] + shift) + np.radians(phi[:, None])
         T = NDDataset(2 * w[:-1] * np.sin(angles), dims=["y", "x"])
         T.set_coordset(
             y=Coord(phi, title="demodulation phase angle", units="degrees"),
@@ -461,11 +592,12 @@ class PSD(BaseConfigurable):
         # Result: (n_phi, n_channels)
         return np.dot(T_data, A)
 
-    def _compute_psd_integration(self, A, n_spectra, time_coord_data):
+    def _compute_psd_integration(self, A, n_spectra, time_coord):
         """Integrate the periodically closed waveform over one complete cycle."""
-        t = self._cycle_grid(n_spectra, time_coord_data)
+        t = self._cycle_grid(n_spectra, time_coord.magnitude)
         phi = np.radians(self._get_phi())
-        angles = 2 * np.pi * self.harmonic * t + phi[:, None]
+        shift = self._origin_shift(n_spectra, time_coord)
+        angles = 2 * np.pi * self.harmonic * (t + shift) + phi[:, None]
         closed = np.concatenate((A, A[:1]), axis=0)
         integrand = closed[None, :, :] * np.sin(angles)[:, :, None]
         if self.integration_rule == "riemann":
@@ -600,7 +732,7 @@ class PSD(BaseConfigurable):
             psd_data = self._compute_psd_matrix(A, T_data)
         else:
             T_matrix = None
-            psd_data = self._compute_psd_integration(A, n_spectra, time_coord.magnitude)
+            psd_data = self._compute_psd_integration(A, n_spectra, time_coord)
 
         # Create NDDataset for psd
         # Shape: (n_phi, n_channels)
