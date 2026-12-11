@@ -19,6 +19,11 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Add ``stimulus_delay`` and ``spectrum_time_reference`` to ``PSD`` to set the
+  origin of the demodulation phase at the onset of the stimulation (time from
+  the stimulation to the first spectrum, and start, center or end of each
+  acquisition window). Defaults keep the former behaviour.
+
 - Add ``complex_gaussian``, ``complex_voigt`` and ``complex_pseudovoigt``
   helpers with continuous absorption/dispersion conventions, explicit units
   and widths, signed height or area, and copied coordinates and masks.
@@ -46,6 +51,9 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
+
+- Persist configurable traits holding a SpectroChemPy ``Quantity`` without a
+  serialization warning (the check used a separate unit registry).
 
 - Keep absolute phase targets in dataset metadata so successive ``pk()``
   calls, including after saving and reloading, apply only the required

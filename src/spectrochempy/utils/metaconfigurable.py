@@ -16,20 +16,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
+import pint
 import traitlets as tr
 from matplotlib import cycler
-
-# from spectrochempy.core.units import Quantity
-from pint import UnitRegistry
 from traitlets.config import Config
 from traitlets.config.configurable import Configurable
 from traitlets.config.loader import LazyConfigValue
 
 from spectrochempy.utils._logging import warning_
 from spectrochempy.utils.objects import Adict
-
-ur = UnitRegistry()
-Quantity = ur.Quantity
 
 
 class MetaConfigurable(Configurable):
@@ -159,7 +154,7 @@ class MetaConfigurable(Configurable):
                 value = base64.b64encode(value).decode()
 
             # replace other serializable value by an equivalent
-            elif isinstance(value, type(cycler) | Path | Quantity):
+            elif isinstance(value, type(cycler) | Path | pint.Quantity):
                 value = str(value)
             elif isinstance(value, np.ndarray):
                 # we need to transform it to a list of elements, bUT with python
@@ -169,7 +164,7 @@ class MetaConfigurable(Configurable):
             if isinstance(value, list | tuple):
                 # replace other serializable value by an equivalent
                 value = [str(v) if isinstance(v, Path) else v for v in value]
-                value = [str(v) if isinstance(v, Quantity) else v for v in value]
+                value = [str(v) if isinstance(v, pint.Quantity) else v for v in value]
                 value = [v.tolist() if isinstance(v, np.ndarray) else v for v in value]
 
             if self._pending_persistence is not None:
