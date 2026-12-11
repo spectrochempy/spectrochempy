@@ -573,3 +573,138 @@ def test_riemann_psd_matches_forward_fft_at_first_sample():
         complex_psd,
         2 * fourier.data[:, harmonic].mean(axis=0),
     )
+
+
+# Phase origin: stimulus_delay and spectrum_time_reference
+# --------------------------------------------------------------------------------------
+def _sinusoid_from_switch(
+    n=31,
+    period=300.0,
+    t_first=100.0,
+    delay=4.0,
+    phase=0.7,
+    harmonic=1,
+    n_cycles=1,
+    time_units="s",
+):
+    """Sinusoid of the time since each switch; time coord marks acquisition starts."""
+    dt = period / n
+    t = t_first + np.arange(n_cycles * n) * dt
+    tau = t - t_first + delay + dt / 2
+    ds = NDDataset(np.sin(2 * np.pi * harmonic * tau / period + phase)[:, None])
+    scale = {"s": 1.0, "min": 1 / 60}[time_units]
+    ds.set_coordset(
+        y=Coord(t * scale, title="time", units=time_units),
+        x=Coord([0.0], title="channel"),
+    )
+    return ds
+
+
+@pytest.mark.parametrize("method", ["matrix", "integration"])
+@pytest.mark.parametrize("rule", ["riemann", "trapezoid", "simpson"])
+@pytest.mark.parametrize(
+    "delay", [4.0, scp.Quantity(4000.0, "ms")], ids=["float", "quantity"]
+)
+def test_psd_phase_origin_at_stimulus(method, rule, delay):
+    ds = _sinusoid_from_switch()
+    res = PSD(
+        demodulation=method,
+        integration_rule=rule,
+        stimulus_delay=delay,
+        spectrum_time_reference="start",
+    ).transform(ds)
+    atol = 1e-2 if rule == "simpson" else 1e-8
+    assert np.allclose(res.amplitude.data, 1.0, atol=atol)
+    assert np.allclose(res.phase_lag.data, np.degrees(0.7), atol=atol)
+
+
+def test_psd_phase_origin_raw_cycles_and_minutes():
+    # three concatenated cycles, absolute times in minutes, delay given in seconds
+    ds = _sinusoid_from_switch(n_cycles=3, time_units="min")
+    res = PSD(
+        n_spectra_per_cycle=31,
+        stimulus_delay=scp.Quantity(4.0, "s"),
+        spectrum_time_reference="start",
+    ).transform(ds)
+    assert np.allclose(res.phase_lag.data, np.degrees(0.7))
+
+
+def test_psd_phase_origin_grouped_3d():
+    ds = _sinusoid_from_switch(n_cycles=3)
+    grouped = NDDataset(ds.data.reshape(3, 31, 1))
+    grouped.set_coordset(
+        z=Coord(np.arange(3.0), title="cycle"),
+        y=Coord(ds.y.data[:31], title="time", units="s"),
+        x=Coord([0.0], title="channel"),
+    )
+    res = PSD(stimulus_delay=4.0, spectrum_time_reference="start").transform(grouped)
+    assert np.allclose(res.phase_lag.data, np.degrees(0.7))
+
+
+@pytest.mark.parametrize(
+    ("demodulation", "rule"),
+    [
+        ("matrix", "riemann"),
+        ("matrix", "trapezoid"),
+        ("integration", "riemann"),
+        ("integration", "trapezoid"),
+    ],
+)
+def test_psd_phase_origin_without_time_coordinate(demodulation, rule):
+    n = 31
+    tau = np.arange(n) / n + 0.1  # first spectrum at 0.1 period after the switch
+    X = NDDataset(np.sin(2 * np.pi * tau + 0.7)[:, None])
+    for delay in (0.1, scp.Quantity(0.1, "")):
+        res = PSD(
+            stimulus_delay=delay, demodulation=demodulation, integration_rule=rule
+        ).transform(X)
+        assert np.allclose(res.phase_lag.data, np.degrees(0.7))
+
+
+@pytest.mark.parametrize("harmonic", [1, 3])
+def test_psd_phase_origin_rotation_only(harmonic):
+    ds = _sinusoid_from_switch(harmonic=harmonic)
+    ref = PSD(harmonic=harmonic).transform(ds)
+    res = PSD(harmonic=harmonic, stimulus_delay=6.0).transform(ds)
+    assert np.allclose(res.amplitude.data, ref.amplitude.data)
+    expected = (ref.phase_lag.data - harmonic * 360 * 6.0 / 300.0) % 360
+    assert np.allclose(res.phase_lag.data % 360, expected)
+
+
+@pytest.mark.parametrize(
+    ("reference", "sign"), [("start", 1), ("center", 0), ("end", -1)]
+)
+def test_psd_spectrum_time_reference_shift(reference, sign):
+    ds = _sinusoid_from_switch()
+    ref = PSD().transform(ds)
+    res = PSD(spectrum_time_reference=reference).transform(ds)
+    expected = (ref.phase_lag.data - sign * 360 * 0.5 / 31) % 360
+    assert np.allclose(res.phase_lag.data % 360, expected)
+
+
+def test_psd_stimulus_delay_validation(averaged_2d):
+    X, _, _ = averaged_2d
+    with pytest.raises(ValueError, match="no units"):
+        PSD(stimulus_delay=scp.Quantity(1.0, "s")).transform(X)
+    with pytest.raises(ValueError, match="dimensionless"):
+        PSD(stimulus_delay=scp.Quantity(0.1, "")).transform(_sinusoid_from_switch())
+    psd = PSD(stimulus_delay=np.int64(4))
+    assert psd.stimulus_delay == 4.0
+    assert isinstance(psd.stimulus_delay, float)
+    with pytest.raises(ValueError, match="finite"):
+        PSD(stimulus_delay=np.nan)
+    with pytest.raises(ValueError, match="time"):
+        PSD(stimulus_delay=scp.Quantity(1.0, "cm^-1"))
+    psd = PSD()
+    with pytest.raises(ValueError, match="scalar"):
+        psd.stimulus_delay = scp.Quantity([1.0, 2.0], "s")
+    with pytest.raises(ValueError, match="quantity"):
+        PSD(stimulus_delay="abc")
+    with pytest.raises(tr.TraitError):
+        PSD(spectrum_time_reference="point")
+
+
+def test_psd_stimulus_delay_from_quantity_string():
+    psd = PSD()
+    psd.stimulus_delay = "4000 ms"  # string form used when restoring a saved config
+    assert psd.stimulus_delay.to("s").magnitude == pytest.approx(4.0)

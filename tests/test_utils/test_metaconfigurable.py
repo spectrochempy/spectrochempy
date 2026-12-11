@@ -156,3 +156,18 @@ def test_trait_change_failure_warns_once_without_stdout(capsys):
     assert len(caught) == 1
     assert "Failed to persist SpectroChemPy configuration" in str(caught[0].message)
     assert "A_Configurable.test_param" in str(caught[0].message)
+
+
+def test_quantity_trait_change_is_serialized():
+    """A SpectroChemPy Quantity is stored as a string in the config."""
+    from spectrochempy.core.units import Quantity
+
+    class Q_Configurable(MetaConfigurable):
+        name = tr.Unicode("Q_Configurable")
+        delay = tr.Instance(Quantity, allow_none=True, config=True)
+
+    configurable = Q_Configurable(parent=MockParent())
+    configurable.delay = Quantity(4.0, "s")
+    stored = configurable.cfg.configs["Q_Configurable"]["Q_Configurable"]["delay"]
+    assert stored == str(Quantity(4.0, "s"))
+    assert isinstance(stored, str)
