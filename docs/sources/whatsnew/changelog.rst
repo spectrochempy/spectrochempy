@@ -47,6 +47,11 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Preserve numeric magnitudes, array shapes and units when saving and restoring
+  configurable ``Quantity`` parameters, including nested containers. Restore
+  legacy scalar strings for explicitly Quantity-typed traits without converting
+  ordinary text. This prepares the PSD phase-origin enhancement (:pr:`2127`).
+
 - Keep absolute phase targets in dataset metadata so successive ``pk()``
   calls, including after saving and reloading, apply only the required
   correction. Repeating the same linear phase target no longer adds phase.

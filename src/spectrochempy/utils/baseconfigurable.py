@@ -120,12 +120,9 @@ class BaseConfigurable(MetaConfigurable):
         # if an item k is not in the config parameters, an error is raised.
         for k, v in configkw.items():
             if self._has_writable_public_parameter(k):
+                v = self._restore_quantities(v, self.traits().get(k))
                 current = getattr(self, k)
-                # Handle array comparison
-                if isinstance(current, np.ndarray) or isinstance(v, np.ndarray):
-                    if not np.array_equal(current, v):
-                        setattr(self, k, v)
-                elif current != v:
+                if not self._config_values_equal(current, v):
                     setattr(self, k, v)
             else:
                 raise KeyError(

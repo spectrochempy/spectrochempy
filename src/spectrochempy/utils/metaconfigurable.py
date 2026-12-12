@@ -13,23 +13,21 @@
 
 import threading
 from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+import pint
 import traitlets as tr
 from matplotlib import cycler
-
-# from spectrochempy.core.units import Quantity
-from pint import UnitRegistry
 from traitlets.config import Config
 from traitlets.config.configurable import Configurable
 from traitlets.config.loader import LazyConfigValue
 
 from spectrochempy.utils._logging import warning_
+from spectrochempy.utils.jsonutils import json_decoder
+from spectrochempy.utils.jsonutils import json_encoder
 from spectrochempy.utils.objects import Adict
-
-ur = UnitRegistry()
-Quantity = ur.Quantity
 
 
 class MetaConfigurable(Configurable):
@@ -38,12 +36,177 @@ class MetaConfigurable(Configurable):
 
     Saving the configuration changes allows to retrieve them between different
     executions of the main application.
+
+    Quantities use the native numeric JSON representation, independently of
+    their display format. Unit definitions must exist in the target registry.
+    Legacy scalar strings are restored only for strictly Quantity-typed traits.
     """
 
     name = tr.Unicode(allow_none=True, help="Object name")
     _warning_lock = threading.Lock()
     _warned_persistence_failures: set[tuple[str, str, str, str]] = set()
     _pending_persistence = None
+
+    @staticmethod
+    def _encode_quantities(value):
+        """Encode quantities without changing the existing rules for other types."""
+        if isinstance(value, pint.Quantity):
+            magnitude, units = value.to_tuple()
+            if isinstance(magnitude, np.generic):
+                magnitude = magnitude.item()
+            return {
+                "__class__": "QUANTITY",
+                "tuple": json_encoder(
+                    (magnitude, units), encoding="base64", _root=False
+                ),
+            }
+        if isinstance(value, dict):
+            return {k: MetaConfigurable._encode_quantities(v) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return [MetaConfigurable._encode_quantities(v) for v in value]
+        return value
+
+    @staticmethod
+    def _is_quantity_payload(value):
+        return (
+            isinstance(value, dict)
+            and set(value) == {"__class__", "tuple"}
+            and value["__class__"] == "QUANTITY"
+        )
+
+    @staticmethod
+    def _has_quantity_payload(value):
+        """Recognize explicit native Quantity markers inside configuration values."""
+        if isinstance(value, dict):
+            if MetaConfigurable._is_quantity_payload(value):
+                return True
+            return any(
+                MetaConfigurable._has_quantity_payload(v) for v in value.values()
+            )
+        if isinstance(value, list | tuple):
+            return any(MetaConfigurable._has_quantity_payload(v) for v in value)
+        return False
+
+    @staticmethod
+    def _restore_quantities(value, trait=None):
+        """Restore marked quantities and explicitly typed legacy scalar strings."""
+        quantity_class = None
+        candidates = trait.trait_types if isinstance(trait, tr.Union) else (trait,)
+        if isinstance(trait, tr.Union) and MetaConfigurable._has_quantity_payload(
+            value
+        ):
+            if isinstance(value, list | tuple):
+                containers = [
+                    t for t in candidates if isinstance(t, tr.List | tr.Tuple)
+                ]
+            elif isinstance(value, dict) and not MetaConfigurable._is_quantity_payload(
+                value
+            ):
+                containers = [t for t in candidates if isinstance(t, tr.Dict)]
+            else:
+                containers = []
+            if len(containers) == 1:
+                return MetaConfigurable._restore_quantities(value, containers[0])
+            if len(containers) > 1:
+                raise ValueError(
+                    "Cannot select a Quantity registry from an ambiguous container Union."
+                )
+        quantity_classes = []
+        for candidate in candidates:
+            if (
+                isinstance(candidate, tr.Instance)
+                and isinstance(candidate.klass, type)
+                and issubclass(candidate.klass, pint.Quantity)
+            ):
+                quantity_classes.append(candidate.klass)
+        if quantity_classes:
+            quantity_class = quantity_classes[0]
+        legacy_scalar = (
+            isinstance(value, str)
+            and isinstance(trait, tr.Instance)
+            and quantity_class is not None
+        )
+        if (legacy_scalar or MetaConfigurable._is_quantity_payload(value)) and (
+            quantity_class is None or not hasattr(quantity_class, "_REGISTRY")
+        ):
+            from spectrochempy.core.units import Quantity  # noqa: PLC0415
+
+            quantity_class = Quantity
+        if legacy_scalar:
+            if value.lstrip().startswith("["):
+                raise ValueError(
+                    "Legacy vector Quantity strings cannot be restored losslessly."
+                )
+            return quantity_class(value)
+        if isinstance(value, dict):
+            if MetaConfigurable._is_quantity_payload(value):
+                if len(set(quantity_classes)) > 1:
+                    raise ValueError(
+                        "Cannot select a Quantity registry from an ambiguous Union."
+                    )
+                return quantity_class.from_tuple(json_decoder(value["tuple"]))
+            child = getattr(trait, "_value_trait", None)
+            per_key = getattr(trait, "_per_key_traits", None) or {}
+            restored = {
+                k: MetaConfigurable._restore_quantities(v, per_key.get(k, child))
+                for k, v in value.items()
+            }
+            if all(restored[k] is v for k, v in value.items()):
+                return value
+            return restored
+        if isinstance(value, list | tuple):
+            children = getattr(trait, "_traits", None)
+            child = getattr(trait, "_trait", None)
+            restored = [
+                MetaConfigurable._restore_quantities(
+                    v, children[i] if children and i < len(children) else child
+                )
+                for i, v in enumerate(value)
+            ]
+            if all(a is b for a, b in zip(value, restored, strict=True)):
+                return value
+            if isinstance(value, tuple) and hasattr(value, "_fields"):
+                return value._make(restored)
+            return type(value)(restored)
+        return value
+
+    @staticmethod
+    def _config_values_equal(left, right):
+        """Compare configuration values without losing Quantity type, units or shape."""
+        if isinstance(left, pint.Quantity) or isinstance(right, pint.Quantity):
+            if not isinstance(left, pint.Quantity) or not isinstance(
+                right, pint.Quantity
+            ):
+                return False
+            if left._REGISTRY is not right._REGISTRY or left.units != right.units:
+                return False
+            return np.array_equal(left.magnitude, right.magnitude)
+        if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
+            return np.array_equal(left, right)
+        if isinstance(left, list | tuple) and isinstance(right, list | tuple):
+            if isinstance(left, list) != isinstance(right, list) or len(left) != len(
+                right
+            ):
+                return False
+            return all(
+                MetaConfigurable._config_values_equal(a, b)
+                for a, b in zip(left, right, strict=True)
+            )
+        if isinstance(left, dict) and isinstance(right, dict):
+            return left.keys() == right.keys() and all(
+                MetaConfigurable._config_values_equal(left[k], right[k]) for k in left
+            )
+        return bool(left == right)
+
+    def _load_config(self, cfg, section_names=None, traits=None):
+        """Restore Quantity payloads before traitlets enforces strict types."""
+        traits = self.traits(config=True) if traits is None else traits
+        values = deepcopy(self._find_my_config(cfg))
+        for key in values:
+            if key in traits:
+                values[key] = self._restore_quantities(values[key], traits[key])
+        restored = Config({self.__class__.__name__: values})
+        super()._load_config(restored, section_names=section_names, traits=traits)
 
     def __init__(self, **kwargs):
         # keep only the current config section
@@ -87,7 +250,12 @@ class MetaConfigurable(Configurable):
             config = self.config[self.name]
             if "shape" in config and isinstance(config["shape"], LazyConfigValue):
                 del config["shape"]  # remove the lazy configurable object
-            defaults.update(config)
+            defaults.update(
+                {
+                    k: self._restore_quantities(v, self.traits().get(k))
+                    for k, v in config.items()
+                }
+            )
         return defaults
 
     def params(self, default=False):
@@ -126,10 +294,7 @@ class MetaConfigurable(Configurable):
 
         # then set the default parameters
         for k, v in self.params(default=True).items():
-            is_not_default = getattr(self, k) != v
-            if isinstance(is_not_default, np.ndarray):  # if bool array
-                is_not_default = is_not_default.any()
-            if is_not_default:
+            if not self._config_values_equal(getattr(self, k), v):
                 setattr(self, k, v)
 
     @tr.observe(tr.All)
@@ -141,7 +306,13 @@ class MetaConfigurable(Configurable):
             return
 
         if change.name in self.trait_names(config=True):
-            value = change.new
+            try:
+                value = self._encode_quantities(change.new)
+            except Exception as exc:
+                if self._pending_persistence is not None:
+                    self._pending_persistence.pop(change.name, None)
+                self._warn_config_persistence_failure(change.name, exc)
+                return
 
             # Serialization of callable functions
             # (avoid recursive functions, though!)
@@ -159,7 +330,7 @@ class MetaConfigurable(Configurable):
                 value = base64.b64encode(value).decode()
 
             # replace other serializable value by an equivalent
-            elif isinstance(value, type(cycler) | Path | Quantity):
+            elif isinstance(value, type(cycler) | Path | pint.Quantity):
                 value = str(value)
             elif isinstance(value, np.ndarray):
                 # we need to transform it to a list of elements, bUT with python
@@ -169,7 +340,7 @@ class MetaConfigurable(Configurable):
             if isinstance(value, list | tuple):
                 # replace other serializable value by an equivalent
                 value = [str(v) if isinstance(v, Path) else v for v in value]
-                value = [str(v) if isinstance(v, Quantity) else v for v in value]
+                value = [str(v) if isinstance(v, pint.Quantity) else v for v in value]
                 value = [v.tolist() if isinstance(v, np.ndarray) else v for v in value]
 
             if self._pending_persistence is not None:
