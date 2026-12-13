@@ -57,7 +57,8 @@ Bug Fixes
   cloning. ``get_params()["n_components"]`` and ``result.parameters`` retain
   the requested integer, variance threshold, ``None`` or ``"mle"``;
   ``pca.n_components`` and ``result.diagnostics["n_components"]`` report the
-  retained count. Explicit reconfiguration between fits is respected.
+  retained count. Explicit reconfiguration between fits is respected
+  (:pr:`2137`).
 
 - Respect explicit ``overwrite`` in ``save_as`` and enforce native
   ``overwrite=False`` at file creation, including concurrent creation of the

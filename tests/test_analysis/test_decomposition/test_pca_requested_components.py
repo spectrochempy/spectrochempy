@@ -22,7 +22,11 @@ def test_successive_fits_keep_requested_configuration(matrices, requested):
     first, second = matrices
     if requested is None:
         second = second[:, :8]
-    pca = scp.PCA(n_components=requested, svd_solver="full").fit(first)
+    pca = scp.PCA(n_components=requested, svd_solver="full")
+    configuration_changes = []
+    pca.observe(configuration_changes.append, names="n_components")
+    pca.fit(first)
+    assert configuration_changes == []
     assert pca.get_params()["n_components"] == requested
     assert pca.params()["n_components"] == requested
     assert pca.result.parameters["n_components"] == requested
