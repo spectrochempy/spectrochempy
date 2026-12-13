@@ -16,17 +16,14 @@ from pathlib import Path
 from urllib.parse import urljoin
 from urllib.parse import urlsplit
 
-import nbformat
 import pytest
-from sphinx.application import Sphinx
-
-from docs.gallery_catalog import write_catalog
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONF_PATH = REPO_ROOT / "docs" / "conf.py"
 
 
 def _load_docs_conf(monkeypatch):
+    pytest.importorskip("sphinx")
     for key in ("SCPY_CORN_DATA", "SCPY_CORN_ZIP", "SCPY_CORN_SYNTHETIC"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SPHINX_PATTERN", "index")
@@ -39,7 +36,7 @@ def _load_docs_conf(monkeypatch):
     return module
 
 
-def _write_external_plugin_manifest(root: Path) -> Path:
+def _write_external_plugin_manifest(root: Path, *, include_section=True) -> Path:
     examples = root / "examples"
     source = examples / "core" / "c_importer" / "plot_external_reader.py"
     source.parent.mkdir(parents=True)
@@ -75,12 +72,15 @@ def _write_external_plugin_manifest(root: Path) -> Path:
 
             [[examples]]
             path = "core/c_importer/plot_external_reader.py"
-            section = "Import / Export"
-            section_ref = "examples-importer-index"
             """
         ).lstrip(),
         encoding="utf-8",
     )
+    if include_section:
+        with manifest.open("a", encoding="utf-8") as stream:
+            stream.write(
+                'section = "Import / Export"\nsection_ref = "examples-importer-index"\n'
+            )
     return manifest
 
 
@@ -207,8 +207,13 @@ def test_gallery_closes_remote_fixture_transport(monkeypatch, tmp_path):
 
 
 def test_catalog_from_external_manifest(monkeypatch, tmp_path):
+    sphinx = pytest.importorskip("sphinx.application")
+    pytest.importorskip("sphinx_gallery.gen_gallery")
+    nbformat = pytest.importorskip("nbformat")
     conf = _load_docs_conf(monkeypatch)
-    manifest = _write_external_plugin_manifest(tmp_path / "plugin")
+    manifest = _write_external_plugin_manifest(
+        tmp_path / "plugin", include_section=False
+    )
     monkeypatch.setenv("SCP_PLUGIN_GALLERY_MANIFESTS", str(manifest))
     entries = conf._load_plugin_gallery_entries()
     staged = tmp_path / "staged"
@@ -240,12 +245,12 @@ def test_catalog_from_external_manifest(monkeypatch, tmp_path):
                     "backreferences_dir": None,
                 },
             }
-        app = Sphinx(
+        app = sphinx.Sphinx(
             root, root, output, tmp_path / "doctrees", "html", confoverrides=overrides
         )
         app.connect(
             "build-finished",
-            partial(write_catalog, gallery_root="gallery", plugins=entries),
+            partial(conf.write_catalog, gallery_root="gallery", plugins=entries),
         )
         app.build()
 
@@ -255,6 +260,7 @@ def test_catalog_from_external_manifest(monkeypatch, tmp_path):
     assert example["id"] == identifier
     assert example["plugin"] == "spectrochempy-external"
     assert example["requires"] == ["spectrochempy-external"]
+    assert example["section"] == "Importers"
     assert example["methods"] is None
     assert example["datasets"] == ["irdata/nh4y-activation.spg"]
     url = urljoin("https://docs.example/candidate/gallery.json", example["notebook"])

@@ -6,7 +6,6 @@ from pathlib import Path
 from urllib.parse import unquote
 from urllib.parse import urljoin
 
-import nbformat
 import pytest
 
 
@@ -14,6 +13,8 @@ def test_integrated_gallery_catalog():
     destination = os.environ.get("READTHEDOCS_OUTPUT")
     if not destination:
         pytest.skip("requires a built documentation artifact")
+    import nbformat
+
     root = Path(destination) / "html"
     catalog = json.loads((root / "gallery.json").read_text(encoding="utf-8"))
     assert catalog["schema_version"] == 1

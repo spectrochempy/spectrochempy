@@ -696,10 +696,9 @@ def _load_plugin_gallery_entries() -> list[dict[str, str]]:
                     ),
                     **{
                         key: example[key]
-                        for key in ("methods", "datasets")
+                        for key in ("section", "methods", "datasets")
                         if key in example
                     },
-                    "section": example.get("section", path),
                     "section_ref": example.get("section_ref", ""),
                 }
             )
@@ -759,7 +758,7 @@ def _plugin_examples_table(entries: list[dict[str, str]]) -> str:
             [
                 f"   * - :ref:`{_gallery_ref_for_example(entry['path'])}`",
                 f"     - ``{entry['plugin']}``",
-                f"     - {_section_cell(entry['section'], entry['section_ref'])}",
+                f"     - {_section_cell(entry.get('section', entry['path']), entry['section_ref'])}",
             ]
         )
     lines.extend(
