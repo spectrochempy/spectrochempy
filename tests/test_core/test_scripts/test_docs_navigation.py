@@ -6,6 +6,7 @@
 
 import ast
 import importlib
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,63 @@ from packaging.version import InvalidVersion
 from packaging.version import Version
 
 ROOT = Path(__file__).parents[3]
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        ("prerelease", "This is release-candidate documentation for 1.5.0rc1."),
+        ("development", "This is development documentation."),
+        ("preview", "This is a pull request documentation preview"),
+        ("stable", None),
+    ],
+)
+def test_context_banner_is_rendered_by_pydata_theme(tmp_path, context, expected):
+    pytest.importorskip("sphinx")
+    pytest.importorskip("pydata_sphinx_theme")
+    from sphinx.application import Sphinx
+
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    templates = ROOT / "docs" / "_templates"
+    html_context = {
+        "docs_context": context,
+        "docs_build_version": "1.5.0rc1",
+        "docs_preview_name": "example-pr",
+        "stable_release_url": "https://www.spectrochempy.fr/stable/",
+        "READTHEDOCS": context != "preview",
+    }
+    (sources / "conf.py").write_text(
+        'project = "Context test"\n'
+        'html_theme = "pydata_sphinx_theme"\n'
+        f"templates_path = [{str(templates)!r}]\n"
+        f"html_context = {html_context!r}\n",
+        encoding="utf-8",
+    )
+    (sources / "index.rst").write_text(
+        "Example\n=======\n\nDocument body preserved.\n", encoding="utf-8"
+    )
+    warnings = StringIO()
+    app = Sphinx(
+        str(sources),
+        str(sources),
+        str(tmp_path / "html"),
+        str(tmp_path / "doctrees"),
+        "html",
+        status=StringIO(),
+        warning=warnings,
+        freshenv=True,
+    )
+    app.build()
+    assert app.statuscode == 0, warnings.getvalue()
+    html = (tmp_path / "html" / "index.html").read_text(encoding="utf-8")
+    assert html.count("Document body preserved.") == 1
+    if expected is None:
+        assert 'class="docs-context-banner' not in html
+    else:
+        assert expected in html
+        assert html.count('class="docs-context-banner') == 1
+        assert 'data-docs-target="stable"' in html
 
 
 def _load_whatsnew_target_helper():
@@ -156,7 +214,7 @@ def test_legacy_version_selector_is_only_rendered_outside_rtd_and_pages(
     layout = (ROOT / "docs" / "_templates" / "layout.html").read_text(encoding="utf-8")
     parent = "".join(
         f"{{% block {name} %}}{{% endblock %}}"
-        for name in ("sidebartitle", "menu", "document", "extrahead")
+        for name in ("sidebartitle", "menu", "docs_body", "extrahead")
     )
     environment = Environment(
         loader=DictLoader(
