@@ -227,6 +227,20 @@ requires ``spectrochempy-perkinelmer``.
 Export a NDDataset
 ==================
 
+To write a dataset while preserving its in-memory name, filename and contents,
+use the optional ``copy=True`` flag::
+
+    path = scp.write(dataset, "spectrum-copy.scp", copy=True, overwrite=False)
+
+``dataset.write(...)`` accepts the same options. The result remains a file path.
+By default, ``copy=False`` preserves the existing behavior: a successful native
+write updates the dataset name and filename. ``save()`` and ``save_as()`` save
+and update the current object, replacing an existing file by default;
+``overwrite=False`` explicitly refuses replacement. Native no-overwrite writes
+use exclusive creation, including when another writer creates the destination
+after the preliminary check. This does not guarantee transactional output if
+writing is interrupted.
+
 .. autosummary::
     :nosignatures:
     :toctree: generated/
