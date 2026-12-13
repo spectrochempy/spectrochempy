@@ -56,6 +56,17 @@ The entry point in `pyproject.toml` tells SpectroChemPy where to find the plugin
 myplugin = "plugin_name:MyPlugin"
 ```
 
+## Gallery checklist
+
+- [ ] Put the example in a gallery section under `examples/` and state its prerequisites.
+- [ ] Register its path in `examples/gallery.toml` with the plugin distribution name
+  and any additional requirements. Follow the [minimal manifest and verification example](https://www.spectrochempy.fr/latest/devguide/plugins/writing_plugins.html#gallery-contributions).
+- [ ] Include an external manifest via `SCP_PLUGIN_GALLERY_MANIFESTS` during the
+  core documentation build. Find the example in the generated `gallery.json`,
+  check its plugin name, and open the relative notebook URL. The gallery and
+  Assistant use this common catalog. Example registration is independent of
+  installation and loading.
+
 ## License
 
 CeCILL-B

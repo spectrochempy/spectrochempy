@@ -453,3 +453,54 @@ its native search rather than silently using the newest plugin documentation.
 The integration uses the RTD component's ``loadConfig`` method; if that method
 is unavailable, native RTD search remains available. Builds without RTD retain
 the theme's local Sphinx search.
+
+.. _gallery-catalog:
+
+Versioned gallery catalog
+-------------------------
+
+Each version of the HTML documentation ships ``gallery.json`` beside
+``index.html``. For example, the candidate channel uses
+``https://www.spectrochempy.fr/prerelease/gallery.json``. Substitute the
+desired version or channel for ``prerelease``. Resolve both links in an entry
+against the catalog URL, including its version prefix. Read the resulting
+notebook as nbformat JSON. A selection of fields from the IR PCA example is:
+
+.. code-block:: json
+
+   {
+     "id": "analysis/a_decomposition/plot_pca_spec",
+     "title": "Explore an IR series with PCA",
+     "methods": ["PCA"],
+     "datasets": ["irdata/nh4y-activation.spg"],
+     "html": "gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_pca_spec.html",
+     "notebook": "_downloads/29fb9560e98c6ec1d3dd9099f1de32f4/plot_pca_spec.ipynb"
+   }
+
+Schema version 1 has four root fields: integer ``schema_version``,
+SpectroChemPy release string ``version``, Git commit ``source_revision``
+(or ``null``), and ``examples``, sorted by ID. The ID is the extensionless
+path under the gallery source root and survives title and channel changes.
+Download paths are build outputs and should always be read from the catalog.
+
+Each entry has a ``title``, introductory ``summary`` (nullable), gallery
+``section``, list of ``sections`` (headings), and relative ``html`` and
+``notebook`` URLs. A missing download is explicitly ``null``. The
+``origin`` is ``core`` or ``plugin``; ``plugin`` is the distribution name
+or ``null``. The catalog covers the examples built in this site, including
+plugin contributions. Cards linking to separately hosted galleries belong to
+their respective sites. A partial build can have a smaller or empty list.
+
+``requires`` lists known additional prerequisites. ``methods`` and
+``datasets`` are searchable strings inferred from recognizable SpectroChemPy
+calls and literal reader paths. These lists accept new names. A ``null``
+list means unknown and an explicit empty list means none declared. To supply
+scientific metadata in a core or plugin example, add a reST meta directive
+to its opening docstring, after the introductory paragraph::
+
+   .. meta::
+      :gallery-methods: PCA, variance threshold
+      :gallery-datasets: irdata/nh4y-activation.spg
+
+Use comma-separated values. Use ``gallery-requires`` for extra prerequisites.
+Plugin authors can also supply metadata in their gallery manifest.

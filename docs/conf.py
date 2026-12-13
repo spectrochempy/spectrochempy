@@ -18,6 +18,7 @@ import tempfile
 import tomllib
 import warnings
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
 from urllib.parse import urlsplit
@@ -60,6 +61,7 @@ from corn_data import stage_example_input
 from data_setup import DATA as DOCS_DATA
 from data_setup import configure_data
 from data_setup import verify_data
+from gallery_catalog import write_catalog
 
 import spectrochempy
 
@@ -673,17 +675,30 @@ def _load_plugin_gallery_entries() -> list[dict[str, str]]:
             data = tomllib.load(fid)
 
         plugin = data.get("plugin", {})
+        plugin_name = plugin.get("name", manifest.parent.parent.name)
         examples = data.get("examples", [])
         for example in examples:
             path = example["path"]
             entries.append(
                 {
                     "path": path,
-                    "plugin": plugin.get("name", manifest.parent.parent.name),
-                    "plugin_title": plugin.get(
-                        "title", plugin.get("name", manifest.parent.parent.name)
-                    ),
+                    "plugin": plugin_name,
+                    "plugin_title": plugin.get("title", plugin_name),
                     "manifest": manifest,
+                    "requires": list(
+                        dict.fromkeys(
+                            [
+                                plugin_name,
+                                *plugin.get("requires", []),
+                                *example.get("requires", []),
+                            ]
+                        )
+                    ),
+                    **{
+                        key: example[key]
+                        for key in ("methods", "datasets")
+                        if key in example
+                    },
                     "section": example.get("section", path),
                     "section_ref": example.get("section_ref", ""),
                 }
@@ -1478,6 +1493,22 @@ def show_plotting_example_title(app, env, node, contnode):
 
 
 def setup(app):
+    catalog_plugins = (
+        _load_plugin_gallery_entries() if single_doc_or_dir else plugin_gallery_entries
+    )
+    app.connect(
+        "build-finished",
+        partial(
+            write_catalog,
+            gallery_root=example_generated_dir,
+            plugins=catalog_plugins,
+            preview_id=(
+                os.environ.get("SCPY_DOCS_GALLERY_PREVIEW_ID")
+                if gallery_preview
+                else None
+            ),
+        ),
+    )
     app.connect("source-read", source_notice)
     app.connect("build-finished", check_gallery_notices)
     app.connect("build-finished", close_corn_inputs)
