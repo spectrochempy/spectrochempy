@@ -54,6 +54,7 @@ def test_unavailable_widths_are_readable_but_codes_unchanged(data, mask, code, l
     result = scp.NDDataset(data, mask=mask).characterize_peaks_1d([1], use_coord=False)
     assert label in result._repr_html_()
     assert "Width availability" in result._repr_html_()
+    assert label in result.rows[0]._repr_html_()
     assert result.rows[0]["width_status"] == code
     assert result.rows[0]["fwhm"] is None
 
@@ -102,6 +103,9 @@ def test_2d_groups_units_and_per_axis_availability():
     assert "Shared region" in html
     assert "y width availability" in html
     assert "x width availability" in html
+    selected_html = result.rows[0]._repr_html_()
+    assert "1 peak" in selected_html and "Shared region" in selected_html
+    assert "Group" in selected_html and "Region" in selected_html
     assert (result.rows, result.groups, result.history_entries) == original
 
 
@@ -114,6 +118,8 @@ def test_2d_available_widths_use_axis_units():
     peaks = dataset.find_peaks(dims=("y", "x"), height=5, as_result=True)
     result = dataset.characterize_peaks_2d(peaks, threshold=3, radii={"y": 1, "x": 2})
     html = result._repr_html_()
+    assert "y FWHM (s)" in result.rows[0]._repr_html_()
+    assert "x FWHM (Hz)" in result.rows[0]._repr_html_()
     assert "y FWHM (s)" in html
     assert "x FWHM (Hz)" in html
     assert "width availability" not in html
@@ -138,3 +144,27 @@ def test_empty_2d_result_keeps_axis_schema():
     assert "x FWHM" in html
     assert "y FWHM" in html
     assert "Position" not in html
+
+
+def test_selected_row_is_a_dictionary_with_native_html_and_exact_records():
+    from pickle import dumps
+    from pickle import loads
+
+    row = characterize().rows[0]
+    plain = deepcopy(dict(row))
+    formatter = pytest.importorskip("IPython.core.formatters").DisplayFormatter()
+    bundle, _ = formatter.format(row)
+    assert isinstance(row, dict)
+    assert "Peak characterization — 1 peak" in bundle["text/html"]
+    assert "Position (Hz)" in bundle["text/html"]
+    assert "FWHM (Hz)" in bundle["text/html"]
+    assert repr(row) == repr(plain)
+    assert dict(row) == plain
+    assert row["sample_height"].magnitude == 2.123456789
+    for restored in (deepcopy(row), loads(dumps(row))):
+        assert restored == row
+        assert restored._repr_html_() == row._repr_html_()
+    row["width_status"] = "<future_reason>"
+    html = row._repr_html_()
+    assert "&lt;future reason&gt;" in html
+    assert row["width_status"] == "<future_reason>"
