@@ -264,6 +264,12 @@ Additional changes in 1.5.0rc2
   units, explicit numerical status, optional peak annotations and provenance.
   No Pandas dependency is required (:pr:`2120`).
 
+Additional changes in 1.5.0rc2
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Search the versioned gallery catalog (``gallery.json``) by topic, method or
+  plugin and download the corresponding notebooks directly (:pr:`2138`).
+
 Bug Fixes
 ~~~~~~~~~
 
