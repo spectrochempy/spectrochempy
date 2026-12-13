@@ -125,3 +125,16 @@ def test_held_notifications_preserve_fitted_reporting(matrices, requested):
         assert str(pca) == report
     assert pca.get_params()["n_components"] == 0.9
     assert pca.n_components == retained
+
+
+def test_generated_pca_documentation_describes_public_selection_types():
+    declaration = next(
+        line
+        for line in scp.PCA.__doc__.splitlines()
+        if line.startswith("n_components :")
+    )
+    assert "int" in declaration
+    assert "float" in declaration
+    assert "mle" in declaration
+    assert "None" in declaration
+    assert "_pcacomponentcount" not in scp.PCA.__doc__.lower()
