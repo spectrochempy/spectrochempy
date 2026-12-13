@@ -219,7 +219,8 @@ def _rms(residual, selected):
     sample = residual.copy()
     sample.mask = ~valid
     try:
-        value = sample.rms()
+        with np.errstate(over="raise", invalid="raise"):
+            value = sample.rms()
     except _NUMERIC_ERRORS:
         return None, "Outside numeric range"
     magnitude = value.magnitude if hasattr(value, "magnitude") else value
@@ -364,7 +365,8 @@ def compare_smoothing(
         if output is not None and saved_reference is None:
             reasons = dict.fromkeys(metrics, "Reference not supplied")
         elif output is not None:
-            residual = output - saved_reference
+            with np.errstate(over="ignore", invalid="ignore"):
+                residual = output - saved_reference
             for key in metrics:
                 if key not in ("rmse", "baseline_rms", "edge_rms"):
                     continue
@@ -400,7 +402,22 @@ def compare_smoothing(
                                 else "Half-height width unavailable in at least one window"
                             )
                             break
-                        errors.append(abs(actual[field] - expected[field]))
+                        try:
+                            with np.errstate(over="raise", invalid="raise"):
+                                error = abs(actual[field] - expected[field])
+                            magnitude = (
+                                error.magnitude
+                                if hasattr(error, "magnitude")
+                                else error
+                            )
+                            if not np.isfinite(magnitude):
+                                raise FloatingPointError
+                        except _NUMERIC_ERRORS:
+                            reasons[
+                                key
+                            ] = "Outside numeric range in at least one window"
+                            break
+                        errors.append(error)
                     else:
                         values[key] = max(errors)
         trials.append(_SmoothingTrial(label, output, parameters, values, reasons))

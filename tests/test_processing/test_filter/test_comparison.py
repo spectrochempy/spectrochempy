@@ -243,3 +243,21 @@ def test_empty_sample_support_and_nonfinite_peak_remain_unavailable():
         peak_regions=[(-2, 2)],
     )
     assert result.rows[0]["position_error"] is None
+
+
+def test_finite_measurements_with_overflowing_difference_are_unavailable():
+    source = scp.NDDataset(
+        [1e308, 1.1e308, 1e308], units="V", coordset=[scp.Coord([0, 1, 2], units="Hz")]
+    )
+    reference = -source
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = compare_smoothing(
+            source,
+            {"Median": scp.Filter(method="median", size=3)},
+            reference=reference,
+            peak_regions=[(0, 2)],
+        )
+    row = result.rows[0]
+    assert row["rmse"] is None and row["height_error"] is None
+    assert "numeric range" in row["reasons"]["height_error"]
+    assert row["position_error"] is not None
