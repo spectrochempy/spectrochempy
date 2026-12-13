@@ -34,6 +34,7 @@ def _documentation_helpers():
     return namespace
 
 
+@pytest.mark.parametrize("reference_page", ["index", "plugins"])
 @pytest.mark.parametrize(
     ("version", "context", "external", "channel", "noindex"),
     [
@@ -47,18 +48,20 @@ def _documentation_helpers():
     ],
 )
 def test_documentation_channels_and_search_engine_visibility(
-    version, context, external, channel, noindex
+    version, context, external, channel, noindex, reference_page
 ):
     helpers = _documentation_helpers()
     root = helpers["_nmr_docs_url"](context)
     assert root == f"https://nmr.spectrochempy.fr/{channel}/"
     assert helpers["_docs_noindex"](version, context, external) is noindex
-    template = (ROOT / "docs/sources/reference/plugins.rst").read_text()
+    template = (ROOT / f"docs/sources/reference/{reference_page}.rst").read_text()
     rendered = (
         Environment(autoescape=True).from_string(template).render(nmr_docs_url=root)
     )
-    assert f"<{root}reference/index.html>" in rendered
-    assert f"<{root}reference/generated/spectrochempy_nmr.Experiment.html>" in rendered
+    for reader in ("read", "read_topspin", "read_agilent"):
+        assert (
+            f"<{root}reference/generated/spectrochempy_nmr.{reader}.html>" in rendered
+        )
     assert "/projects/nmr/latest/" not in rendered
 
 

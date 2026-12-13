@@ -12,6 +12,8 @@ The tables link to signatures, parameters and results. Dataset methods may
 share the reference of their corresponding function; aliases and constants
 are not all separate entries in this catalog.
 
+.. _table-of-contents:
+
 .. contents:: Browse by task
    :local:
    :depth: 1
@@ -392,11 +394,11 @@ readers preserve SOC provenance and their established multi-file defaults.
 The :doc:`reader catalog </userguide/importexport/readers>` lists formats,
 explicit readers and required plugins. With ``spectrochempy-nmr`` installed,
 use `scp.nmr.read(...)
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read.html>`_ for NMR format detection.
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read.html>`_ for NMR format detection.
 The compatibility aliases `scp.read_topspin()
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_topspin.html>`_
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_topspin.html>`_
 and `scp.read_agilent()
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_agilent.html>`_
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_agilent.html>`_
 are documented in the plugin API. The ``read_perkinelmer`` alias
 requires ``spectrochempy-perkinelmer``.
 
