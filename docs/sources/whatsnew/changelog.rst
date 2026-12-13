@@ -61,6 +61,13 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+* Preserve the requested PCA component selection across successive fits and
+  cloning. ``get_params()["n_components"]`` and ``result.parameters`` retain
+  the requested integer, variance threshold, ``None`` or ``"mle"``;
+  ``pca.n_components`` and ``result.diagnostics["n_components"]`` report the
+  retained count. Explicit reconfiguration between fits is respected
+  (:pr:`2137`).
+
 - Respect explicit ``overwrite`` in ``save_as`` and enforce native
   ``overwrite=False`` at file creation, including concurrent creation of the
   destination. Preserve legacy save defaults and clean native staging files
