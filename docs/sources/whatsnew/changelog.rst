@@ -19,6 +19,11 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Add ``compare_smoothing`` and ``SmoothingComparison`` for named filter trials,
+  retained spectra, reference-based metrics with units, explicit measurement
+  windows and native notebook tables. Selection does not rerun filtering or
+  infer a best method.
+
 - Display individual calculated peak-characterization rows and named fitted
   parameter estimates directly in notebooks. Preserve dictionary records,
   full-precision values, declared units and uncertainty status codes
