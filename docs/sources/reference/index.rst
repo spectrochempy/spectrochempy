@@ -957,6 +957,7 @@ Phase Sensitive Detection
     :toctree: generated/
 
     PSD
+    PSDResult
 
 Utilities
 =========
