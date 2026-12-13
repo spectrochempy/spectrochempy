@@ -103,7 +103,8 @@ class TestPCAResult:
         pca = PCA()
         pca.fit(low_rank_pca_dataset)
         params = pca.result.parameters
-        assert params["n_components"] == 5
+        assert params["n_components"] is None
+        assert pca.result.diagnostics["n_components"] == 5
         assert params["standardized"] is False
         assert params["scaled"] is False
         assert params["whiten"] is False

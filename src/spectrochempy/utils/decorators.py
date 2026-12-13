@@ -410,7 +410,7 @@ def signature_has_configurable_traits(cls: type[T]) -> type[T]:
             type_str = "`str`"
         elif type_ == "Any":
             type_str = "any value"
-        elif type_ == "Union":
+        elif isinstance(value, tr.Union):
             type_str = value.info_text
         else:
             type_str = f"`{type_.lower()}`"
