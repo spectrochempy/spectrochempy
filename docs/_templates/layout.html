@@ -60,6 +60,9 @@
 
 {% block extrahead %}
 {{ super() }}
+{% if docs_noindex | default(false) %}
+<meta name="robots" content="noindex" />
+{% endif %}
 <meta name="readthedocs-addons-api-version" content="1" />
 <script defer src="{{ pathto('_static/js/rtd-version-switcher.js', 1) }}"></script>
 {% if not rtd_pull_request %}

@@ -520,6 +520,28 @@ def _stable_release_version():
 
 
 last_release = _stable_release_version()
+
+
+def _nmr_docs_url(context):
+    channel = {
+        "development": "latest",
+        "preview": "latest",
+        "prerelease": "prerelease",
+        "stable": "stable",
+    }[context]
+    return f"https://nmr.spectrochempy.fr/{channel}/"
+
+
+def _docs_noindex(version_str, context, external=False):
+    if external or context in {"preview", "prerelease"}:
+        return True
+    try:
+        parsed = Version(version_str)
+        return parsed.is_prerelease and not parsed.is_devrelease
+    except InvalidVersion:
+        return False
+
+
 docs_context = os.environ.get("SCPY_DOCS_CONTEXT", "").strip()
 if os.environ.get("READTHEDOCS_VERSION") == "prerelease":
     docs_context = "prerelease"
@@ -536,6 +558,10 @@ html_context = {
     "current_whatsnew_doc": current_whatsnew_doc,
     "current_version": docs_context,
     "docs_context": docs_context,
+    "nmr_docs_url": _nmr_docs_url(docs_context),
+    "docs_noindex": _docs_noindex(
+        version, docs_context, os.environ.get("READTHEDOCS_VERSION_TYPE") == "external"
+    ),
     "documentation_search_projects": json.loads(
         (DOCS_CONFDIR / "documentation-search.json").read_text(encoding="utf-8")
     ),
