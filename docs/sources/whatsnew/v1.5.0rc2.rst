@@ -604,6 +604,16 @@ Additional changes in 1.5.0rc2
 - Compare scikit-learn versions numerically in PLS compatibility checks,
   preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).
 
+Additional changes in 1.5.0rc2
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* Preserve the requested PCA component selection across successive fits and
+  cloning. ``get_params()["n_components"]`` and ``result.parameters`` retain
+  the requested integer, variance threshold, ``None`` or ``"mle"``;
+  ``pca.n_components`` and ``result.diagnostics["n_components"]`` report the
+  retained count. Explicit reconfiguration between fits is respected
+  (:pr:`2137`).
+
 Breaking Changes
 ~~~~~~~~~~~~~~~~
 
