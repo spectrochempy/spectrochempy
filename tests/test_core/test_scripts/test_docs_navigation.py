@@ -18,6 +18,50 @@ from packaging.version import Version
 ROOT = Path(__file__).parents[3]
 
 
+def _documentation_helpers():
+    tree = ast.parse((ROOT / "docs/conf.py").read_text(encoding="utf-8"))
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"_docs_noindex", "_nmr_docs_url"}
+    ]
+    namespace = {"Version": Version, "InvalidVersion": InvalidVersion}
+    exec(  # noqa: S102
+        compile(ast.Module(body=functions, type_ignores=[]), "conf.py", "exec"),
+        namespace,
+    )
+    return namespace
+
+
+@pytest.mark.parametrize(
+    ("version", "context", "external", "channel", "noindex"),
+    [
+        ("1.5.0", "stable", False, "stable", False),
+        ("1.5.0rc2.dev4", "development", False, "latest", False),
+        ("1.5.0rc2", "prerelease", False, "prerelease", True),
+        ("1.5.0rc2", "development", False, "latest", True),
+        ("1.5.0", "preview", False, "latest", True),
+        ("1.5.0", "stable", True, "stable", True),
+        ("unknown", "development", False, "latest", False),
+    ],
+)
+def test_documentation_channels_and_search_engine_visibility(
+    version, context, external, channel, noindex
+):
+    helpers = _documentation_helpers()
+    root = helpers["_nmr_docs_url"](context)
+    assert root == f"https://nmr.spectrochempy.fr/{channel}/"
+    assert helpers["_docs_noindex"](version, context, external) is noindex
+    template = (ROOT / "docs/sources/reference/plugins.rst").read_text()
+    rendered = (
+        Environment(autoescape=True).from_string(template).render(nmr_docs_url=root)
+    )
+    assert f"<{root}reference/index.html>" in rendered
+    assert f"<{root}reference/generated/spectrochempy_nmr.Experiment.html>" in rendered
+    assert "/projects/nmr/latest/" not in rendered
+
+
 @pytest.mark.parametrize(
     ("context", "expected"),
     [
@@ -41,6 +85,9 @@ def test_context_banner_is_rendered_by_pydata_theme(tmp_path, context, expected)
         "docs_preview_name": "example-pr",
         "stable_release_url": "https://www.spectrochempy.fr/stable/",
         "READTHEDOCS": context != "preview",
+        "docs_noindex": _documentation_helpers()["_docs_noindex"](
+            "1.5.0rc2.dev4" if context == "development" else "1.5.0", context
+        ),
     }
     (sources / "conf.py").write_text(
         'project = "Context test"\n'
@@ -67,6 +114,9 @@ def test_context_banner_is_rendered_by_pydata_theme(tmp_path, context, expected)
     assert app.statuscode == 0, warnings.getvalue()
     html = (tmp_path / "html" / "index.html").read_text(encoding="utf-8")
     assert html.count("Document body preserved.") == 1
+    assert ('<meta name="robots" content="noindex"' in html) is (
+        context in {"preview", "prerelease"}
+    )
     if expected is None:
         assert 'class="docs-context-banner' not in html
     else:
