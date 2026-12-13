@@ -70,7 +70,9 @@ class Exporter(HasTraits):
         if not isinstance(copy, bool):
             raise TypeError("copy must be a bool")
         if copy:
+            name = self.object.name
             self.object = self.object.copy(keepname=True)
+            self.object.name = name
 
         try:
             _warn_deprecated_writer_kwargs(kwargs)

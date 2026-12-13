@@ -52,12 +52,14 @@ def test_copy_option_preserves_source_and_native_roundtrip(tmp_path, method, cop
             assert ds.name == "written" and ds.filename == target
 
 
-def test_copy_omitted_filename_keeps_original_name(tmp_path, monkeypatch):
+@pytest.mark.parametrize("named", [False, True])
+def test_copy_omitted_filename_keeps_original_name(tmp_path, monkeypatch, named):
     monkeypatch.chdir(tmp_path)
-    ds = dataset(tmp_path)
+    ds = dataset(tmp_path) if named else scp.NDDataset([1.0, 2.0, 3.0])
     before = ds.dumps(encoding="base64")
+    name = ds.name
     path = scp.write(ds, copy=True)
-    assert path.resolve() == tmp_path / "source.scp"
+    assert path.resolve() == tmp_path / (name + ".scp")
     assert ds.dumps(encoding="base64") == before
     with pytest.raises(FileExistsError):
         scp.write(ds, copy=True)
