@@ -287,8 +287,10 @@ def test_catalog_recognizes_scientific_calls():
     from docs.gallery_catalog import _scientific_metadata
 
     source = (
-        "region.snv()\n"
-        "region.denoise()\n"
+        "scp.snv(region)\n"
+        "scp.denoise(region)\n"
+        "scp.autoscale(region)\n"
+        "ax.autoscale(enable=True, axis='y')\n"
         "scp.Meta()\n"
         "scp.Filter(method='savgol')\n"
         "scp.multiplot([region], method='lines')\n"
@@ -297,4 +299,4 @@ def test_catalog_recognizes_scientific_calls():
     methods, _ = _scientific_metadata(
         {"cells": [{"cell_type": "code", "source": source}]}
     )
-    assert methods == ["Filter", "denoise", "savgol", "snv"]
+    assert methods == ["Filter", "autoscale", "denoise", "savgol", "snv"]

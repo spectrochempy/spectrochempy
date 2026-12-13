@@ -493,7 +493,9 @@ their respective sites. A partial build can have a smaller or empty list.
 
 ``requires`` lists known additional prerequisites. ``methods`` and
 ``datasets`` are searchable strings inferred from recognizable SpectroChemPy
-calls and literal reader paths. These lists accept new names. A ``null``
+calls under ``scp`` and literal reader paths. Annotate techniques used via
+instance methods, such as ``region.snv()``, when the receiver type is known
+to the author. These lists accept new names. A ``null``
 list means unknown and an explicit empty list means none declared. To supply
 scientific metadata in a core or plugin example, add a reST meta directive
 to its opening docstring, after the introductory paragraph::

@@ -40,6 +40,7 @@ def test_integrated_gallery_catalog():
     assert "PCA" in denoising
     assert "pen" not in denoising
     assert "Meta" not in by_id["analysis/a_decomposition/plot_pca_iris"]["methods"]
+    assert "autoscale" not in by_id["analysis/c_curvefitting/plot_fit"]["methods"]
     iris = by_id["analysis/a_decomposition/plot_iris_intro"]
     assert iris["plugin"] == "spectrochempy-iris"
     assert iris["plugin"] in iris["requires"]

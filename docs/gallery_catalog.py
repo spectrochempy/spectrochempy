@@ -14,7 +14,6 @@ from urllib.parse import quote
 from docutils import nodes
 
 from spectrochempy.lazyimport.api_methods import _LAZY_IMPORTS
-from spectrochempy.lazyimport.dataset_methods import _LAZY_DATASETS_IMPORTS
 
 
 def _scientific_metadata(notebook):
@@ -34,14 +33,17 @@ def _scientific_metadata(notebook):
                 continue
             name = call.func.attr
             receiver = call.func.value
-            namespace = ast.unparse(receiver).split(".")
-            is_scp = namespace[0] == "scp"
-            api = _LAZY_IMPORTS if is_scp else _LAZY_DATASETS_IMPORTS
-            module = api.get(name, "")
+            while isinstance(receiver, ast.Attribute):
+                receiver = receiver.value
+            if not isinstance(receiver, ast.Name) or receiver.id != "scp":
+                continue
+            module = _LAZY_IMPORTS.get(name, "")
             scientific = module.startswith(
                 ("spectrochempy.analysis.", "spectrochempy.processing.")
             )
-            plugin_class = is_scp and len(namespace) > 1 and name[0].isupper()
+            plugin_class = (
+                isinstance(call.func.value, ast.Attribute) and name[0].isupper()
+            )
             if scientific or plugin_class:
                 methods.add(name)
                 for keyword in call.keywords:
@@ -51,7 +53,7 @@ def _scientific_metadata(notebook):
                         and isinstance(keyword.value.value, str)
                     ):
                         methods.add(keyword.value.value)
-            if is_scp and name.startswith("read") and call.args:
+            if name.startswith("read") and call.args:
                 arg = call.args[0]
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     datasets.add(arg.value)
