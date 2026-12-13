@@ -19,6 +19,9 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Search the versioned gallery catalog (``gallery.json``) by topic, method or
+  plugin and download the corresponding notebooks directly (:pr:`2138`).
+
 - Add ``copy=True`` to dataset writers to preserve the source dataset while
   returning the written path. Native writes retain their existing defaults
   when this option is omitted (:pr:`2131`).

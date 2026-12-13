@@ -149,3 +149,46 @@ should be staged in the core gallery in the plugin's
 ``examples/gallery.toml`` manifest. State the plugin requirement near the
 start of the example and use its public namespace, such as ``scp.iris``.
 Use the public SpectroChemPy API for dataset operations and plotting.
+
+For example, place your script under
+``examples/analysis/a_decomposition/plot_my_analysis.py`` and register it
+in ``examples/gallery.toml``:
+
+.. code-block:: toml
+
+   [plugin]
+   name = "spectrochempy-myplugin"
+
+   [[examples]]
+   path = "analysis/a_decomposition/plot_my_analysis.py"
+   section = "Decomposition"
+   methods = ["MyAnalysis"]
+
+The plugin distribution is a known prerequisite for each entry. List
+additional packages as ``requires = ["package-name"]`` in the plugin or
+example table. Optional ``methods`` and ``datasets`` arrays on the example
+override the inferred values. Use an existing gallery section and a unique
+script path. For a plugin outside the core repository, include its manifest
+when building the core documentation::
+
+   export SCP_PLUGIN_GALLERY_MANIFESTS=/path/to/myplugin/examples/gallery.toml
+   python docs/make.py html
+
+Separate multiple paths with the platform path separator. The build stages
+the scripts and emits one shared :ref:`gallery-catalog` for the gallery and
+the Assistant. Registration controls example discovery independently of plugin
+installation and loading. There is no per-plugin JSON file to maintain.
+
+To check the result, run this against the generated HTML directory::
+
+   import json
+   from pathlib import Path
+   import nbformat
+
+   root = Path("path/to/built/html")
+   catalog = json.loads((root / "gallery.json").read_text())
+   entry = next(e for e in catalog["examples"]
+                if e["id"] == "analysis/a_decomposition/plot_my_analysis")
+   assert entry["plugin"] == "spectrochempy-myplugin"
+   notebook = nbformat.read(root / entry["notebook"], as_version=4)
+   nbformat.validate(notebook)
