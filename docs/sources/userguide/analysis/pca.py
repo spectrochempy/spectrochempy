@@ -53,10 +53,10 @@ import spectrochempy as scp
 # ## Loading of the dataset
 # Here we show how PCA is implemented in Scpy on a dataset corresponding to a HPLC-DAD run,
 # from `jaumot:2005`{.interpreted-text role="cite:t"} and `jaumot:2015`{.interpreted-text role="cite:t"}.
-# This dataset (and others) can be loaded from the [Multivariate Curve Resolution
-# Homepage](https://mcrals.wordpress.com/download/example-data-sets). For the user convenience,
-# this dataset is present in the 'datadir' of spectrochempy in 'als2004dataset.MAT' and can be
-# read as follows in Scpy:
+#
+# File: `matlabdata/als2004dataset.MAT`.
+# Source: [Multivariate Curve Resolution
+# Homepage](https://mcrals.wordpress.com/download/example-data-sets).
 # %%
 A = scp.read_matlab("matlabdata/als2004dataset.MAT")
 
