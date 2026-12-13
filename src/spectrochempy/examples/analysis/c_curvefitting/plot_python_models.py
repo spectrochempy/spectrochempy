@@ -1,4 +1,3 @@
-# ruff: noqa: B018, D205, D400, D415, T201
 """
 Compose Python models with an explicitly shared width
 =====================================================
@@ -56,9 +55,9 @@ result
 
 print("Initial FWHM:", opt.initial_params["p1_fwhm"].value)
 width = result.params["p2_sigma"]
-print("Linked sigma:", width.value, "+/-", width.stderr)
-print("Availability:", width.uncertainty_status, width.source_reason)
-print("Local first-order linked error; confidence intervals remain free-only.")
+width
+
+# %%
 _ = opt.plot()
 
 # %%

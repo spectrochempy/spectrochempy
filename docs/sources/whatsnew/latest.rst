@@ -15,6 +15,11 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
+- Display individual calculated peak-characterization rows and named fitted
+  parameter estimates directly in notebooks. Preserve dictionary records,
+  full-precision values, declared units and uncertainty status codes
+  (:pr:`2129`).
+
 - Add ``complex_gaussian``, ``complex_voigt`` and ``complex_pseudovoigt``
   helpers with continuous absorption/dispersion conventions, explicit units
   and widths, signed height or area, and copied coordinates and masks.

@@ -25,6 +25,10 @@ measurements = spectrum.characterize_peaks_1d(peaks.sample_index)
 measurements
 
 # %%
+# Inspect one peak with the same units and width availability.
+measurements.rows[0]
+
+# %%
 # The Python records retain their full precision and status codes. Displaying
 # the result does not change those records or the spectrum.
 _ = spectrum.plot()
@@ -38,6 +42,9 @@ masked = spectrum.copy()
 masked[int(peaks.sample_index[0]) - 1] = scp.MASKED
 with_missing = masked.characterize_peaks_1d(peaks.sample_index)
 with_missing
+
+# %%
+with_missing.rows[0]
 
 # %%
 

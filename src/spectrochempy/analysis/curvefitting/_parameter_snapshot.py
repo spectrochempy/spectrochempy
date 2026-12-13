@@ -11,6 +11,7 @@ are unavailable at first order. Joint matrices and linked intervals are absent.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import replace
 from types import MappingProxyType
 
 import numpy as np
@@ -89,13 +90,28 @@ class _ParameterEstimate:
     uncertainty_status: str
     source_reason: str | None = None
 
+    def __repr__(self):
+        from spectrochempy.analysis._base._fit_display import _parameter_estimate_text
+
+        return _parameter_estimate_text(self.__dict__.get("_display_name"), self)
+
+    def _repr_html_(self):
+        from spectrochempy.analysis._base._fit_display import _parameter_estimate_html
+
+        return _parameter_estimate_html(self.__dict__.get("_display_name"), self)
+
 
 @dataclass(frozen=True)
 class _ReadOnlyEstimates(Mapping):
     _entries: Mapping
 
     def __post_init__(self):
-        object.__setattr__(self, "_entries", MappingProxyType(dict(self._entries)))
+        entries = {}
+        for name, estimate in self._entries.items():
+            owned = replace(estimate)
+            object.__setattr__(owned, "_display_name", name)
+            entries[name] = owned
+        object.__setattr__(self, "_entries", MappingProxyType(entries))
 
     def __getitem__(self, name):
         return self._entries[name]

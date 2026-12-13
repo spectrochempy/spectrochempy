@@ -496,8 +496,12 @@ legacy result dictionaries. For example, after the two-peak fit above:
 
     result = opt.result
     width = result.params["p2_sigma"]
-    print(width.value, width.stderr, width.uncertainty_status)
-    print(width.unit, width.kind, width.source_reason)
+    width
+
+Display the selected record directly for its name, value, declared unit and
+readable uncertainty availability. Console output is concise. The numeric
+attributes retain their full precision and the status attributes retain their
+original codes; no parameter unit is inferred from its name.
 
 Each record exposes:
 
