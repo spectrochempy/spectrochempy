@@ -67,6 +67,11 @@ This offers a lot of flexibility in using NDDatasets that, we hope, will be usef
 
     NDDataset
 
+Some processing methods are documented under the corresponding public function
+rather than in the generated class summary. For example, ``dataset.savgol(...)`` uses the
+operation documented under :func:`savgol`; consult that function's reference
+for its parameters.
+
 
 Coordinates-related objects
 ===========================
