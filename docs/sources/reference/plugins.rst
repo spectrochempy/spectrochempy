@@ -56,6 +56,7 @@ Recommended public entry point:
     :nosignatures:
     :toctree: generated/
 
+    spectrochempy.carroucell.read
     spectrochempy.carroucell.read_carroucell
 
 IRIS plugin
