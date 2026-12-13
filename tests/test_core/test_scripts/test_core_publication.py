@@ -463,7 +463,7 @@ def test_prerelease_docs_use_native_build_and_display_the_version(monkeypatch):
         loader=DictLoader(
             {
                 "layout.html": layout,
-                "!layout.html": "{% block document %}{% endblock %}",
+                "!layout.html": "{% block docs_body %}Page body{% endblock %}",
             }
         ),
     )
@@ -474,6 +474,7 @@ def test_prerelease_docs_use_native_build_and_display_the_version(monkeypatch):
     )
     assert "release-candidate documentation for 1.5.0rc1" in html
     assert 'href="/stable/"' in html
+    assert html.count("Page body") == 1
 
 
 def test_live_release_must_keep_identity_and_prerelease_flag():
