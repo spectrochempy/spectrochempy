@@ -665,11 +665,20 @@ Apodization
 Smoothing, filtering, denoising
 ===============================
 
+See :doc:`smoothing_comparison` for reference-based comparison metrics and limits.
+
+.. toctree::
+   :hidden:
+
+   smoothing_comparison
+
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
     Filter
+    compare_smoothing
+    SmoothingComparison
     differentiate
     savgol
     smooth

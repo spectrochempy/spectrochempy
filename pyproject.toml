@@ -200,6 +200,7 @@ select = [
 exclude = ["~*"] # Exclude files and directories. "tests/**"
 
 [tool.ruff.lint.per-file-ignores]
+"src/spectrochempy/examples/processing/filtering/plot_compare_spectral_smoothers.py" = ["D205", "D400", "D415", "B018"]
 "tests/test_analysis/test_peakfinding/test_characterization_display.py" = ["S301"]
 "tests/test_analysis/test_curvefitting/test_python_result_snapshot.py" = ["S301"]
 "src/spectrochempy/examples/analysis/c_curvefitting/plot_complex_lorentzian.py" = ["D205", "D400", "D415"]
