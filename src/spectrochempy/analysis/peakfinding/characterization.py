@@ -34,9 +34,10 @@ class PeakCharacterizationResult:
     Per-peak measurements, group membership and structured provenance.
 
     Notebook and console displays show at most ten peaks with units and
-    readable width availability. ``rows`` retains the original dictionaries,
-    full precision and machine-readable status codes. Displaying a result does
-    not change its measurements or provenance.
+    readable width availability. Rows produced by the characterization methods
+    support individual notebook display through ``result.rows[index]``, while
+    retaining dictionary access, full precision and machine-readable status
+    codes. Displaying a result does not change its measurements or provenance.
     """
 
     rows: tuple
@@ -133,6 +134,13 @@ def _width_availability(status):
     if status is None:
         return "Unavailable"
     return _WIDTH_AVAILABILITY.get(status, str(status).replace("_", " ").capitalize())
+
+
+class _PeakCharacterizationRow(dict):
+    """A measurement dictionary with the collection's native notebook table."""
+
+    def _repr_html_(self):
+        return PeakCharacterizationResult((self,), (), ())._repr_html_()
 
 
 def _fraction(value):
@@ -433,7 +441,11 @@ def characterize_peaks_1d(dataset, indices, *, baseline=0.0, use_coord=True):
         },
         message="Characterized 1D peaks",
     )
-    return PeakCharacterizationResult(tuple(rows), (), tuple(history.history_entries))
+    return PeakCharacterizationResult(
+        tuple(_PeakCharacterizationRow(row) for row in rows),
+        (),
+        tuple(history.history_entries),
+    )
 
 
 def characterize_peaks_2d(dataset, peaks, *, threshold, radii, connectivity="face"):
@@ -560,5 +572,7 @@ def characterize_peaks_2d(dataset, peaks, *, threshold, radii, connectivity="fac
         message="Characterized 2D peaks",
     )
     return PeakCharacterizationResult(
-        tuple(rows), groups, tuple(labels.history_entries)
+        tuple(_PeakCharacterizationRow(row) for row in rows),
+        groups,
+        tuple(labels.history_entries),
     )

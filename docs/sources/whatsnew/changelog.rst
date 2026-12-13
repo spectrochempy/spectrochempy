@@ -19,6 +19,10 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Display individual calculated peak-characterization rows and named fitted
+  parameter estimates directly in notebooks. Preserve dictionary records,
+  full-precision values, declared units and uncertainty status codes.
+
 - Add ``complex_gaussian``, ``complex_voigt`` and ``complex_pseudovoigt``
   helpers with continuous absorption/dispersion conventions, explicit units
   and widths, signed height or area, and copied coordinates and masks.
