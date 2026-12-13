@@ -19,6 +19,10 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Add ``copy=True`` to dataset writers to preserve the source dataset while
+  returning the written path. Native writes retain their existing defaults
+  when this option is omitted (:pr:`2131`).
+
 - Add ``compare_smoothing`` and ``SmoothingComparison`` for named filter trials,
   retained spectra, reference-based metrics with units, explicit measurement
   windows and native notebook tables. Selection does not rerun filtering or
@@ -56,6 +60,11 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
+
+- Respect explicit ``overwrite`` in ``save_as`` and enforce native
+  ``overwrite=False`` at file creation, including concurrent creation of the
+  destination. Preserve legacy save defaults and clean native staging files
+  (:pr:`2131`).
 
 - Keep absolute phase targets in dataset metadata so successive ``pk()``
   calls, including after saving and reloading, apply only the required
