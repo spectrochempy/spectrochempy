@@ -106,3 +106,22 @@ def test_traitlets_reconfiguration_preserves_request(matrices, requested, setter
     fresh = scp.PCA(n_components=requested, svd_solver="full").fit(second)
     assert pca.n_components == fresh.n_components
     assert_allclose(pca.scores.data, fresh.scores.data)
+
+
+@pytest.mark.parametrize("requested", [0.999, 2, None, "mle"])
+def test_held_notifications_preserve_fitted_reporting(matrices, requested):
+    first, _ = matrices
+    pca = scp.PCA(n_components=requested, svd_solver="full").fit(first)
+    retained = pca.n_components
+    report = str(pca)
+    with pca.hold_trait_notifications():
+        assert pca.n_components == retained
+        assert pca.get_params()["n_components"] == requested
+        assert str(pca) == report
+        pca.printev()
+        pca.n_components = 0.9
+        assert pca.n_components == retained
+        assert pca.get_params()["n_components"] == 0.9
+        assert str(pca) == report
+    assert pca.get_params()["n_components"] == 0.9
+    assert pca.n_components == retained

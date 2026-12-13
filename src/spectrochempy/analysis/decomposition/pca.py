@@ -27,9 +27,14 @@ class _PCAComponentCount(tr.Union):
 
     def get(self, obj, cls=None):
         requested = super().get(obj, cls)
-        if obj._fitted and not obj._cross_validation_lock:
+        if obj._fitted:
             return obj._n_components
         return requested
+
+    def _cross_validate(self, obj, value):
+        if obj._cross_validation_lock:
+            value = super().get(obj)
+        return super()._cross_validate(obj, value)
 
 
 # ======================================================================================
