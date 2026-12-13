@@ -159,7 +159,7 @@ class PSD(BaseConfigurable):
     >>> result.in_phase
     >>> result.quadrature
     >>> result.amplitude
-    >>> result.phase
+    >>> result.phase_lag
     """
 
     # ----------------------------------------------------------------------------------

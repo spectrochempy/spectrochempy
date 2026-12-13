@@ -28,6 +28,8 @@ ROOT = Path(__file__).parents[3]
     ],
 )
 def test_context_banner_is_rendered_by_pydata_theme(tmp_path, context, expected):
+    pytest.importorskip("sphinx")
+    pytest.importorskip("pydata_sphinx_theme")
     from sphinx.application import Sphinx
 
     sources = tmp_path / "sources"
