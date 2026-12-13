@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from sklearn.base import clone
+from traitlets.config import Config
 
 import spectrochempy as scp
 from spectrochempy.utils._estimator import clone_unfitted
@@ -85,5 +86,23 @@ def test_other_parameter_update_and_failed_fit_keep_request(matrices):
     assert pca.get_params()["n_components"] == 0.999
     pca.fit(second)
     fresh = scp.PCA(n_components=0.999, svd_solver="full", whiten=True).fit(second)
+    assert pca.n_components == fresh.n_components
+    assert_allclose(pca.scores.data, fresh.scores.data)
+
+
+@pytest.mark.parametrize("requested", [0.9, 4, None, "mle"])
+@pytest.mark.parametrize("setter", ["held_attribute", "update_config"])
+def test_traitlets_reconfiguration_preserves_request(matrices, requested, setter):
+    first, second = matrices
+    pca = scp.PCA(n_components=0.999, svd_solver="full").fit(first)
+    assert pca.n_components == 2
+    if setter == "held_attribute":
+        with pca.hold_trait_notifications():
+            pca.n_components = requested
+    else:
+        pca.update_config(Config({"PCA": {"n_components": requested}}))
+    assert pca.get_params()["n_components"] == requested
+    pca.fit(second)
+    fresh = scp.PCA(n_components=requested, svd_solver="full").fit(second)
     assert pca.n_components == fresh.n_components
     assert_allclose(pca.scores.data, fresh.scores.data)
