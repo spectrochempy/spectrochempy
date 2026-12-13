@@ -32,10 +32,8 @@
 # Full details on the reaction and data acquisition conditions can be found in
 # :cite:t:`bijlsma:2001`.
 #
-# The data can be downloaded from the `Biosystems Data Analysis Group, University
-# of Amsterdam <http://www.bdagroup.nl/content/Downloads/datasets/datasets.php>`__.
-# For convenience, this dataset is also available in the SpectroChemPy test-data
-# directory as ``matlabdata/METING9.MAT``.
+# File: `matlabdata/METING9.MAT <https://github.com/spectrochempy/spectrochempy_data/blob/98b76457610cb706f02995a4f4841535c1b765d8/testdata/matlabdata/METING9.MAT>`_.
+# Source: Biosystems Data Analysis Group, University of Amsterdam.
 
 # %%
 # sphinx_gallery_thumbnail_number = 6
