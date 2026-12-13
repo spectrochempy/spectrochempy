@@ -12,6 +12,9 @@ Denoising a 2D Raman spectrum
 Reconstruct a Raman series with PCA, then compare one measured spectrum with
 its reconstruction. See the :doc:`denoising guide </userguide/processing/denoising>`
 for smoothing, spike removal and parameter choices.
+
+.. meta::
+   :gallery-methods: detrend, denoise, PCA
 """
 
 import spectrochempy as scp

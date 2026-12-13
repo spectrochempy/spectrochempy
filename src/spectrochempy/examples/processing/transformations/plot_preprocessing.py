@@ -15,6 +15,9 @@ relative amplitudes; it does not estimate a baseline or remove peaks.
 
 For normalization methods, scaling dimensions, MSC and training statistics,
 see the :doc:`transformation guide </userguide/processing/transformations>`.
+
+.. meta::
+   :gallery-methods: SNV
 """
 
 import spectrochempy as scp

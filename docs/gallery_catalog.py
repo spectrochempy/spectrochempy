@@ -13,6 +13,9 @@ from urllib.parse import quote
 
 from docutils import nodes
 
+from spectrochempy.lazyimport.api_methods import _LAZY_IMPORTS
+from spectrochempy.lazyimport.dataset_methods import _LAZY_DATASETS_IMPORTS
+
 
 def _scientific_metadata(notebook):
     methods = set()
@@ -30,19 +33,25 @@ def _scientific_metadata(notebook):
             ):
                 continue
             name = call.func.attr
-            namespace = ast.unparse(call.func.value).split(".")
-            if namespace[0] != "scp":
-                continue
-            if name[0].isupper() and name not in {"Coord", "NDDataset"}:
+            receiver = call.func.value
+            namespace = ast.unparse(receiver).split(".")
+            is_scp = namespace[0] == "scp"
+            api = _LAZY_IMPORTS if is_scp else _LAZY_DATASETS_IMPORTS
+            module = api.get(name, "")
+            scientific = module.startswith(
+                ("spectrochempy.analysis.", "spectrochempy.processing.")
+            )
+            plugin_class = is_scp and len(namespace) > 1 and name[0].isupper()
+            if scientific or plugin_class:
                 methods.add(name)
-            for keyword in call.keywords:
-                if (
-                    keyword.arg == "method"
-                    and isinstance(keyword.value, ast.Constant)
-                    and isinstance(keyword.value.value, str)
-                ):
-                    methods.add(keyword.value.value)
-            if name.startswith("read") and call.args:
+                for keyword in call.keywords:
+                    if (
+                        keyword.arg == "method"
+                        and isinstance(keyword.value, ast.Constant)
+                        and isinstance(keyword.value.value, str)
+                    ):
+                        methods.add(keyword.value.value)
+            if is_scp and name.startswith("read") and call.args:
                 arg = call.args[0]
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     datasets.add(arg.value)

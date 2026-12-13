@@ -35,6 +35,11 @@ def test_integrated_gallery_catalog():
     assert "Inspect the fitted outputs" in pca["sections"]
     smoothing = by_id["processing/filtering/plot_smoothing_window_size"]
     assert "savgol" in smoothing["methods"]
+    assert by_id["processing/transformations/plot_preprocessing"]["methods"] == ["SNV"]
+    denoising = by_id["processing/denoising/plot_denoising"]["methods"]
+    assert "PCA" in denoising
+    assert "pen" not in denoising
+    assert "Meta" not in by_id["analysis/a_decomposition/plot_pca_iris"]["methods"]
     iris = by_id["analysis/a_decomposition/plot_iris_intro"]
     assert iris["plugin"] == "spectrochempy-iris"
     assert iris["plugin"] in iris["requires"]

@@ -280,3 +280,21 @@ def test_catalog_from_external_manifest(monkeypatch, tmp_path):
     assert updated["notebook"] is None
     assert updated["methods"] == ["New method"]
     assert updated["requires"] == ["spectrochempy-external", "extra"]
+
+
+def test_catalog_recognizes_scientific_calls():
+    pytest.importorskip("docutils")
+    from docs.gallery_catalog import _scientific_metadata
+
+    source = (
+        "region.snv()\n"
+        "region.denoise()\n"
+        "scp.Meta()\n"
+        "scp.Filter(method='savgol')\n"
+        "scp.multiplot([region], method='lines')\n"
+        "scp.plot_multiple([region], method='pen')"
+    )
+    methods, _ = _scientific_metadata(
+        {"cells": [{"cell_type": "code", "source": source}]}
+    )
+    assert methods == ["Filter", "denoise", "savgol", "snv"]
