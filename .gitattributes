@@ -2,4 +2,5 @@
 
 docs/data/** -text -diff
 docs/data/README.md text diff
+docs/data/**/README.md text diff
 docs/data/manifest.json text diff
