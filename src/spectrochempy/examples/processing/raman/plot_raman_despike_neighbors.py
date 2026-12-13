@@ -6,8 +6,7 @@ Remove transient spikes from time-resolved Raman spectra.
 Use adjacent acquisitions to identify isolated positive spikes in operando
 Raman spectra on Cu/CeO₂ from the
 `Hoyer and Hess dataset <https://doi.org/10.5281/zenodo.13929684>`_.
-Documentation builds use the bundled data. Standalone runs retrieve the same
-file from ``spectrochempy_data`` if it is missing from the local data directory.
+File: ``ramandata/hoyer_hess_2024/Fig_2-a-c_raw-data.txt``.
 """
 
 # %%
