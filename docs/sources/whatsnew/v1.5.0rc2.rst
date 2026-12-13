@@ -685,3 +685,7 @@ Developer
   banners and align Core/NMR candidate navigation and search. Preserve
   existing API detail pages and historical section links
   (:pr:`2132`, :pr:`2134`, :pr:`2135`).
+
+* REL: Consolidate successive release candidates into cumulative notes, hide
+  previous candidates in the release index, and preserve final-only changes
+  when regenerating the final release notes (:pr:`2136`).
