@@ -1,0 +1,85 @@
+"""Requested PCA configuration survives fitting and cloning."""
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from sklearn.base import clone
+
+import spectrochempy as scp
+from spectrochempy.utils._estimator import clone_unfitted
+
+
+@pytest.fixture
+def matrices():
+    rng = np.random.default_rng(42)
+    first = rng.random((20, 2)) @ rng.random((2, 12))
+    second = rng.random((20, 12))
+    return first, second
+
+
+@pytest.mark.parametrize("requested", [0.999, 2, None, "mle"])
+def test_successive_fits_keep_requested_configuration(matrices, requested):
+    first, second = matrices
+    if requested is None:
+        second = second[:, :8]
+    pca = scp.PCA(n_components=requested, svd_solver="full").fit(first)
+    assert pca.get_params()["n_components"] == requested
+    assert pca.params()["n_components"] == requested
+    assert pca.result.parameters["n_components"] == requested
+    assert pca.result.diagnostics["n_components"] == pca.n_components
+    assert pca.n_components == pca.scores.shape[1]
+
+    pca.fit(second)
+    fresh = scp.PCA(n_components=requested, svd_solver="full").fit(second)
+    assert pca.n_components == fresh.n_components
+    assert_allclose(pca.scores.data, fresh.scores.data)
+    assert_allclose(pca.loadings.data, fresh.loadings.data)
+    assert pca.get_params()["n_components"] == requested
+    assert pca.result.parameters["n_components"] == requested
+
+
+@pytest.mark.parametrize("requested", [0.999, 2, None, "mle"])
+@pytest.mark.parametrize("setter", ["attribute", "set_params"])
+def test_explicit_reconfiguration_between_fits(matrices, requested, setter):
+    first, second = matrices
+    pca = scp.PCA(n_components=0.999, svd_solver="full").fit(first)
+    assert pca.n_components == 2
+    if setter == "attribute":
+        pca.n_components = requested
+    else:
+        assert pca.set_params(n_components=requested) is pca
+    assert pca.get_params()["n_components"] == requested
+    pca.fit(second)
+    fresh = scp.PCA(n_components=requested, svd_solver="full").fit(second)
+    assert pca.n_components == fresh.n_components
+    assert_allclose(pca.scores.data, fresh.scores.data)
+
+
+@pytest.mark.parametrize("requested", [0.999, 2, None, "mle"])
+@pytest.mark.parametrize("cloner", [clone, clone_unfitted])
+def test_clone_of_fitted_pca_uses_request(matrices, requested, cloner):
+    first, second = matrices
+    pca = scp.PCA(n_components=requested, svd_solver="full").fit(first)
+    copied = cloner(pca)
+    assert copied.get_params()["n_components"] == requested
+    assert not copied._fitted
+    copied.fit(second)
+    fresh = scp.PCA(n_components=requested, svd_solver="full").fit(second)
+    assert copied.n_components == fresh.n_components
+    assert_allclose(copied.scores.data, fresh.scores.data)
+
+
+def test_other_parameter_update_and_failed_fit_keep_request(matrices):
+    first, second = matrices
+    pca = scp.PCA(n_components=0.999, svd_solver="full").fit(first)
+    pca.set_params(whiten=True)
+    assert pca.n_components == 0.999
+    assert pca.get_params()["n_components"] == 0.999
+    with pytest.raises(ValueError):
+        pca.fit(np.full((20, 12), np.nan))
+    assert pca.n_components == 0.999
+    assert pca.get_params()["n_components"] == 0.999
+    pca.fit(second)
+    fresh = scp.PCA(n_components=0.999, svd_solver="full", whiten=True).fit(second)
+    assert pca.n_components == fresh.n_components
+    assert_allclose(pca.scores.data, fresh.scores.data)
