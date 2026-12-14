@@ -7,9 +7,11 @@
 # ruff: noqa
 
 __all__ = [
+    "comparison",
     "denoise",
     "filter",
 ]
 
+from . import comparison
 from . import denoise
 from . import filter

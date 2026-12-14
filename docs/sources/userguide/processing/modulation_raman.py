@@ -22,8 +22,7 @@
 # coefficients from the same operando
 # Raman experiment on Cu/CeO₂. The raw spectra are from the
 # `Hoyer and Hess dataset <https://doi.org/10.5281/zenodo.13929684>`_.
-# Documentation builds use the bundled data. Standalone runs retrieve the same
-# file from ``spectrochempy_data`` if it is missing from the local data directory.
+# File: ``ramandata/hoyer_hess_2024/Fig_2-a-c_raw-data.txt``.
 
 # %% [raw] raw_mimetype="text/restructuredtext"
 # Read the time-resolved spectra

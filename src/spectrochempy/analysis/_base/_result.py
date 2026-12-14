@@ -286,6 +286,8 @@ class FitResult(ResultBase):
         linked), ``stderr``, ``uncertainty_status`` and ``source_reason``.
         Values and errors are magnitudes in declared units; ``unit=None``
         means no explicit unit contract. Free errors match :attr:`stderr`.
+        Display ``result.params[name]`` directly for a named notebook table or
+        a concise console view without changing these values or status codes.
         Qualified linked errors are local first-order approximations, not
         confidence intervals. Unavailable errors are ``None``, with a status
         and, for an unavailable source, a reason.

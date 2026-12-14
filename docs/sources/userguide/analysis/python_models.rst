@@ -496,8 +496,12 @@ legacy result dictionaries. For example, after the two-peak fit above:
 
     result = opt.result
     width = result.params["p2_sigma"]
-    print(width.value, width.stderr, width.uncertainty_status)
-    print(width.unit, width.kind, width.source_reason)
+    width
+
+Display the selected record directly for its name, value, declared unit and
+readable uncertainty availability. Console output is concise. The numeric
+attributes retain their full precision and the status attributes retain their
+original codes; no parameter unit is inferred from its name.
 
 Each record exposes:
 
@@ -701,8 +705,7 @@ For example, with a 1D dataset ``ds``:
     opt = scp.Optimize(
         model=model, params=params, bounds_mode="native"
     ).fit(ds)
-    print(opt.result.fitted_parameters)
-    print(opt.result.diagnostics)
+    opt.result
 
 With linear declarations, native mode optimizes physical free magnitudes;
 log declarations use the solver coordinates described above. Both use bounded
@@ -798,8 +801,6 @@ For example, for ``ds`` with coordinates in ms and observations in mV:
         ),
     )
     opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
-    print(opt.result.fitted_parameters)
-    print(opt.result.parameter_names, opt.result.parameter_units)
     _ = opt.plot()
     opt.result
 

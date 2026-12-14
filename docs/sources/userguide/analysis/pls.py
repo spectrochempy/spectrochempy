@@ -59,8 +59,9 @@ import spectrochempy as scp
 # ## Loading of the dataset
 # Here we show how PLSRegression is implemented in Scpy on a dataset consisting of 80 samples of corn measured
 # on 3 different NIR spectrometers, together with moisture, oil,
-# protein and starch values for each of the samples. This dataset (and others) can be loaded from
-# [Eigenvector data](https://www.eigenvector.com/data/).
+# protein and starch values for each of the samples.
+#
+# File: `corn.mat`. Source: [Eigenvector data](https://www.eigenvector.com/data/).
 # %% tags=["requires-corn"]
 A = scp.read(
     "https://www.eigenvector.com/data/Corn/corn.mat",

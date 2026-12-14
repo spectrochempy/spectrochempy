@@ -109,16 +109,7 @@ fit = scp.Optimize(
     },
 ).fit(spectrum)
 result = fit.result
-print("Converged:", result.diagnostics["success"])
-print("Varying parameters:", result.diagnostics["n_varying_parameters"])
-for component in result.peaks:
-    print(
-        "Center:",
-        component["axes"]["x"]["parameters"]["center"],
-        "Hz; tau:",
-        component["axes"]["y"]["parameters"]["tau"],
-        "s",
-    )
+result
 
 # %% [markdown]
 # ## Inspect the complete fit

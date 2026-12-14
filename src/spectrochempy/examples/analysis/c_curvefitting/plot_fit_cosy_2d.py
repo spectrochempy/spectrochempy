@@ -108,13 +108,7 @@ result = (
 # Four nonlinear parameters and three projected amplitudes count as seven
 # estimated parameters. The retained Jacobian has four profiled columns;
 # joint covariance is unavailable with reason ``profiled_amplitudes``.
-print(f"Converged: {result.diagnostics['success']}")
-print(f"Residual RMS: {result.diagnostics['rmse']:.4f} (noise SD: 0.005)")
-for name, value in result.fitted_parameters.items():
-    print(f"{name}: {value:.3f}; injected: {truth[name]:.3f} Hz")
-for name, value in result.amplitudes.items():
-    print(f"{name}: {value:.3f}")
-print(f"Covariance: {result.diagnostics['covariance_reason']}")
+result
 
 # %%
 # Compare the signed contours on a common scale

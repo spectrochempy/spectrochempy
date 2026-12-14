@@ -383,3 +383,49 @@ def test_canonical_root_survives_declared_roundtrip_outside_domain():
     result, snap = opt._result_with_parameter_snapshot()
     assert snap.params["height"].value == result.fitted_parameters["height"]
     assert snap.params["height"].uncertainty_status == "constant_relation"
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_public_selected_estimate_renders_with_bound_name_and_survives_copy(typed):
+    from dataclasses import asdict
+    from dataclasses import fields
+    from pickle import dumps
+    from pickle import loads
+
+    model, params = model_and_params(typed)
+    dataset = data()
+    if typed:
+        dataset.units = "V"
+        dataset.x.units = "s"
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native")
+        .fit(dataset)
+        .result
+    )
+    estimate = result.params["p_gain"]
+    original = asdict(estimate)
+    html = estimate._repr_html_()
+    assert "p_gain" in html
+    assert "local first-order approximation" in html
+    if typed:
+        assert estimate.unit == scp.ur.mV / scp.ur.s
+        assert format(estimate.unit, "~") in html
+    else:
+        assert estimate.unit is None and "not declared" in html
+    assert "p_gain" in repr(estimate)
+    assert asdict(estimate) == original
+    assert [field.name for field in fields(estimate)] == [
+        "value",
+        "unit",
+        "kind",
+        "stderr",
+        "uncertainty_status",
+        "source_reason",
+    ]
+    for restored in (deepcopy(result), loads(dumps(result))):
+        selected = restored.params["p_gain"]
+        assert asdict(selected) == original
+        assert selected._repr_html_() == html
+        with pytest.raises(FrozenInstanceError):
+            selected.value = 0
+    assert estimate.value == result.fitted_parameters["p_gain"]

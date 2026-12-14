@@ -8,9 +8,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import textwrap
+from functools import partial
 from pathlib import Path
+from urllib.parse import urljoin
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -19,6 +23,7 @@ CONF_PATH = REPO_ROOT / "docs" / "conf.py"
 
 
 def _load_docs_conf(monkeypatch):
+    pytest.importorskip("sphinx")
     for key in ("SCPY_CORN_DATA", "SCPY_CORN_ZIP", "SCPY_CORN_SYNTHETIC"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SPHINX_PATTERN", "index")
@@ -31,7 +36,7 @@ def _load_docs_conf(monkeypatch):
     return module
 
 
-def _write_external_plugin_manifest(root: Path) -> Path:
+def _write_external_plugin_manifest(root: Path, *, include_section=True) -> Path:
     examples = root / "examples"
     source = examples / "core" / "c_importer" / "plot_external_reader.py"
     source.parent.mkdir(parents=True)
@@ -67,12 +72,15 @@ def _write_external_plugin_manifest(root: Path) -> Path:
 
             [[examples]]
             path = "core/c_importer/plot_external_reader.py"
-            section = "Import / Export"
-            section_ref = "examples-importer-index"
             """
         ).lstrip(),
         encoding="utf-8",
     )
+    if include_section:
+        with manifest.open("a", encoding="utf-8") as stream:
+            stream.write(
+                'section = "Import / Export"\nsection_ref = "examples-importer-index"\n'
+            )
     return manifest
 
 
@@ -196,3 +204,99 @@ def test_gallery_closes_remote_fixture_transport(monkeypatch, tmp_path):
         assert requests.get is original
     finally:
         conf.close_corn_inputs(None, None)
+
+
+def test_catalog_from_external_manifest(monkeypatch, tmp_path):
+    sphinx = pytest.importorskip("sphinx.application")
+    pytest.importorskip("sphinx_gallery.gen_gallery")
+    nbformat = pytest.importorskip("nbformat")
+    conf = _load_docs_conf(monkeypatch)
+    manifest = _write_external_plugin_manifest(
+        tmp_path / "plugin", include_section=False
+    )
+    monkeypatch.setenv("SCP_PLUGIN_GALLERY_MANIFESTS", str(manifest))
+    entries = conf._load_plugin_gallery_entries()
+    staged = tmp_path / "staged"
+    conf._stage_manifest_examples(staged, entries[-1:])
+
+    root = tmp_path / "src"
+    gallery = root / "gallery" / "auto_examples_core" / "c_importer"
+    gallery.mkdir(parents=True)
+    (root / "conf.py").write_text('project = "test"\nrelease = "1.5.0rc2"\n')
+    (root / "index.rst").write_text(
+        "Gallery\n=======\n\n.. toctree::\n\n"
+        "   gallery/auto_examples_core/c_importer/plot_external_reader\n"
+    )
+    identifier = "core/c_importer/plot_external_reader"
+    script = (staged / identifier).with_suffix(".py")
+    (script.parent / "README.txt").write_text("Importers\n=========\n")
+    rst = gallery / script.with_suffix(".rst").name
+    output = tmp_path / "candidate"
+
+    def build(*, generate=False):
+        overrides = {}
+        if generate:
+            overrides = {
+                "extensions": ["sphinx_gallery.gen_gallery"],
+                "sphinx_gallery_conf": {
+                    "examples_dirs": str(script.parent),
+                    "gallery_dirs": str(gallery.relative_to(root)),
+                    "plot_gallery": False,
+                    "backreferences_dir": None,
+                },
+            }
+        app = sphinx.Sphinx(
+            root, root, output, tmp_path / "doctrees", "html", confoverrides=overrides
+        )
+        app.connect(
+            "build-finished",
+            partial(conf.write_catalog, gallery_root="gallery", plugins=entries),
+        )
+        app.build()
+
+    build(generate=True)
+    catalog = json.loads((output / "gallery.json").read_text())
+    (example,) = catalog["examples"]
+    assert example["id"] == identifier
+    assert example["plugin"] == "spectrochempy-external"
+    assert example["requires"] == ["spectrochempy-external"]
+    assert example["section"] == "Importers"
+    assert example["methods"] is None
+    assert example["datasets"] == ["irdata/nh4y-activation.spg"]
+    url = urljoin("https://docs.example/candidate/gallery.json", example["notebook"])
+    assert urlsplit(url).path.startswith("/candidate/_downloads/")
+    path = tmp_path / urlsplit(url).path.lstrip("/")
+    notebook = nbformat.read(path, as_version=4)
+    assert any("scp.read(" in cell.source for cell in notebook.cells)
+
+    rst.write_text(
+        "Updated title\n=============\n\nRead spectra.\n\n"
+        ".. meta::\n   :gallery-methods: New method\n   :gallery-requires: extra\n"
+    )
+    build()
+    (updated,) = json.loads((output / "gallery.json").read_text())["examples"]
+    assert updated["id"] == identifier
+    assert updated["title"] == "Updated title"
+    assert updated["notebook"] is None
+    assert updated["methods"] == ["New method"]
+    assert updated["requires"] == ["spectrochempy-external", "extra"]
+
+
+def test_catalog_recognizes_scientific_calls():
+    pytest.importorskip("docutils")
+    from docs.gallery_catalog import _scientific_metadata
+
+    source = (
+        "scp.snv(region)\n"
+        "scp.denoise(region)\n"
+        "scp.autoscale(region)\n"
+        "ax.autoscale(enable=True, axis='y')\n"
+        "scp.Meta()\n"
+        "scp.Filter(method='savgol')\n"
+        "scp.multiplot([region], method='lines')\n"
+        "scp.plot_multiple([region], method='pen')"
+    )
+    methods, _ = _scientific_metadata(
+        {"cells": [{"cell_type": "code", "source": source}]}
+    )
+    assert methods == ["Filter", "autoscale", "denoise", "savgol", "snv"]

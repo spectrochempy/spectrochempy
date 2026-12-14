@@ -47,12 +47,15 @@ function setup({version = 'latest', registry = plugins, enabled = true, late = f
   return {calls, shown, config, event};
 }
 
-for (const version of ['latest', 'stable', '1.4.0']) {
+for (const [version, nmrVersion] of [
+  ['latest', 'latest'], ['stable', 'stable'], ['1.4.0', 'stable'],
+  ['prerelease', 'prerelease'],
+]) {
   test(`Search includes Core and NMR with explicit ${version} versions`, () => {
     const {calls, config} = setup({version});
     const search = calls[0].addons.search;
     assert.equal(search.default_filter,
-      `project:spectrochempy/${version} project:spectrochempy-nmr/${version === 'latest' ? 'latest' : 'stable'}`);
+      `project:spectrochempy/${version} project:spectrochempy-nmr/${nmrVersion}`);
     assert.deepEqual(Array.from(search.filters, f => f[0]), ['Core', 'NMR']);
     assert.ok(search.filters.every(f => f[2] === false));
     assert.equal(config.addons.search.filters.length, 0);

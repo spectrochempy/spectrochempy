@@ -2,51 +2,47 @@
 
 .. currentmodule:: spectrochempy
 
-
 ####################
 Public API reference
 ####################
 
-The `SpectroChemPy` :term:`API` publicly exposes many objects and functions.
-They are listed below exhaustively.
-What is not listed here is reserved for developers and should not normally be necessary for normal use of `SpectroChemPy` .
+Browse the public objects by task. For a shorter overview, use :doc:`navigation`;
+optional packages have their own :doc:`plugin reference <plugins>`.
+The tables link to signatures, parameters and results. Dataset methods may
+share the reference of their corresponding function; aliases and constants
+are not all separate entries in this catalog.
 
-.. contents:: Table of Contents
-   :backlinks: none
+.. _table-of-contents:
 
-***************
+.. contents:: Browse by task
+   :local:
+   :depth: 1
+
+
+.. _api-data:
+
+***************************
+Data, coordinates and units
+***************************
+
+Start with the :doc:`dataset guide </userguide/objects/dataset/dataset>` for dimensions, coordinates, units and masks.
+
+
 Loading the API
-***************
-
-To use the API, you must import it using one of the following syntax:
+===============
 
 .. ipython:: python
 
-    import spectrochempy as scp  # Recommended!
-    nd = scp.NDDataset()
+    import spectrochempy as scp
 
-.. ipython:: python
+    dataset = scp.NDDataset([1.0, 2.0, 3.0])
 
-    from spectrochempy import NDDataset
-    from spectrochempy import *  # strongly discouraged
-    nd = NDDataset()
-
-With the second syntax, as often in python, the access to objects/functions can be greatly simplified. For example,
-we can use `NDDataset` without a prefix instead of `scp.NDDataset` which is the first syntax) but there is always a risk
-of overwriting some variables or functions already present in the namespace. Therefore, the first syntax is generally
-highly recommended.
-
-However instead of the second syntax, one can always use the following way to import objects or functions:
-
-.. ipython:: python
-
-    from spectrochempy import NDDataset
-    nd = NDDataset()
+Use the ``scp`` prefix to keep public names separate from notebook variables.
 
 
-********************
+
 The NDDataset Object
-********************
+====================
 
 The `NDDataset` is the main object use by `SpectroChemPy` .
 
@@ -67,6 +63,11 @@ This offers a lot of flexibility in using NDDatasets that, we hope, will be usef
 
     NDDataset
 
+Some processing methods are documented under the corresponding public function
+rather than in the generated class summary. For example, ``dataset.savgol(...)`` uses the
+operation documented under :func:`savgol`; consult that function's reference
+for its parameters.
+
 
 Coordinates-related objects
 ===========================
@@ -83,16 +84,15 @@ All coordinates of a `NDDataset` are grouped in a particular object: `CoordSet`.
     CoordSet
 
 
-******************
 Creating NDDataset
-******************
+==================
 
 Use ``NDDataset.random()`` to create a dataset of uniformly distributed
 random samples:
 
 .. ipython:: python
 
-    X = NDDataset.random((4, 4), seed=42)
+    X = scp.NDDataset.random((4, 4), seed=42)
 
 If the values already come from NumPy, pass the array to the
 ``NDDataset`` constructor:
@@ -101,7 +101,7 @@ If the values already come from NumPy, pass the array to the
 
     import numpy as np
     values = np.arange(16).reshape(4, 4)
-    nd = NDDataset(values)
+    nd = scp.NDDataset(values)
 
 
 (see the :ref:`user_guide` for a large set of examples on how to use this constructor.)
@@ -154,6 +154,7 @@ Creation from numerical ranges
     logspace
     geomspace
 
+
 Select data in a NDDataset
 ==========================
 
@@ -163,9 +164,218 @@ Select data in a NDDataset
 
     take
 
-*************
-Import/export
-*************
+
+Transpose-like operations
+=========================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    transpose
+    swapdims
+
+
+Changing number of dimensions
+=============================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    squeeze
+
+
+Changing type
+=============
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+     set_complex
+
+
+Joining or splitting datasets
+=============================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    concatenate
+    stack
+
+
+Indexing
+========
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    diag
+    diagonal
+    take
+
+
+Sorting
+========
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    sort
+
+
+Minimum and maximum
+===================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    argmin
+    argmax
+    coordmin
+    coordmax
+    amin
+    amax
+    min
+    max
+    ptp
+
+
+Clipping and rounding
+=====================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    clip
+    around
+    round
+
+
+Algebra
+========
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    dot
+
+
+Logic functions
+===============
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    all
+    any
+
+
+Complex
+========
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    conj
+    conjugate
+    abs
+    absolute
+
+
+Masks
+=====
+
+``MASKED`` and ``NOMASK`` are the public sentinels used to set and represent
+dataset masks. ``MaskedArray`` and ``MaskedConstant`` retain their NumPy identities for
+interoperability; routine workflows should keep data in `NDDataset`. See
+:ref:`reference_units_masks` for their SpectroChemPy roles and verified examples.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    remove_masks
+
+
+Units manipulation
+==================
+
+``ur`` is the unit registry configured by SpectroChemPy; ``Unit`` and ``Quantity`` use
+that registry while retaining their Pint identities. ``DimensionalityError`` is the
+original Pint exception class retained for interoperability. See
+:ref:`reference_units_masks` for project-specific construction, conversion, mutation,
+dimensionless-value, and error-handling guidance.
+
+.. toctree::
+   :hidden:
+
+   units_and_masks
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    Unit
+    Quantity
+    DimensionalityError
+    to
+    to_base_units
+    to_reduced_units
+    ito
+    ito_base_units
+    ito_reduced_units
+    is_units_compatible
+
+
+Mathematical operations
+=======================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    mc
+    ps
+
+
+Statistical operations
+======================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    mean
+    average
+    rms
+    std
+    sum
+    cumsum
+    var
+
+
+.. _import-export:
+
+
+.. _api-io:
+
+*****************************
+Reading, writing and projects
+*****************************
+
+See the :doc:`import and export guide </userguide/importexport/index>` for format selection and saving workflows.
+
 
 Import a NDDataset from external source
 =======================================
@@ -184,11 +394,11 @@ readers preserve SOC provenance and their established multi-file defaults.
 The :doc:`reader catalog </userguide/importexport/readers>` lists formats,
 explicit readers and required plugins. With ``spectrochempy-nmr`` installed,
 use `scp.nmr.read(...)
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read.html>`_ for NMR format detection.
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read.html>`_ for NMR format detection.
 The compatibility aliases `scp.read_topspin()
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_topspin.html>`_
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_topspin.html>`_
 and `scp.read_agilent()
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_agilent.html>`_
+<{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_agilent.html>`_
 are documented in the plugin API. The ``read_perkinelmer`` alias
 requires ``spectrochempy-perkinelmer``.
 
@@ -224,8 +434,23 @@ requires ``spectrochempy-perkinelmer``.
     load_iris
     download_nist_ir
 
+
 Export a NDDataset
 ==================
+
+To write a dataset while preserving its in-memory name, filename and contents,
+use the optional ``copy=True`` flag::
+
+    path = scp.write(dataset, "spectrum-copy.scp", copy=True, overwrite=False)
+
+``dataset.write(...)`` accepts the same options. The result remains a file path.
+By default, ``copy=False`` preserves the existing behavior: a successful native
+write updates the dataset name and filename. ``save()`` and ``save_as()`` save
+and update the current object, replacing an existing file by default;
+``overwrite=False`` explicitly refuses replacement. Native no-overwrite writes
+use exclusive creation, including when another writer creates the destination
+after the preliminary check. This does not guarantee transactional output if
+writing is interrupted.
 
 .. autosummary::
     :nosignatures:
@@ -256,9 +481,24 @@ Scientific reporting
     reporting.render_dataset_markdown
 
 
+Project management
+==================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    Project
+
+
+.. _api-plotting:
+
 ********
 Plotting
 ********
+
+See the :doc:`plotting guide </userguide/plotting/index>` for figure types and layout.
+
 
 .. autosummary::
     :nosignatures:
@@ -304,50 +544,16 @@ Plotting
     plot_parity
 
 
-**********
-Processing
-**********
-
-Transpose-like operations
-=========================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    transpose
-    swapdims
+.. _processing:
 
 
-Changing number of dimensions
-=============================
+.. _api-processing:
 
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
+*******************
+Spectral processing
+*******************
 
-    squeeze
-
-
-Changing type
-==============
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-     set_complex
-
-
-Joining or splitting datasets
-=============================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    concatenate
-    stack
+See the :doc:`processing guide </userguide/processing/index>` for worked workflows.
 
 
 Chemometric preprocessing
@@ -378,183 +584,9 @@ Chemometric preprocessing
     SpectralWindowTransformer
     SavGolTransformer
 
-Indexing
-========
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    diag
-    diagonal
-    take
-
-
-Sorting
-=======
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    sort
-
-
-Minimum and maximum
-===================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    argmin
-    argmax
-    coordmin
-    coordmax
-    amin
-    amax
-    min
-    max
-    ptp
-
-
-Clipping and rounding
-=====================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    clip
-    around
-    round
-
-
-Algebra
-=======
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    dot
-    SVD
-    LSTSQ
-    NNLS
-
-
-Logic functions
-================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    all
-    any
-
-
-Sums, integral, difference
-==========================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    sum
-    cumsum
-    trapezoid
-    simpson
-    integrate_region
-    RegionIntegrationResult
-
-
-Complex
-=======
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    conj
-    conjugate
-    abs
-    absolute
-
-
-Masks
-=====
-
-``MASKED`` and ``NOMASK`` are the public sentinels used to set and represent
-dataset masks. ``MaskedArray`` and ``MaskedConstant`` retain their NumPy identities for
-interoperability; routine workflows should keep data in `NDDataset`. See
-:ref:`reference_units_masks` for their SpectroChemPy roles and verified examples.
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    remove_masks
-
-
-Units manipulation
-===================
-
-``ur`` is the unit registry configured by SpectroChemPy; ``Unit`` and ``Quantity`` use
-that registry while retaining their Pint identities. ``DimensionalityError`` is the
-original Pint exception class retained for interoperability. See
-:ref:`reference_units_masks` for project-specific construction, conversion, mutation,
-dimensionless-value, and error-handling guidance.
-
-.. toctree::
-   :hidden:
-
-   units_and_masks
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    Unit
-    Quantity
-    DimensionalityError
-    to
-    to_base_units
-    to_reduced_units
-    ito
-    ito_base_units
-    ito_reduced_units
-    is_units_compatible
-
-
-Mathematical operations
-=======================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    mc
-    ps
-
-
-Statistical operations
-=======================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    mean
-    average
-    rms
-    std
-    sum
-    var
-
 
 Baseline correction
-====================
+===================
 
 The :class:`Baseline` models ``arpls`` and ``aspls`` provide explicitly selected
 reweighted corrections for finite real unmasked spectra on regular grids.
@@ -574,7 +606,7 @@ See :doc:`/userguide/processing/reweighted_baseline` for parameters and limits.
 
 
 Fourier transform
-==================
+=================
 
 .. autosummary::
     :nosignatures:
@@ -590,7 +622,7 @@ Fourier transform
 
 
 Phasing
-=======
+========
 
 .. autosummary::
     :nosignatures:
@@ -602,6 +634,9 @@ Phasing
 
 Time-domain processing
 ======================
+
+
+
 
 Offset correction
 -----------------
@@ -663,11 +698,20 @@ Apodization
 Smoothing, filtering, denoising
 ===============================
 
+See :doc:`smoothing_comparison` for reference-based comparison metrics and limits.
+
+.. toctree::
+   :hidden:
+
+   smoothing_comparison
+
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
     Filter
+    compare_smoothing
+    SmoothingComparison
     differentiate
     savgol
     smooth
@@ -687,48 +731,77 @@ Alignment, interpolation
     interpolate
 
 
-Miscellaneous
-=============
+.. _utilities:
+
+
+.. _api-fitting:
+
+******************************
+Peaks, integration and fitting
+******************************
+
+Start with the :doc:`fitting guide </userguide/analysis/fitting_index>`. Sampled profile functions and composable models serve different roles; the model classes and parameter declarations are listed with :class:`Optimize`.
+
+
+Find peaks
+==========
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    pipe
+    find_peaks
+    PeakFindingResult
+    PeakTable
+    characterize_peaks_1d
+    characterize_peaks_2d
+    PeakCharacterizationResult
 
 
-********
-Analysis
-********
+.. _sums-integral-difference:
 
 
-Pipeline composition
-====================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    Pipeline
-    Pipeline.evaluate
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-    :template: autosummary/result-class.rst
-
-    RegressionEvaluationResult
-
-
-Linear regression
-=================
+Integration
+===========
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    LSTSQ
-    NNLS
+    trapezoid
+    simpson
+    integrate_region
+    integrate_regions
+    RegionIntegrationResults
+    RegionIntegrationResult
+
+
+Lineshape models
+================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    polynomial
+    gaussian
+    gaussianmodel
+    lorentzian
+    complex_lorentzian
+    complex_gaussian
+    complex_voigt
+    complex_pseudovoigt
+    lorentzianmodel
+    pseudovoigt
+    pseudovoigtmodel
+    voigt
+    voigtmodel
+    asymmetricvoigt
+    asymmetricvoigtmodel
+    sigmoid
+    sigmoidmodel
+    polynomialbaseline
+    simulate_peaks
 
 
 Non-linear optimization and curve fit
@@ -765,76 +838,50 @@ The returned fit result and its named Python 1D estimates are documented in
 
     fit_result
 
-Partial Least Square regression
-===============================
+
+Segmentation
+============
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    PLSRegression
+    segment_regions
 
-Supervised cross-validation
-============================
 
-``cross_validate`` evaluates one fixed PLS or PLS-ending Pipeline
-configuration. It does not perform hyperparameter search or nested
-cross-validation. ``KFold``, ``GroupKFold``, and ``LeaveOneOut`` are thin,
-documented SpectroChemPy subclasses of the corresponding scikit-learn classes.
-They reuse scikit-learn's partitioning algorithms to produce fold positions,
-while ``cross_validate`` handles ``NDDataset`` alignment and ``sample_dim``,
-fold-local estimator cloning and preprocessing, out-of-fold predictions, and
-metrics. The original scikit-learn classes remain accepted explicitly.
-
-``KFold`` partitions observations into folds, with optional shuffling and a
-reproducible random seed. ``GroupKFold`` keeps each supplied group entirely in
-calibration or validation within a fold. ``LeaveOneOut`` validates one
-observation per fold. Calling a splitter's ``split`` method directly requires
-an array-like input appropriate for scikit-learn; the splitter alone does not
-interpret ``NDDataset`` dimensions or coordinates.
+Kinetics
+========
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    cross_validate
-    KFold
-    GroupKFold
-    LeaveOneOut
+    ActionMassKinetics
+    PFR
 
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-    :template: autosummary/result-class.rst
 
-    CrossValidationResult
+.. _analysis:
 
-Two-dimensional correlation spectroscopy
-=========================================
 
-``correlation_spectroscopy`` calculates synchronous and asynchronous maps from a
-two-dimensional spectral series. The perturbation coordinate must be real and
-strictly monotonic. Unevenly spaced perturbation values, such as a missing
-acquisition or variable pressure or temperature steps, are handled with the
-trapezoidal weights of Noda (2003), without interpolation. A coordinate
-classified as linear by ``Coord`` is treated as equally spaced; its
-``sigdigits`` and ``linearize_below`` settings determine how near-linear source
-coordinates are normalized. A default ``Coord`` uses ``linearize_below=0.1``;
-set a stricter value when source deviations must be taken into account. The
-asynchronous sign follows the perturbation order.
+.. _api-multivariate:
 
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-    :template: autosummary/result-class.rst
+**************************************
+Multivariate analysis and correlations
+**************************************
 
-    Correlation2DResult
+See the :doc:`analysis guide </userguide/analysis/index>` for method selection and scientific examples. Result containers are listed with the operation that produces them.
+
+
+Singular value decomposition and Principal component analysis
+=============================================================
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    correlation_spectroscopy
+    PCA
+    SVD
+
 
 Evolving factor analysis
 ========================
@@ -845,6 +892,17 @@ Evolving factor analysis
 
     EFA
 
+
+SIMPLe to use Interactive Self-modeling Mixture Analysis
+========================================================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    SIMPLISMA
+
+
 Multivariate Curve Resolution - Alternating Least Squares
 =========================================================
 
@@ -853,6 +911,7 @@ Multivariate Curve Resolution - Alternating Least Squares
     :toctree: generated/
 
     MCRALS
+
 
 MCRALS Constraints
 ==================
@@ -887,6 +946,7 @@ Import them from the :mod:`spectrochempy.analysis.constraints` submodule::
     analysis.constraints.Unimodal
     analysis.constraints.ZeroRegion
 
+
 Independent Component Analysis
 ==============================
 
@@ -895,6 +955,7 @@ Independent Component Analysis
     :toctree: generated/
 
     FastICA
+
 
 Non-Negative Matrix Factorization
 =================================
@@ -905,24 +966,34 @@ Non-Negative Matrix Factorization
 
     NMF
 
-Singular value decomposition and Principal component analysis
-=============================================================
+
+Two-dimensional correlation spectroscopy
+========================================
+
+``correlation_spectroscopy`` calculates synchronous and asynchronous maps from a
+two-dimensional spectral series. The perturbation coordinate must be real and
+strictly monotonic. Unevenly spaced perturbation values, such as a missing
+acquisition or variable pressure or temperature steps, are handled with the
+trapezoidal weights of Noda (2003), without interpolation. A coordinate
+classified as linear by ``Coord`` is treated as equally spaced; its
+``sigdigits`` and ``linearize_below`` settings determine how near-linear source
+coordinates are normalized. A default ``Coord`` uses ``linearize_below=0.1``;
+set a stricter value when source deviations must be taken into account. The
+asynchronous sign follows the perturbation order.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
+    Correlation2DResult
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    PCA
-    SVD
+    correlation_spectroscopy
 
-SIMPLe to use Interactive Self-modeling Mixture Analysis
-========================================================
-
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    SIMPLISMA
 
 Phase Sensitive Detection
 =========================
@@ -932,82 +1003,120 @@ Phase Sensitive Detection
     :toctree: generated/
 
     PSD
+    PSDResult
 
-Utilities
-=========
 
-Lineshape models
-----------------
+.. _api-validation:
 
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
+************************************
+Pipelines, regression and validation
+************************************
 
-    polynomial
-    gaussian
-    gaussianmodel
-    lorentzian
-    lorentzianmodel
-    pseudovoigt
-    pseudovoigtmodel
-    voigt
-    voigtmodel
-    asymmetricvoigt
-    asymmetricvoigtmodel
-    sigmoid
-    sigmoidmodel
-    polynomialbaseline
-    simulate_peaks
+See the :doc:`Pipeline guide </userguide/analysis/pipeline>` for composition, evaluation and validation. Reusable preprocessing transformers are listed under :ref:`api-processing`.
 
-Find peaks
-----------
+
+Pipeline composition
+====================
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    find_peaks
-    PeakFindingResult
-    PeakTable
-    characterize_peaks_1d
-    characterize_peaks_2d
-    PeakCharacterizationResult
+    Pipeline
+    Pipeline.evaluate
 
-Segmentation
-------------
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
+    RegressionEvaluationResult
+
+
+Linear regression
+=================
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    segment_regions
+    LSTSQ
+    NNLS
 
-Kinetics
---------
 
-.. autosummary::
-    :nosignatures:
-    :toctree: generated/
-
-    ActionMassKinetics
-    PFR
-
-********************
-Project management
-********************
+Partial Least Square regression
+===============================
 
 .. autosummary::
     :nosignatures:
     :toctree: generated/
 
-    Project
+    PLSRegression
 
-**********
-Utilities
-**********
+
+Supervised cross-validation
+===========================
+
+``cross_validate`` evaluates one fixed PLS or PLS-ending Pipeline
+configuration. It does not perform hyperparameter search or nested
+cross-validation. ``KFold``, ``GroupKFold``, and ``LeaveOneOut`` are thin,
+documented SpectroChemPy subclasses of the corresponding scikit-learn classes.
+They reuse scikit-learn's partitioning algorithms to produce fold positions,
+while ``cross_validate`` handles ``NDDataset`` alignment and ``sample_dim``,
+fold-local estimator cloning and preprocessing, out-of-fold predictions, and
+metrics. The original scikit-learn classes remain accepted explicitly.
+
+``KFold`` partitions observations into folds, with optional shuffling and a
+reproducible random seed. ``GroupKFold`` keeps each supplied group entirely in
+calibration or validation within a fold. ``LeaveOneOut`` validates one
+observation per fold. Calling a splitter's ``split`` method directly requires
+an array-like input appropriate for scikit-learn; the splitter alone does not
+interpret ``NDDataset`` dimensions or coordinates.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    cross_validate
+    KFold
+    GroupKFold
+    LeaveOneOut
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
+    CrossValidationResult
+
+
+.. _miscellaneous:
+
+
+Function composition
+====================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    pipe
+
+
+.. _id1:
+
+
+.. _api-utilities:
+
+*******************
+Technical utilities
+*******************
+
+Logging, diagnostics and filesystem helpers.
+
 
 Logging
-=======
+========
 
 .. autosummary::
     :nosignatures:
@@ -1020,6 +1129,7 @@ Logging
     warning_
     error_
 
+
 Misc
 ====
 
@@ -1029,6 +1139,7 @@ Misc
 
     show_versions
 
+
 Multi-object files
 ==================
 
@@ -1037,6 +1148,7 @@ Multi-object files
     :toctree: generated/
 
     ScpObjectList
+
 
 File
 ====
