@@ -686,3 +686,27 @@ def test_nested_quantity_replaces_mapping_and_can_be_replaced(tmp_path):
         QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers")).nested
         == restored.nested
     )
+
+
+@pytest.mark.parametrize(
+    "setter", [setattr, lambda obj, name, val: obj.set_trait(name, val)]
+)
+def test_equivalent_unit_edit_is_saved(tmp_path, setter):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    model.delay = scp.Quantity(1, "s")
+    setter(model, "delay", scp.Quantity(1000, "ms"))
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+    assert restored.delay.units == scp.ur.ms
+    assert restored.delay.magnitude == 1000
+
+
+def test_masked_magnitude_roundtrip(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    array = np.ma.array([1.0, 2.0], mask=[False, True], fill_value=-99, hard_mask=True)
+    model.delay = scp.Quantity(array, "s")
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity")).delay
+    assert restored.units == scp.ur.s
+    np.testing.assert_array_equal(restored.magnitude.data, array.data)
+    np.testing.assert_array_equal(restored.magnitude.mask, array.mask)
+    assert restored.magnitude.fill_value == -99
+    assert restored.magnitude.hardmask

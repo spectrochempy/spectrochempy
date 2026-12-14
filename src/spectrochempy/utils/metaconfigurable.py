@@ -31,6 +31,14 @@ from spectrochempy.utils.jsonutils import json_encoder
 from spectrochempy.utils.objects import Adict
 
 
+def _contains_quantity(value):
+    if isinstance(value, dict):
+        return any(_contains_quantity(v) for v in value.values())
+    if isinstance(value, list | tuple):
+        return any(_contains_quantity(v) for v in value)
+    return isinstance(value, pint.Quantity)
+
+
 class MetaConfigurable(Configurable):
     """
     A subclass of Configurable that stores configuration changes in a json file.
@@ -55,12 +63,23 @@ class MetaConfigurable(Configurable):
             magnitude, units = value.to_tuple()
             if isinstance(magnitude, np.generic):
                 magnitude = magnitude.item()
-            return {
+            mask = None
+            if np.ma.isMaskedArray(magnitude):
+                mask = {
+                    "values": np.ma.getmaskarray(magnitude),
+                    "fill_value": np.asarray(magnitude.fill_value),
+                    "hard": magnitude.hardmask,
+                }
+                magnitude = magnitude.data
+            encoded = {
                 "__class__": "QUANTITY",
                 "tuple": json_encoder(
                     (magnitude, units), encoding="base64", _root=False
                 ),
             }
+            if mask is not None:
+                encoded["mask"] = json_encoder(mask, encoding="base64", _root=False)
+            return encoded
         if isinstance(value, dict):
             return {k: MetaConfigurable._encode_quantities(v) for k, v in value.items()}
         if isinstance(value, list | tuple):
@@ -135,7 +154,16 @@ class MetaConfigurable(Configurable):
                     raise ValueError(
                         "Cannot select a Quantity registry from an ambiguous Union."
                     )
-                return quantity_class.from_tuple(json_decoder(value["tuple"]))
+                magnitude, units = json_decoder(value["tuple"])
+                if "mask" in value:
+                    mask = json_decoder(value["mask"])
+                    magnitude = np.ma.array(
+                        magnitude,
+                        mask=mask["values"],
+                        fill_value=mask["fill_value"],
+                        hard_mask=mask["hard"],
+                    )
+                return quantity_class.from_tuple((magnitude, units))
             child = getattr(trait, "_value_trait", None)
             per_key = getattr(trait, "_per_key_traits", None) or {}
             restored = {
@@ -171,7 +199,18 @@ class MetaConfigurable(Configurable):
                 return False
             if left._REGISTRY is not right._REGISTRY or left.units != right.units:
                 return False
-            return np.array_equal(left.magnitude, right.magnitude)
+            a, b = left.magnitude, right.magnitude
+            if np.ma.isMaskedArray(a) or np.ma.isMaskedArray(b):
+                if not (np.ma.isMaskedArray(a) and np.ma.isMaskedArray(b)):
+                    return False
+                if not (
+                    np.array_equal(np.ma.getmaskarray(a), np.ma.getmaskarray(b))
+                    and np.array_equal(a.fill_value, b.fill_value)
+                    and a.hardmask == b.hardmask
+                ):
+                    return False
+                a, b = a.data, b.data
+            return np.array_equal(a, b)
         if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
             return np.array_equal(left, right)
         if isinstance(left, list | tuple) and isinstance(right, list | tuple):
@@ -188,6 +227,34 @@ class MetaConfigurable(Configurable):
                 MetaConfigurable._config_values_equal(left[k], right[k]) for k in left
             )
         return bool(left == right)
+
+    def _notify_silent_quantity_change(self, name, old):
+        """Notify when traitlets' physical equality hides a change of representation."""
+        trait = self.traits().get(name)
+        if trait is None or not trait.metadata.get("config"):
+            return
+        new = self._trait_values.get(name, tr.Undefined)
+        if new is old or not (_contains_quantity(new) or _contains_quantity(old)):
+            return
+        try:
+            silent = bool(old == new)
+        except Exception:
+            # Traitlets sends its normal notification when equality raises.
+            return
+        if silent and not self._config_values_equal(old, new):
+            self._notify_trait(name, old, new)
+
+    def __setattr__(self, name, value):
+        old = self.__dict__.get("_trait_values", {}).get(name, tr.Undefined)
+        super().__setattr__(name, value)
+        if old is not tr.Undefined and "cfg" in self.__dict__:
+            self._notify_silent_quantity_change(name, old)
+
+    def set_trait(self, name, value):
+        old = self._trait_values.get(name, tr.Undefined)
+        super().set_trait(name, value)
+        if old is not tr.Undefined and "cfg" in self.__dict__:
+            self._notify_silent_quantity_change(name, old)
 
     def _load_config(self, cfg, section_names=None, traits=None):
         """Restore Quantity payloads before traitlets enforces strict types."""
