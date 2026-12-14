@@ -22,7 +22,7 @@ New Features
 - Add ``stimulus_delay`` and ``spectrum_time_reference`` to ``PSD`` to set the
   origin of the demodulation phase at the onset of the stimulation (time from
   the stimulation to the first spectrum, and start, center or end of each
-  acquisition window). Defaults keep the former behaviour.
+  acquisition window). Defaults keep the former behaviour (:pr:`2127`).
 
 
 .. section
