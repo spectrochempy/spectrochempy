@@ -403,12 +403,12 @@ class PSD(BaseConfigurable):
         coords = X.coordset
         if coords is not None:
             time_dim, spectral_dim = X.dims[-2:]
-            if time_dim in coords.names:
-                time_coord = coords[time_dim].copy()
-                if time_coord.data is None:
-                    time_coord = None
-            if spectral_dim in coords.names:
-                spectral_coord = coords[spectral_dim].copy()
+            supplied_time = coords._resolved_axis_coord(time_dim)
+            if supplied_time is not None and supplied_time.data is not None:
+                time_coord = supplied_time.default.copy()
+            supplied_spectral = coords._resolved_axis_coord(spectral_dim)
+            if supplied_spectral is not None:
+                spectral_coord = supplied_spectral.copy()
 
         # Infer format from dimensionality and n_spectra_per_cycle
         if ndim == 3:

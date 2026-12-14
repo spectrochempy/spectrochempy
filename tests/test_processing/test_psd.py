@@ -816,3 +816,16 @@ def test_psd_spectral_axis_only_uses_implicit_time(method, shape, cycle):
     expected = psd.transform(data)
     np.testing.assert_allclose(result.prs.data, expected.prs.data)
     assert result.prs.x == spectra.x
+
+
+@pytest.mark.parametrize("method", ["matrix", "integration"])
+def test_psd_uses_referenced_time_coordinate(method):
+    axis = Coord([0.0, 1.0, 3.0, 5.0], units="s")
+    explicit = NDDataset(np.arange(16.0).reshape(4, 4))
+    explicit.set_coordset(y=axis.copy(), x=axis.copy())
+    shared = explicit.copy()
+    shared.set_coordset(y="x", x=axis.copy())
+    psd = PSD(demodulation=method, stimulus_delay="1 s")
+    np.testing.assert_allclose(
+        psd.transform(shared).prs.data, psd.transform(explicit).prs.data
+    )
