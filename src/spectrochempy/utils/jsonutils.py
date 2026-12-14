@@ -24,6 +24,20 @@ SAFE_SCP_DOCUMENT_VERSION = 3
 SUPPORTED_SAFE_SCP_DOCUMENT_VERSIONS = frozenset({2, SAFE_SCP_DOCUMENT_VERSION})
 
 
+def is_quantity_payload(value):
+    """Recognize the native JSON encoding of a Quantity."""
+    return (
+        isinstance(value, dict)
+        and set(value)
+        in (
+            {"__class__", "tuple"},
+            {"__class__", "tuple", "mask"},
+            {"__class__", "tuple", "numpy_scalar"},
+        )
+        and value["__class__"] == "QUANTITY"
+    )
+
+
 def fromisoformat(s):
     try:
         return datetime.datetime.fromisoformat(s)

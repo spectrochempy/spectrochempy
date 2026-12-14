@@ -26,6 +26,11 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Preserve numeric magnitudes, array shapes and units when saving and restoring
+  configurable ``Quantity`` parameters, including nested containers. Restore
+  legacy scalar strings for explicitly Quantity-typed traits without converting
+  ordinary text (:pr:`2128`).
+
 
 .. section
 

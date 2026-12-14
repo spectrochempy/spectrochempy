@@ -11,3 +11,11 @@ What's New in Revision 1.5.0rc3.dev
 
 These are the changes in SpectroChemPy-1.5.0rc3.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+Bug Fixes
+~~~~~~~~~
+
+- Preserve numeric magnitudes, array shapes and units when saving and restoring
+  configurable ``Quantity`` parameters, including nested containers. Restore
+  legacy scalar strings for explicitly Quantity-typed traits without converting
+  ordinary text (:pr:`2128`).
