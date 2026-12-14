@@ -61,7 +61,7 @@ def test_release_index_includes_rc_notes(update_module, fake_whatsnew):
     (fake_whatsnew / "v1.5.0rc3.rst").write_text("future candidate\n")
     update_module._generate_release_index("1.5.0rc2")
     index = (fake_whatsnew / "index.rst").read_text(encoding="utf-8")
-    assert "v1.5.0rc1" in index
+    assert "v1.5.0rc1" not in index
     assert "v1.5.0rc2" in index
     assert "v1.5.0rc3" not in index
     assert "v1.0.0rc1" not in index
@@ -165,6 +165,11 @@ def test_final_release_consolidates_release_candidate_notes(update_module, tmp_p
     update_module.make_release_note_index("1.0.0")
 
     final = (tmp_path / "v1.0.0.rst").read_text(encoding="utf-8")
+    candidate = (tmp_path / "v1.0.0rc2.rst").read_text(encoding="utf-8")
+    assert candidate.count("Fixed the first candidate issue.") == 1
+    assert candidate.count("Fixed the second candidate issue.") == 1
+    assert final.count("Fixed the first candidate issue.") == 1
+    assert final.count("Fixed the second candidate issue.") == 1
     assert "Fixed the first candidate issue." in final
     assert "Fixed the second candidate issue." in final
     assert "``1.0.0rc1``, ``1.0.0rc2``" in final
@@ -182,6 +187,71 @@ def test_final_release_consolidates_release_candidate_notes(update_module, tmp_p
     ).read_text(encoding="utf-8")
 
 
+def test_cumulative_candidates_do_not_duplicate_history(update_module, tmp_path):
+    update_module.WN = tmp_path
+
+    def write_change(text):
+        template = update_module._get_changelog_template()
+        (tmp_path / "changelog.rst").write_text(
+            template.replace(
+                ".. Add here new bug fixes (do not delete this comment)",
+                ".. Add here new bug fixes (do not delete this comment)\n\n- " + text,
+            )
+        )
+
+    for number in (1, 2, 3):
+        write_change(f"Candidate {number} fix (:pr:`{number}`).")
+        update_module.make_release_note_index(f"1.5.0rc{number}")
+        notes = (tmp_path / f"v1.5.0rc{number}.rst").read_text()
+        for previous in range(1, number + 1):
+            assert notes.count(f"Candidate {previous} fix") == 1
+        index = (tmp_path / "index.rst").read_text()
+        assert f"    v1.5.0rc{number}\n" in index
+        for previous in range(1, number):
+            assert f"    v1.5.0rc{previous}\n" not in index
+        update_module.make_release_note_index(f"1.5.0rc{number}")
+        assert (tmp_path / f"v1.5.0rc{number}.rst").read_text() == notes
+
+    write_change("Final fix (:issue:`4`).")
+    update_module.make_release_note_index("1.5.0")
+    final = (tmp_path / "v1.5.0.rst").read_text()
+    for number in (1, 2, 3):
+        assert final.count(f"Candidate {number} fix") == 1
+    assert final.count("Final fix") == 1
+    assert "rc" not in (tmp_path / "index.rst").read_text()
+    update_module.make_release_note_index("1.5.0")
+    assert (tmp_path / "v1.5.0.rst").read_text() == final
+    write_change("Additional final fix (:issue:`5`).")
+    update_module.make_release_note_index("1.5.0")
+    updated = (tmp_path / "v1.5.0.rst").read_text()
+    assert updated.count("Final fix (:issue:`4`).") == 1
+    assert updated.count("Additional final fix") == 1
+    for number in (1, 2, 3):
+        assert updated.count(f"Candidate {number} fix") == 1
+
+
+def test_cumulative_notes_preserve_legacy_deltas_and_exclude_future_cycles(
+    update_module, tmp_path
+):
+    update_module.WN = tmp_path
+
+    def notes(version, change):
+        return f"Version {version}\n\nBug Fixes\n~~~~~~~~~\n\n- {change}\n"
+
+    (tmp_path / "v1.5.0rc1.rst").write_text(notes("1.5.0rc1", "First legacy fix."))
+    (tmp_path / "v1.5.0rc2.rst").write_text(notes("1.5.0rc2", "Second legacy fix."))
+    (tmp_path / "v1.5.0rc4.rst").write_text(notes("1.5.0rc4", "Future fix."))
+    (tmp_path / "v1.6.0rc1.rst").write_text(notes("1.6.0rc1", "Other cycle fix."))
+    result = update_module._make_cumulative_release_notes(
+        "1.5.0rc3", notes("1.5.0rc3", "Current fix.")
+    )
+    assert result.count("First legacy fix.") == 1
+    assert result.count("Second legacy fix.") == 1
+    assert result.count("Current fix.") == 1
+    assert "Future fix." not in result
+    assert "Other cycle fix." not in result
+
+
 def test_shared_helper_release_notes_name():
     from release_version import release_notes_name
 
@@ -194,6 +264,7 @@ def test_shared_helper_release_notes_name():
     [
         ("0.12.9.dev0", "1.0.0rc1", "1.0.0rc2.dev"),
         ("1.0.0rc2.dev4", "1.0.0rc1", "1.0.0rc2.dev"),
+        ("1.0.0rc2.dev4", "1.0.0rc2", "1.0.0rc3.dev"),
         ("1.0.0rc3.dev2", "1.0.0rc1", "1.0.0rc3.dev"),
         ("1.0.0rc2.dev0", "1.0.0", "1.0.1.dev"),
         ("0.12.9.dev0", "0.12.8", "0.12.9.dev"),
