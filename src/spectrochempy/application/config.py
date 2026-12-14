@@ -17,28 +17,9 @@ from datetime import datetime
 from pathlib import Path
 
 from traitlets.config.manager import BaseJSONConfigManager
+from traitlets.config.manager import recursive_update
 
 from spectrochempy.utils._logging import warning_
-
-
-def _merge_config(target, updates):
-    """Merge config sections, treating encoded quantities as indivisible values."""
-    from spectrochempy.utils.jsonutils import is_quantity_payload  # noqa: PLC0415
-
-    for key, value in updates.items():
-        if isinstance(value, dict) and not is_quantity_payload(value):
-            previous = target.get(key)
-            if not isinstance(previous, dict) or is_quantity_payload(previous):
-                previous = {}
-            _merge_config(previous, value)
-            if previous:
-                target[key] = previous
-            else:
-                target.pop(key, None)
-        elif value is None:
-            target.pop(key, None)
-        else:
-            target[key] = value
 
 
 class SpectroChemPyJSONConfigManager(BaseJSONConfigManager):
@@ -170,10 +151,15 @@ class SpectroChemPyJSONConfigManager(BaseJSONConfigManager):
         with self._lock_for_path(filename):
             self._atomic_write_json(filename, data)
 
-    def update(self, section_name: str, new_data):
+    def update(self, section_name: str, new_data, replace_traits=False):
+        """Merge a config patch or replace the complete values of changed traits."""
         filename = self._section_path(section_name)
         with self._lock_for_path(filename):
             data = self._read_section_data_unlocked(filename)
-            _merge_config(data, new_data)
+            if replace_traits:
+                for section, traits in new_data.items():
+                    data.setdefault(section, {}).update(traits)
+            else:
+                recursive_update(data, new_data)
             self._atomic_write_json(filename, data)
             return data

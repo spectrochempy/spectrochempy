@@ -446,7 +446,15 @@ class MetaConfigurable(Configurable):
 
     def _persist(self, values):
         try:
-            self.cfg.update(self.name, {self.__class__.__name__: values})
+            from spectrochempy.application.config import (
+                SpectroChemPyJSONConfigManager,  # noqa: PLC0415
+            )
+
+            changes = {self.__class__.__name__: values}
+            if isinstance(self.cfg, SpectroChemPyJSONConfigManager):
+                self.cfg.update(self.name, changes, True)
+            else:
+                self.cfg.update(self.name, changes)
         except Exception as e:
             self._warn_config_persistence_failure(", ".join(values), e)
 

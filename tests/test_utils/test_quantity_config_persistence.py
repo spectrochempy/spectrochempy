@@ -770,3 +770,16 @@ def test_numpy_scalar_and_zero_dimensional_array_remain_distinct(tmp_path):
         restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
         assert type(restored.delay.magnitude) is type(value)
         assert restored.delay.magnitude == value
+
+
+def test_replacing_dictionary_trait_removes_deleted_keys(tmp_path):
+    model = QuantityContainers(parent=make_parent(tmp_path))
+    model.values = [scp.Quantity(4, "s")]
+    model.nested = {"delay": scp.Quantity(3, "s"), "gain": 2}
+    for replacement in ({"gain": 3}, {}):
+        model.nested = replacement
+        restored = QuantityContainers(
+            parent=make_parent(tmp_path, "QuantityContainers")
+        )
+        assert restored.nested == replacement
+        assert restored.values == model.values
