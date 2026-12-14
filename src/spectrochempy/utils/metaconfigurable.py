@@ -68,6 +68,10 @@ class MetaConfigurable(Configurable):
             numpy_scalar = isinstance(magnitude, np.generic)
             if numpy_scalar:
                 magnitude = np.asarray(magnitude)
+            if isinstance(magnitude, np.ndarray) and magnitude.dtype.fields is not None:
+                raise TypeError(
+                    "Structured dtypes cannot be saved in Quantity settings."
+                )
             mask = None
             if magnitude is np.ma.masked:
                 magnitude = np.ma.MaskedArray(magnitude, copy=True)

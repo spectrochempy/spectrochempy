@@ -857,3 +857,13 @@ def test_nullable_trait_assignment_restores_default_on_reload(tmp_path):
     model.count = None
     assert model.cfg.get("Nullable") == {}
     assert Nullable(parent=make_parent(tmp_path, "Nullable")).count == 2
+
+
+def test_structured_magnitude_preserves_saved_quantity(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    model.delay = scp.Quantity(4, "s")
+    with pytest.warns(UserWarning, match="Failed to persist"):
+        model.delay = scp.Quantity(np.array([(3,)], dtype=[("x", "f8")]), "s")
+    assert StrictQuantity(
+        parent=make_parent(tmp_path, "StrictQuantity")
+    ).delay == scp.Quantity(4, "s")
