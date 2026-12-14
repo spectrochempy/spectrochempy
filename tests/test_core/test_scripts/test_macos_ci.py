@@ -115,3 +115,30 @@ def test_repair_checks_built_commit_instead_of_dispatch_commit(scenario, monkeyp
     monkeypatch.setenv("RELEASE_COMMIT", "untested-tag")
     with pytest.raises(SystemExit):
         ci.release_check()
+
+
+def test_success_then_one_cancellation_is_not_two_cancellations(scenario):
+    entries = scenario[0]
+    entries[0].update(
+        conclusion="success", steps=[{"name": "Test package", "conclusion": "success"}]
+    )
+    with pytest.raises(SystemExit):
+        ci.merge_check()
+
+
+def test_old_tag_recognizes_original_macos_job(scenario, monkeypatch):
+    entries = scenario[0]
+    entries[-1].update(
+        name=ci.REQUIRED_CHECK,
+        conclusion="success",
+        steps=[{"name": "Test package", "conclusion": "success"}],
+    )
+    monkeypatch.setattr(
+        ci,
+        "pages",
+        lambda *args: [{"id": 1, "event": "workflow_dispatch", "head_sha": "abc"}],
+    )
+    assert "passed macOS" in ci.release_check()
+    entries[-1]["labels"] = ["ubuntu-latest"]
+    with pytest.raises(SystemExit):
+        ci.release_check()

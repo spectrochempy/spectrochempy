@@ -29,9 +29,15 @@ def jobs(run_id):
     )
 
 
-def mac_attempts(entries, sha):
+def mac_attempts(entries, sha, names=(MAC_JOB,)):
     return sorted(
-        (j for j in entries if j["name"] == MAC_JOB and j["head_sha"] == sha),
+        (
+            j
+            for j in entries
+            if j["name"] in names
+            and j["head_sha"] == sha
+            and "macos-latest" in j["labels"]
+        ),
         key=lambda j: j["run_attempt"],
         reverse=True,
     )
@@ -76,12 +82,13 @@ def merge_check():
     attempts = mac_attempts(jobs(run_id), sha)
     if attempts and passed(attempts[0]):
         return "macOS tests passed."
+    attempts = list(attempts_until_success(attempts))
     if (
         not pr
         or pr["head"]["ref"].startswith("release/")
         or len(attempts) < 2
         or attempts[0]["run_attempt"] == attempts[1]["run_attempt"]
-        or not all(unavailable(j) for j in attempts_until_success(attempts))
+        or not all(unavailable(j) for j in attempts)
     ):
         raise SystemExit(
             "A successful macOS test is required. After a capacity cancellation, rerun the macOS job."
@@ -110,7 +117,7 @@ def release_check():
     for run in pages(endpoint, "workflow_runs"):
         if run["event"] not in {"push", "workflow_dispatch"} or run["head_sha"] != sha:
             continue
-        tests = mac_attempts(jobs(run["id"]), sha)
+        tests = mac_attempts(jobs(run["id"]), sha, (MAC_JOB, REQUIRED_CHECK))
         if tests and passed(tests[0]):
             return f"Release commit {sha} passed macOS tests: {tests[0]['html_url']}"
     raise SystemExit(
