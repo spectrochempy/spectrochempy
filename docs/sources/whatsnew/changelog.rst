@@ -23,7 +23,8 @@ New Features
   pipelines of ``CenterTransformer``, ``AutoscaleTransformer``, ``SNVTransformer`` or
   ``MSCTransformer`` ending in ``PLSRegression``, which makes a call about ten times
   faster on unmasked data. Results are unchanged; other configurations, masked
-  data and ``return_estimators=True`` keep the dataset-based execution.
+  data and ``return_estimators=True`` keep the dataset-based execution
+  (:pr:`2140`).
 
 
 .. section
