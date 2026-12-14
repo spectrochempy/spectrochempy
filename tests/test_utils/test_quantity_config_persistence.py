@@ -846,3 +846,14 @@ def test_equivalent_registry_container_union(tmp_path):
     restored = SequenceQuantity(parent=make_parent(tmp_path, "SequenceQuantity"))
     assert isinstance(restored.values, list)
     assert restored.values == model.values
+
+
+def test_nullable_trait_assignment_restores_default_on_reload(tmp_path):
+    class Nullable(MetaConfigurable):
+        count = tr.Int(2, allow_none=True).tag(config=True)
+
+    model = Nullable(parent=make_parent(tmp_path))
+    model.count = 7
+    model.count = None
+    assert model.cfg.get("Nullable") == {}
+    assert Nullable(parent=make_parent(tmp_path, "Nullable")).count == 2

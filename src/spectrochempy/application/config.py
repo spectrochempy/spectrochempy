@@ -162,7 +162,14 @@ class SpectroChemPyJSONConfigManager(BaseJSONConfigManager):
             data = self._read_section_data_unlocked(filename)
             if isinstance(new_data, TraitUpdates):
                 for section, traits in new_data.items():
-                    data.setdefault(section, {}).update(traits)
+                    saved = data.setdefault(section, {})
+                    for key, value in traits.items():
+                        if value is None:
+                            saved.pop(key, None)
+                        else:
+                            saved[key] = value
+                    if not saved:
+                        del data[section]
             else:
                 recursive_update(data, new_data)
             self._atomic_write_json(filename, data)
