@@ -799,16 +799,25 @@ def test_consistently_masked_features_are_preserved(supervised_data, transpose_X
     assert np.array_equal(X.mask, mask)
 
 
-@pytest.mark.parametrize("operation", ["fit", "predict"])
+@pytest.mark.parametrize(
+    ("operation", "patched", "return_estimators"),
+    [
+        ("fit", "fit", True),
+        ("predict", "predict", True),
+        ("fit", "_fit_backend", False),
+        ("predict", "_predict", False),
+    ],
+    ids=["dataset-fit", "dataset-predict", "array-fit", "array-predict"],
+)
 def test_fold_errors_are_contextualized_and_preserve_their_cause(
-    supervised_data, monkeypatch, operation
+    supervised_data, monkeypatch, operation, patched, return_estimators
 ):
     X, y = supervised_data
 
     def fail(*_args, **_kwargs):
         raise RuntimeError(f"synthetic {operation} failure")
 
-    monkeypatch.setattr(scp.PLSRegression, operation, fail)
+    monkeypatch.setattr(scp.PLSRegression, patched, fail)
     with pytest.raises(
         SpectroChemPyError,
         match=rf"fold 0 failed during {operation}",
@@ -818,6 +827,7 @@ def test_fold_errors_are_contextualized_and_preserve_their_cause(
             X,
             y,
             splitter=KFold(n_splits=2),
+            return_estimators=return_estimators,
         )
     assert isinstance(caught.value.__cause__, RuntimeError)
 

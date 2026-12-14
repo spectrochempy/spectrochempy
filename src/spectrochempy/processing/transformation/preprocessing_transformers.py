@@ -485,15 +485,21 @@ class CenterTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        self.mean_ = np.ma.mean(dataset.masked_data, axis=axis, keepdims=True)
+        self._fit_array(dataset.masked_data, axis)
+
+    def _fit_array(self, data, axis):
+        self.mean_ = np.ma.mean(data, axis=axis, keepdims=True)
 
     def _transform(self, dataset):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        self._set_data(new, dataset.masked_data - self.mean_)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"CenterTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return data - self.mean_
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -542,7 +548,9 @@ class AutoscaleTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        data = dataset.masked_data
+        self._fit_array(dataset.masked_data, axis)
+
+    def _fit_array(self, data, axis):
         self.mean_ = np.ma.mean(data, axis=axis, keepdims=True)
         self.std_ = np.ma.std(data, axis=axis, keepdims=True)
 
@@ -550,11 +558,13 @@ class AutoscaleTransformer(BasePreprocessor):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        data = dataset.masked_data
-        std_safe = np.where(self.std_ == 0, 1, self.std_)
-        self._set_data(new, (data - self.mean_) / std_safe)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"AutoscaleTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        std_safe = np.where(self.std_ == 0, 1, self.std_)
+        return (data - self.mean_) / std_safe
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -603,6 +613,9 @@ class SNVTransformer(AutoscaleTransformer):
         _, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
 
+    def _fit_array(self, data, axis):
+        pass
+
     def _transform(self, dataset):
         new = dataset.copy()
         axis, dim_name = dataset.get_axis(self.dim)
@@ -611,13 +624,15 @@ class SNVTransformer(AutoscaleTransformer):
                 "SNVTransformer transform dimension is incompatible with fit(). "
                 "Refit the transformer after changing dimensions."
             )
-        data = dataset.masked_data
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
+        new.history = "SNVTransformer applied"
+        return new
+
+    def _transform_array(self, data, axis):
         mean = np.ma.mean(data, axis=axis, keepdims=True)
         std = np.ma.std(data, axis=axis, keepdims=True)
         std_safe = np.where(std == 0, 1, std)
-        self._set_data(new, (data - mean) / std_safe)
-        new.history = "SNVTransformer applied"
-        return new
+        return (data - mean) / std_safe
 
     def _inverse_transform(self, dataset):
         raise SpectroChemPyError(
@@ -869,22 +884,28 @@ class MSCTransformer(BasePreprocessor):
         self._spectral_coord_ = self._coord_signature(dataset, self._spectral_dim_name_)
 
         if self.reference is None:
-            ref = np.ma.mean(data, axis=axis)
+            self._fit_array(data, axis)
+            return
+
+        if hasattr(self.reference, "masked_data"):
+            ref = self.reference.masked_data
+            self._check_reference_coord_compatibility(dataset, self.reference)
         else:
-            if hasattr(self.reference, "masked_data"):
-                ref = self.reference.masked_data
-                self._check_reference_coord_compatibility(dataset, self.reference)
-            else:
-                ref = np.ma.masked_invalid(np.ma.asarray(self.reference))
-            if ref.ndim != 1:
-                raise SpectroChemPyError("MSC reference must be a 1-D spectrum.")
-            if ref.size != data.shape[spectral_axis]:
-                raise SpectroChemPyError(
-                    f"MSC reference size ({ref.size}) does not match "
-                    f"dataset spectral size ({data.shape[spectral_axis]})."
-                )
+            ref = np.ma.masked_invalid(np.ma.asarray(self.reference))
+        if ref.ndim != 1:
+            raise SpectroChemPyError("MSC reference must be a 1-D spectrum.")
+        if ref.size != data.shape[spectral_axis]:
+            raise SpectroChemPyError(
+                f"MSC reference size ({ref.size}) does not match "
+                f"dataset spectral size ({data.shape[spectral_axis]})."
+            )
 
         self.reference_ = np.ma.array(ref, copy=True)
+        self.a_, self.b_ = self._msc_coefficients(data, self.reference_, spectral_axis)
+
+    def _fit_array(self, data, axis):
+        spectral_axis = 1 if axis == 0 else 0
+        self.reference_ = np.ma.array(np.ma.mean(data, axis=axis), copy=True)
         self.a_, self.b_ = self._msc_coefficients(data, self.reference_, spectral_axis)
 
     @staticmethod
@@ -1027,12 +1048,16 @@ class MSCTransformer(BasePreprocessor):
             )
 
         spectral_axis = self._check_spectral_compatibility(dataset)
-
-        ref = self.reference_
-        a, b = self._msc_coefficients(data, ref, spectral_axis)
-        self._set_data(new, (data - a) / b)
+        self._set_data(new, self._transform_spectra(data, spectral_axis))
         new.history = f"MSCTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return self._transform_spectra(data, 1 if axis == 0 else 0)
+
+    def _transform_spectra(self, data, spectral_axis):
+        a, b = self._msc_coefficients(data, self.reference_, spectral_axis)
+        return (data - a) / b
 
     def _inverse_transform(self, dataset):
         raise SpectroChemPyError(
