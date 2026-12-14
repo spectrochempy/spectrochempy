@@ -451,7 +451,9 @@ jobs:
     # Preserve the existing required check name in the master ruleset.
     name: Test using macos-latest and python 3.14
     needs: test-package
-    if: ${{ always() }}
+    if: >-
+      always() && !startsWith(github.ref, 'refs/release/') &&
+      (github.event_name != 'schedule' || github.repository == 'spectrochempy/spectrochempy')
     runs-on: ubuntu-latest
     permissions:
       contents: read
