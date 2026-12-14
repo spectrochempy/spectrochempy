@@ -811,13 +811,16 @@ def test_replacing_cyclic_config_can_persist_again(tmp_path):
 
 
 def test_union_of_integer_and_quantity_lists(tmp_path):
+    registry = pint.UnitRegistry()
+    registry.define("private_tick = 2 * second")
+
     class MixedLists(MetaConfigurable):
-        values = tr.Union((tr.List(tr.Int()), tr.List(tr.Instance(scp.Quantity)))).tag(
-            config=True
-        )
+        values = tr.Union(
+            (tr.List(tr.Int()), tr.List(tr.Instance(registry.Quantity)))
+        ).tag(config=True)
 
     model = MixedLists(parent=make_parent(tmp_path))
-    model.values = [scp.Quantity(3, "s")]
+    model.values = [registry.Quantity(3, "private_tick")]
     restored = MixedLists(parent=make_parent(tmp_path, "MixedLists"))
     assert restored.values == model.values
 

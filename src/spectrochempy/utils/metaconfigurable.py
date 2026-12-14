@@ -135,13 +135,20 @@ class MetaConfigurable(Configurable):
                 return self._restore_quantities(value, containers[0], parents)
             if len(containers) > 1:
                 matches = []
+                registry_error = None
                 for container in containers:
-                    restored = self._restore_quantities(value, container, parents)
+                    try:
+                        restored = self._restore_quantities(value, container, parents)
+                    except pint.UndefinedUnitError as exc:
+                        registry_error = exc
+                        continue
                     try:
                         container._validate(self, restored)
                     except tr.TraitError:
                         continue
                     matches.append(restored)
+                if not matches and registry_error is not None:
+                    raise registry_error
                 if len(matches) == 1:
                     return matches[0]
                 raise ValueError(
