@@ -102,3 +102,16 @@ def test_previous_test_failure_blocks_two_capacity_cancellations(scenario):
     entries.insert(0, {**job(0), "conclusion": "failure"})
     with pytest.raises(SystemExit):
         ci.merge_check()
+
+
+def test_repair_checks_built_commit_instead_of_dispatch_commit(scenario, monkeypatch):
+    entries = scenario[0]
+    entries[-1].update(
+        conclusion="success", steps=[{"name": "Test package", "conclusion": "success"}]
+    )
+    monkeypatch.setattr(
+        ci, "pages", lambda *args: [{"id": 1, "event": "push", "head_sha": "abc"}]
+    )
+    monkeypatch.setenv("RELEASE_COMMIT", "untested-tag")
+    with pytest.raises(SystemExit):
+        ci.release_check()
