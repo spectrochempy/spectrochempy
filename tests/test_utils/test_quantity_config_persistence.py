@@ -833,3 +833,16 @@ def test_cyclic_constructor_argument(model_config):
     cyclic.append(cyclic)
     model = CyclicArgument(nested=cyclic)
     assert model.nested is cyclic
+
+
+def test_equivalent_registry_container_union(tmp_path):
+    class SequenceQuantity(MetaConfigurable):
+        values = tr.Union(
+            (tr.List(tr.Instance(scp.Quantity)), tr.Tuple(tr.Instance(scp.Quantity)))
+        ).tag(config=True)
+
+    model = SequenceQuantity(parent=make_parent(tmp_path))
+    model.values = [scp.Quantity(3, "s")]
+    restored = SequenceQuantity(parent=make_parent(tmp_path, "SequenceQuantity"))
+    assert isinstance(restored.values, list)
+    assert restored.values == model.values

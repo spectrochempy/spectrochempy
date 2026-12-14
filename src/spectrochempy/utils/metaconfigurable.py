@@ -149,7 +149,10 @@ class MetaConfigurable(Configurable):
                     matches.append(restored)
                 if not matches and registry_error is not None:
                     raise registry_error
-                if len(matches) == 1:
+                if matches and all(
+                    self._config_values_equal(matches[0], other)
+                    for other in matches[1:]
+                ):
                     return matches[0]
                 raise ValueError(
                     "Cannot select a Quantity registry from an ambiguous container Union."
