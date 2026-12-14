@@ -628,8 +628,15 @@ def read_srs(*paths, **kwargs):
 # ======================================================================================
 # Private functions
 # ======================================================================================
-def _attach_spg_acquisition_meta(dataset, info, experiment_info):
-    """Attach SPG header acquisition parameters and experiment info to `dataset`."""
+def _attach_spg_acquisition_meta(
+    dataset, info, experiment_info, *, fill_description=True
+):
+    """
+    Attach SPG header acquisition parameters and experiment info to `dataset`.
+
+    With ``fill_description``, an empty description is replaced by the
+    experiment title, as for a consistent group.
+    """
     # The optical velocity is read at header +188, beyond the 140-byte 0x02
     # block: it is only valid when the 0x6a block is stored right after the
     # data header (see the OMNIC format reference, "Offsets beyond the
@@ -642,7 +649,11 @@ def _attach_spg_acquisition_meta(dataset, info, experiment_info):
     if experiment_info:
         for meta_key, val in experiment_info.items():
             setattr(dataset.meta, f"omnic_{meta_key}", val)
-        if not dataset.description.strip() and experiment_info.get("experiment_title"):
+        if (
+            fill_description
+            and not dataset.description.strip()
+            and experiment_info.get("experiment_title")
+        ):
             dataset.description = experiment_info["experiment_title"]
 
 
@@ -857,8 +868,13 @@ def _read_spg(*args, **kwargs):
                 single.history = (
                     f"Imported OMNIC SPG file {filename.name} (spectrum {i})"
                 )
+                # A split member keeps the requested description, even empty:
+                # its experiment title stays in meta.omnic_experiment_title.
                 _attach_spg_acquisition_meta(
-                    single, infos[i], spectrum_experiment_infos.get(i)
+                    single,
+                    infos[i],
+                    spectrum_experiment_infos.get(i),
+                    fill_description=False,
                 )
                 datasets.append(single)
 

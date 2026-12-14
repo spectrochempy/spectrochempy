@@ -405,6 +405,33 @@ def test_spg_split_group_keeps_a_shared_description(tmp_path, description):
     assert {ds.description for ds in result} == {description}
 
 
+def test_spg_split_group_keeps_an_explicit_empty_description_with_distinct_titles(
+    tmp_path,
+):
+    path = tmp_path / "titles.spg"
+    path.write_bytes(
+        synthetic_spg_members(
+            [
+                {"data": [1, 2], "timestamp": 4_000_000_010, "experiment_title": "A"},
+                {"data": [3, 4], "timestamp": 4_000_000_020, "experiment_title": "B"},
+                {"ycode": 11, "data": [5, 6], "timestamp": 4_000_000_000},
+            ]
+        )
+    )
+    with pytest.warns(UserWarning, match="signal quantities"):
+        result = scp.read_spg(path, allow_inconsistent_x=True, description="")
+    merged = next(ds for ds in result if ds.shape == (2, 2))
+    assert merged.description == ""
+    assert merged.name == "titles"
+    members = scp.read_spg(path, allow_inconsistent_x=True, merge=False, description="")
+    assert {ds.description for ds in members} == {""}
+    assert {ds.meta.get("omnic_experiment_title") for ds in members} == {
+        "A",
+        "B",
+        None,
+    }
+
+
 def test_same_base_name_in_zip_is_not_taken_as_one_file():
     content = synthetic_spg_members([{"data": [1, 2]}])
     buffer = io.BytesIO()
