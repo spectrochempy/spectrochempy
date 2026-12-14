@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[3] / ".github/workflows/scripts/macos_ci.py"
 spec = importlib.util.spec_from_file_location("macos_ci", SCRIPT)
@@ -142,3 +143,16 @@ def test_old_tag_recognizes_original_macos_job(scenario, monkeypatch):
     entries[-1]["labels"] = ["ubuntu-latest"]
     with pytest.raises(SystemExit):
         ci.release_check()
+
+
+def test_plugin_release_verifies_bumped_commit_before_tagging():
+    workflow = yaml.safe_load((SCRIPT.parents[1] / "release_plugin.yml").read_text())
+    steps = workflow["jobs"]["release-plugin"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    push = next(i for i, cmd in enumerate(commands) if "git push origin HEAD:" in cmd)
+    guard = next(i for i, cmd in enumerate(commands) if "macos_ci.py release" in cmd)
+    tag = next(i for i, cmd in enumerate(commands) if 'git tag "$tag"' in cmd)
+    publish = next(i for i, cmd in enumerate(commands) if "gh release create" in cmd)
+    assert push < guard < tag < publish
+    assert "RELEASE_COMMIT=$(git rev-parse HEAD)" in commands[guard]
+    assert "if" not in steps[guard]
