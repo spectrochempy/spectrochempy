@@ -710,3 +710,13 @@ def test_masked_magnitude_roundtrip(tmp_path):
     np.testing.assert_array_equal(restored.magnitude.mask, array.mask)
     assert restored.magnitude.fill_value == -99
     assert restored.magnitude.hardmask
+
+
+def test_quantity_edit_across_numeric_dtypes_preserves_large_integer(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    model.delay = scp.Quantity(np.array([2**53], dtype=np.float64), "s")
+    target = np.array([2**53 + 1], dtype=np.int64)
+    model.delay = scp.Quantity(target, "s")
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+    assert restored.delay.magnitude.dtype == target.dtype
+    np.testing.assert_array_equal(restored.delay.magnitude, target)

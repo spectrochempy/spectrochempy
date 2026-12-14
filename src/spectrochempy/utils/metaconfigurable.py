@@ -200,6 +200,8 @@ class MetaConfigurable(Configurable):
             if left._REGISTRY is not right._REGISTRY or left.units != right.units:
                 return False
             a, b = left.magnitude, right.magnitude
+            if np.asarray(a).dtype != np.asarray(b).dtype:
+                return False
             if np.ma.isMaskedArray(a) or np.ma.isMaskedArray(b):
                 if not (np.ma.isMaskedArray(a) and np.ma.isMaskedArray(b)):
                     return False
