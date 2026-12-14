@@ -11,6 +11,7 @@ FFT or Hilbert transforms. It demodulates periodically modulated spectroscopic
 data without learning any model parameters from data.
 """
 
+import math
 import numbers
 
 import numpy as np
@@ -271,10 +272,11 @@ class PSD(BaseConfigurable):
         log_level=None,
         **kwargs,
     ):
-        super().__init__(
-            log_level=log_level,
-            **kwargs,
-        )
+        # Validate even values that compare equal to the numeric default (e.g. 0j).
+        delay = kwargs.pop("stimulus_delay", tr.Undefined)
+        super().__init__(log_level=log_level, **kwargs)
+        if delay is not tr.Undefined:
+            self.stimulus_delay = delay
 
     # ----------------------------------------------------------------------------------
     # Default trait values
@@ -528,7 +530,7 @@ class PSD(BaseConfigurable):
             else:
                 delay = delay.to(units).magnitude
         delta = {"start": 0.5, "center": 0.0, "end": -0.5}[reference] / n
-        return float(delay) / period + delta
+        return math.remainder(float(delay), period) / period + delta
 
     def _compute_T(self, n_spectra, time_coord):
         """Compute coefficients over a complete, periodically closed cycle."""

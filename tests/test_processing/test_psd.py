@@ -779,3 +779,22 @@ def test_psd_stimulus_delay_wraps_over_periods():
         assert np.allclose(
             res.phase_lag.data % 360, ref.phase_lag.data % 360, atol=1e-2
         )
+
+
+@pytest.mark.parametrize("delay", [0j, np.complex128(0j)])
+def test_psd_zero_complex_delay_is_rejected_at_construction_and_assignment(delay):
+    with pytest.raises(tr.TraitError):
+        PSD(stimulus_delay=delay)
+    with pytest.raises(tr.TraitError):
+        PSD().stimulus_delay = delay
+
+
+@pytest.mark.parametrize("method", ["matrix", "integration"])
+def test_psd_large_integer_period_delay_preserves_demodulation(method):
+    ds = _sinusoid_from_switch(n=32, period=1.0, t_first=0.0, delay=0.0)
+    options = {"demodulation": method, "integration_rule": "riemann"}
+    expected = PSD(**options).transform(ds)
+    for delay in (-1e16, 1e16):
+        actual = PSD(stimulus_delay=delay, **options).transform(ds)
+        np.testing.assert_allclose(actual.in_phase.data, expected.in_phase.data)
+        np.testing.assert_allclose(actual.quadrature.data, expected.quadrature.data)
