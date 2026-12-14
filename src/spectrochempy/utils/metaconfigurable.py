@@ -62,8 +62,10 @@ class MetaConfigurable(Configurable):
         if isinstance(value, pint.Quantity):
             magnitude, units = value.to_tuple()
             if isinstance(magnitude, np.generic):
-                magnitude = magnitude.item()
+                magnitude = np.asarray(magnitude)
             mask = None
+            if magnitude is np.ma.masked:
+                magnitude = np.ma.MaskedArray(magnitude, copy=True)
             if np.ma.isMaskedArray(magnitude):
                 mask = {
                     "values": np.ma.getmaskarray(magnitude),
@@ -205,6 +207,8 @@ class MetaConfigurable(Configurable):
             if np.ma.isMaskedArray(a) or np.ma.isMaskedArray(b):
                 if not (np.ma.isMaskedArray(a) and np.ma.isMaskedArray(b)):
                     return False
+                if a is np.ma.masked or b is np.ma.masked:
+                    return a is b
                 if not (
                     np.array_equal(np.ma.getmaskarray(a), np.ma.getmaskarray(b))
                     and np.array_equal(a.fill_value, b.fill_value)
@@ -212,6 +216,9 @@ class MetaConfigurable(Configurable):
                 ):
                     return False
                 a, b = a.data, b.data
+            a, b = np.asarray(a), np.asarray(b)
+            if a.dtype.kind in "fc":
+                return a.shape == b.shape and a.tobytes() == b.tobytes()
             return np.array_equal(a, b)
         if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
             return np.array_equal(left, right)
@@ -232,9 +239,11 @@ class MetaConfigurable(Configurable):
 
     def _notify_silent_quantity_change(self, name, old):
         """Notify when traitlets' physical equality hides a change of representation."""
-        trait = self.traits().get(name)
+        trait = self._traits.get(name)
         if trait is None or not trait.metadata.get("config"):
             return
+        if old is tr.Undefined:
+            old = trait.default_value
         new = self._trait_values.get(name, tr.Undefined)
         if new is old or not (_contains_quantity(new) or _contains_quantity(old)):
             return
@@ -249,13 +258,13 @@ class MetaConfigurable(Configurable):
     def __setattr__(self, name, value):
         old = self.__dict__.get("_trait_values", {}).get(name, tr.Undefined)
         super().__setattr__(name, value)
-        if old is not tr.Undefined and "cfg" in self.__dict__:
+        if "cfg" in self.__dict__:
             self._notify_silent_quantity_change(name, old)
 
     def set_trait(self, name, value):
         old = self._trait_values.get(name, tr.Undefined)
         super().set_trait(name, value)
-        if old is not tr.Undefined and "cfg" in self.__dict__:
+        if "cfg" in self.__dict__:
             self._notify_silent_quantity_change(name, old)
 
     def _load_config(self, cfg, section_names=None, traits=None):

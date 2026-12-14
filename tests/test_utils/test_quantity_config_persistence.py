@@ -720,3 +720,44 @@ def test_quantity_edit_across_numeric_dtypes_preserves_large_integer(tmp_path):
     restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
     assert restored.delay.magnitude.dtype == target.dtype
     np.testing.assert_array_equal(restored.delay.magnitude, target)
+
+
+@pytest.mark.parametrize(
+    "setter", [setattr, lambda obj, name, val: obj.set_trait(name, val)]
+)
+def test_first_equivalent_assignment_replaces_unread_default(tmp_path, setter):
+    class UnitDefault(MetaConfigurable):
+        delay = tr.Any(default_value=scp.Quantity(1, "s")).tag(config=True)
+
+    model = UnitDefault(parent=make_parent(tmp_path))
+    setter(model, "delay", scp.Quantity(1000, "ms"))
+    assert (
+        UnitDefault(parent=make_parent(tmp_path, "UnitDefault")).delay.units
+        == scp.ur.ms
+    )
+
+
+def test_fully_masked_scalar_roundtrip(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    model.delay = scp.Quantity(1, "s")
+    model.delay = scp.Quantity(np.ma.masked, "s")
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+    assert np.ma.is_masked(restored.delay.magnitude)
+
+
+@pytest.mark.parametrize("dtype", [np.longdouble, np.clongdouble])
+def test_extended_precision_roundtrip(tmp_path, dtype):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    value = dtype(np.nextafter(np.longdouble(1), np.longdouble(2)))
+    model.delay = scp.Quantity(value, "s")
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+    assert np.asarray(restored.delay.magnitude).dtype == np.dtype(dtype)
+    assert restored.delay.magnitude == value
+
+
+def test_signed_zero_quantity_edit(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    model.delay = scp.Quantity(0.0, "s")
+    model.delay = scp.Quantity(-0.0, "s")
+    restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+    assert np.signbit(restored.delay.magnitude)
