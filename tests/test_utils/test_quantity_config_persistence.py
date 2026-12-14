@@ -867,3 +867,14 @@ def test_structured_magnitude_preserves_saved_quantity(tmp_path):
     assert StrictQuantity(
         parent=make_parent(tmp_path, "StrictQuantity")
     ).delay == scp.Quantity(4, "s")
+
+
+def test_any_union_fallback_accepts_quantity_list(tmp_path):
+    class Fallback(MetaConfigurable):
+        values = tr.Union((tr.List(tr.Int()), tr.List(tr.Unicode()), tr.Any())).tag(
+            config=True
+        )
+
+    model = Fallback(parent=make_parent(tmp_path))
+    model.values = [scp.Quantity(2, "s")]
+    assert Fallback(parent=make_parent(tmp_path, "Fallback")).values == model.values

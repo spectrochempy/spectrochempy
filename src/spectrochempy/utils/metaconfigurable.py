@@ -135,9 +135,7 @@ class MetaConfigurable(Configurable):
                 containers = [t for t in candidates if isinstance(t, tr.Dict)]
             else:
                 containers = []
-            if len(containers) == 1:
-                return self._restore_quantities(value, containers[0], parents)
-            if len(containers) > 1:
+            if containers:
                 matches = []
                 registry_error = None
                 for container in containers:
@@ -151,8 +149,21 @@ class MetaConfigurable(Configurable):
                     except tr.TraitError:
                         continue
                     matches.append(restored)
-                if not matches and registry_error is not None:
-                    raise registry_error
+                if not matches:
+                    for candidate in candidates:
+                        if candidate in containers:
+                            continue
+                        restored = self._restore_quantities(value, candidate, parents)
+                        try:
+                            candidate._validate(self, restored)
+                        except tr.TraitError:
+                            continue
+                        return restored
+                    if registry_error is not None:
+                        raise registry_error
+                    raise tr.TraitError(
+                        "No Union branch accepts this Quantity container."
+                    )
                 if matches and all(
                     self._config_values_equal(matches[0], other)
                     for other in matches[1:]
