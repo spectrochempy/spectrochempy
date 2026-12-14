@@ -114,7 +114,7 @@ jobs:
             core_only: false
             test_targets: ""
             validation: compatibility
-            check_name: Test using macos-latest and python 3.14
+            check_name: macOS Python 3.14 test execution
 
     steps:
       # Print debug information about the current run
@@ -446,3 +446,24 @@ jobs:
       - name: Remove temporary pytest reports
         if: ${{ always() && env.SCPY_CI_REPORT_DIR != '' }}
         run: python -c "import os, shutil; shutil.rmtree(os.environ['SCPY_CI_REPORT_DIR'], ignore_errors=True)"
+
+  macos-result:
+    # Preserve the existing required check name in the master ruleset.
+    name: Test using macos-latest and python 3.14
+    needs: test-package
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Evaluate macOS test results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/workflows/scripts/macos_ci.py
