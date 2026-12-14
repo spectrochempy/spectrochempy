@@ -400,17 +400,21 @@ class PSD(BaseConfigurable):
         time_coord = None
         spectral_coord = None
 
+        coords = X.coordset
+        if coords is not None:
+            time_dim, spectral_dim = X.dims[-2:]
+            if time_dim in coords.names:
+                time_coord = coords[time_dim].copy()
+                if time_coord.data is None:
+                    time_coord = None
+            if spectral_dim in coords.names:
+                spectral_coord = coords[spectral_dim].copy()
+
         # Infer format from dimensionality and n_spectra_per_cycle
         if ndim == 3:
             # Grouped cycles: average over the cycle axis directly
             n_cycles, n_spectra, n_channels = shape
             A = np.mean(X.data, axis=0)
-
-            if X.coordset is not None:
-                dim_names = X.dims
-                if len(dim_names) >= 3:
-                    time_coord = X.coordset[dim_names[1]].copy()
-                    spectral_coord = X.coordset[dim_names[2]].copy()
 
         elif ndim == 2:
             if n_spectra_per_cycle is None:
@@ -418,11 +422,6 @@ class PSD(BaseConfigurable):
                 n_spectra, n_channels = shape
                 A = X.data.copy()
 
-                if X.coordset is not None:
-                    dim_names = X.dims
-                    if len(dim_names) >= 2:
-                        time_coord = X.coordset[dim_names[0]].copy()
-                        spectral_coord = X.coordset[dim_names[1]].copy()
             else:
                 # Raw concatenated cycles: reshape, average, then flatten back
                 if shape[0] % n_spectra_per_cycle != 0:
@@ -436,26 +435,16 @@ class PSD(BaseConfigurable):
                 data_3d = X.data.reshape(n_cycles, n_spectra_per_cycle, n_channels)
                 A = np.mean(data_3d, axis=0)
 
-                if X.coordset is not None:
-                    dim_names = X.dims
-                    if len(dim_names) >= 2:
-                        # Raw concatenated: extract time coord from first dim
-                        # and compute averaged relative time across cycles
-                        full_time_coord = X.coordset[dim_names[0]]
-                        full_time_data = np.asarray(full_time_coord.magnitude).reshape(
-                            n_cycles, n_spectra_per_cycle
-                        )
-                        # Convert to relative time (subtract first time in each cycle)
-                        times_rel = full_time_data - full_time_data[:, [0]]
-                        # Average over cycles
-                        ave_rel_times = np.mean(times_rel, axis=0)
-                        # Create new time coordinate
-                        time_coord = Coord(
-                            ave_rel_times,
-                            title=full_time_coord.title or "time",
-                            units=full_time_coord.units,
-                        )
-                        spectral_coord = X.coordset[dim_names[1]].copy()
+                if time_coord is not None:
+                    full_time = np.asarray(time_coord.magnitude).reshape(
+                        n_cycles, n_spectra_per_cycle
+                    )
+                    relative_times = full_time - full_time[:, [0]]
+                    time_coord = Coord(
+                        relative_times.mean(axis=0),
+                        title=time_coord.title or "time",
+                        units=time_coord.units,
+                    )
 
         # Create spectral coordinate if not available
         if spectral_coord is None:

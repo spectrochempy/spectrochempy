@@ -801,3 +801,18 @@ def test_psd_large_integer_period_delay_preserves_demodulation(method, explicit_
         actual = PSD(stimulus_delay=delay, **options).transform(ds)
         np.testing.assert_allclose(actual.in_phase.data, expected.in_phase.data)
         np.testing.assert_allclose(actual.quadrature.data, expected.quadrature.data)
+
+
+@pytest.mark.parametrize("method", ["matrix", "integration"])
+@pytest.mark.parametrize(
+    "shape,cycle", [((7, 2), None), ((14, 2), 7), ((2, 7, 2), None)]
+)
+def test_psd_spectral_axis_only_uses_implicit_time(method, shape, cycle):
+    data = np.arange(np.prod(shape), dtype=float).reshape(shape)
+    spectra = NDDataset(data)
+    spectra.set_coordset(x=Coord([2115.0, 2070.0], units="cm^-1"))
+    psd = PSD(demodulation=method, n_spectra_per_cycle=cycle, stimulus_delay=0.1)
+    result = psd.transform(spectra)
+    expected = psd.transform(data)
+    np.testing.assert_allclose(result.prs.data, expected.prs.data)
+    assert result.prs.x == spectra.x
