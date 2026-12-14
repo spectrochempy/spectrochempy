@@ -61,6 +61,13 @@ def unavailable(job):
     )
 
 
+def attempts_until_success(attempts):
+    for job in attempts:
+        if passed(job):
+            break
+        yield job
+
+
 def merge_check():
     run_id = os.environ["GITHUB_RUN_ID"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -74,7 +81,7 @@ def merge_check():
         or pr["head"]["ref"].startswith("release/")
         or len(attempts) < 2
         or attempts[0]["run_attempt"] == attempts[1]["run_attempt"]
-        or not all(unavailable(j) for j in attempts[:2])
+        or not all(unavailable(j) for j in attempts_until_success(attempts))
     ):
         raise SystemExit(
             "A successful macOS test is required. After a capacity cancellation, rerun the macOS job."
@@ -96,7 +103,7 @@ def merge_check():
 
 
 def release_check():
-    sha = os.environ["GITHUB_SHA"]
+    sha = os.environ.get("RELEASE_COMMIT") or os.environ["GITHUB_SHA"]
     # Only trust tests of the tagged tree on the repository itself. PR tests
     # run against a synthetic merge commit and may have received a waiver.
     endpoint = f"repos/{{owner}}/{{repo}}/actions/workflows/test_package.yml/runs?head_sha={sha}&per_page=100"

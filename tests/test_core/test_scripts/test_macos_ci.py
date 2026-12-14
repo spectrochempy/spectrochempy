@@ -95,3 +95,10 @@ def test_release_requires_actual_test_step(scenario, monkeypatch):
         ci.release_check()
     entries[-1]["steps"] = [{"name": "Test package", "conclusion": "success"}]
     assert "passed macOS" in ci.release_check()
+
+
+def test_previous_test_failure_blocks_two_capacity_cancellations(scenario):
+    entries = scenario[0]
+    entries.insert(0, {**job(0), "conclusion": "failure"})
+    with pytest.raises(SystemExit):
+        ci.merge_check()
