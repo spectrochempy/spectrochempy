@@ -46,7 +46,7 @@ class PSDResult:
     amplitude : NDDataset
         Amplitude = sqrt(in_phase² + quadrature²).
 
-    phase : NDDataset
+    phase_lag : NDDataset
         Phase = atan2(quadrature, in_phase).
 
     T : NDDataset or None
@@ -159,7 +159,7 @@ class PSD(BaseConfigurable):
     >>> result.in_phase
     >>> result.quadrature
     >>> result.amplitude
-    >>> result.phase
+    >>> result.phase_lag
     """
 
     # ----------------------------------------------------------------------------------

@@ -202,6 +202,10 @@ class NDIO(tr.HasTraits):
 
         Other Parameters
         ----------------
+        overwrite : bool, optional, default=True
+            Allow replacing the destination, preserving the historical default.
+            False refuses an existing file at creation, including one created
+            concurrently after the preliminary filename check.
         directory : str or pathlib.Path, optional
             Destination directory for a relative `filename`, overriding the
             source directory. An absolute `filename` takes precedence. If
@@ -214,6 +218,12 @@ class NDIO(tr.HasTraits):
 
         Notes
         -----
+        A successful save updates this object's name and filename. To preserve
+        a dataset, use ``scp.write(dataset, path, copy=True, overwrite=False)``.
+        Copying controls the in-memory object; overwrite controls the file.
+        Exclusive creation prevents replacement but does not make an interrupted
+        write transactional.
+
         Adapted from :class:`numpy.savez` .
 
         Examples
@@ -238,6 +248,7 @@ class NDIO(tr.HasTraits):
         >>> filename.unlink()
 
         """
+        overwrite = kwargs.pop("overwrite", True)
         directory = kwargs.pop("directory", None)
         if directory is not None:
             filename = pathclean(directory) / pathclean(filename or self.name)
@@ -261,13 +272,13 @@ class NDIO(tr.HasTraits):
         filename = check_filename_to_save(
             self,
             filename,
-            overwrite=True,
+            overwrite=overwrite,
             suffix=default_suffix,
             **kwargs,
         )
 
         if filename:
-            return self.dump(filename, **kwargs)
+            return self.dump(filename, overwrite=overwrite, **kwargs)
         return None
 
     @classmethod
@@ -516,28 +527,25 @@ class NDIO(tr.HasTraits):
         ----------
         filename: str of  `pathlib` object
             File name where to save the current object.
+        overwrite : bool, optional, default=True
+            Allow replacing an existing destination. False uses exclusive file
+            creation. The object name and filename change only after success.
+            Partial output may remain if writing is interrupted.
 
         """
-        # Stage data in a temporary file on disk, before writing to zip.
         import tempfile
-        import zipfile
 
-        # prepare the json data
-        # try:
+        filename = pathclean(filename)
         js = self.dumps(encoding="base64")
-        # except Exception as e:
-        #     warn(str(e))
-
-        # write in a temp file
-        _, tmpfile = tempfile.mkstemp(suffix="-spectrochempy")
-        tmpfile = pathclean(tmpfile)
-        tmpfile.write_bytes(js.encode("utf-8"))
-
-        # compress and write zip file
-        zipf = zipfile_factory(filename, mode="w", compression=zipfile.ZIP_DEFLATED)
-        zipf.write(tmpfile, arcname=f"{self.name}.json")
-        # tmpfile.unlink()
-        zipf.close()
+        mode = "w" if kwargs.get("overwrite", True) else "x"
+        with tempfile.TemporaryDirectory(prefix="spectrochempy-native-") as staging:
+            member = pathlib.Path(staging) / "payload.json"
+            member.touch(mode=0o600, exist_ok=False)
+            member.write_bytes(js.encode("utf-8"))
+            with zipfile_factory(
+                filename, mode=mode, compression=zipfile.ZIP_DEFLATED
+            ) as zipf:
+                zipf.write(member, arcname=f"{self.name}.json")
 
         modified = getattr(self, "_modified", None)
         self.filename = filename

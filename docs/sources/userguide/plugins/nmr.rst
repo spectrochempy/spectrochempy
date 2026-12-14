@@ -28,6 +28,14 @@ The plugin's
 <https://www.spectrochempy.fr/projects/nmr/latest/getting_started/installation.html>`_
 gives the requirements for each workflow.
 
+This command selects stable releases. To test Core 1.5.0rc1 with NMR
+0.8.0rc1, follow the explicit pip or Conda instructions in the
+`NMR candidate installation guide
+<https://nmr.spectrochempy.fr/prerelease/getting_started/installation.html#test-the-0-8-0rc1-candidate>`_.
+Use the matching
+`Core candidate documentation <https://www.spectrochempy.fr/prerelease/>`_
+and `NMR candidate documentation <https://nmr.spectrochempy.fr/prerelease/>`_.
+
 .. _recommended-api:
 
 .. _compatibility-aliases:

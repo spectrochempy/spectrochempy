@@ -223,6 +223,12 @@ def test_legacy_scalar_strings_are_converted_only_for_strict_traits(tmp_path):
     restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
     assert restored.delay == scp.Quantity(4, "s")
 
+    restored.delay = scp.Quantity(5, "s")
+    assert (
+        StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity")).delay
+        == restored.delay
+    )
+
     model = QuantityContainers(parent=make_parent(tmp_path))
     model.update_config(
         Config({"QuantityContainers": {"values": ["4 s"], "nested": ["4 s"]}})
@@ -667,3 +673,16 @@ def test_failed_quantity_encoding_keeps_other_final_batch_values(tmp_path):
     assert restored.delay == scp.Quantity(4, "s")
     assert restored.label == "final"
     assert manager.writes == 2
+
+
+def test_nested_quantity_replaces_mapping_and_can_be_replaced(tmp_path):
+    model = QuantityContainers(parent=make_parent(tmp_path))
+    model.nested = {"delay": {"previous": 1}}
+    model.nested = {"delay": scp.Quantity(5, "s")}
+    restored = QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers"))
+    assert restored.nested == model.nested
+    restored.nested = {"delay": {"new": 2}}
+    assert (
+        QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers")).nested
+        == restored.nested
+    )

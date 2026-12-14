@@ -6,40 +6,11 @@
 
 :orphan:
 
-What's New in Revision 1.5.0rc2.dev
+What's New in Revision 1.5.0rc3.dev
 ---------------------------------------------------------------------------------------
 
-These are the changes in SpectroChemPy-1.5.0rc2.dev.
+These are the changes in SpectroChemPy-1.5.0rc3.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
-
-New Features
-~~~~~~~~~~~~
-
-- Display individual calculated peak-characterization rows and named fitted
-  parameter estimates directly in notebooks. Preserve dictionary records,
-  full-precision values, declared units and uncertainty status codes
-  (:pr:`2129`).
-
-- Add ``complex_gaussian``, ``complex_voigt`` and ``complex_pseudovoigt``
-  helpers with continuous absorption/dispersion conventions, explicit units
-  and widths, signed height or area, and copied coordinates and masks.
-  Preserve the existing real kernels and pure limits; document the shared
-  dispersion sign and Gaussian area-fraction convention. Preserve representable
-  dispersion across extreme scale changes, including near-center Lorentzians
-  (:pr:`2126`).
-
-- Add ``complex_lorentzian`` with continuous absorption height/area, explicit
-  dispersion sign and the existing profile unit, coordinate and mask contract
-  (:pr:`2124`).
-
-- Show peak characterization results as native notebook and console tables,
-  with units and readable width availability while preserving numerical records
-  (:pr:`2122`).
-
-- Added ``integrate_regions`` and ``RegionIntegrationResults`` for integrating
-  named physical windows into a native notebook table with independent column
-  units, explicit numerical status, optional peak annotations and provenance.
-  No Pandas dependency is required (:pr:`2120`).
 
 Bug Fixes
 ~~~~~~~~~
@@ -48,11 +19,3 @@ Bug Fixes
   configurable ``Quantity`` parameters, including nested containers. Restore
   legacy scalar strings for explicitly Quantity-typed traits without converting
   ordinary text (:pr:`2128`).
-
-- Keep absolute phase targets in dataset metadata so successive ``pk()``
-  calls, including after saving and reloading, apply only the required
-  correction. Repeating the same linear phase target no longer adds phase.
-  (:pr:`2125`).
-
-- Compare scikit-learn versions numerically in PLS compatibility checks,
-  preserving inverse transformation with scikit-learn 1.10 and later (:pr:`2120`).

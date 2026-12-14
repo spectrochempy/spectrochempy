@@ -287,6 +287,8 @@ _LAZY_IMPORTS = {
     "smooth": "spectrochempy.processing.filter.filter",
     "whittaker": "spectrochempy.processing.filter.filter",
     "Filter": "spectrochempy.processing.filter.filter",
+    "compare_smoothing": "spectrochempy.processing.filter.comparison",
+    "SmoothingComparison": "spectrochempy.processing.filter.comparison",
     "interpolate": "spectrochempy.processing.interpolation.interpolate",
     "autosub": "spectrochempy.processing.transformation.autosub",
     "concatenate": "spectrochempy.processing.transformation.concatenate",

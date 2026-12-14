@@ -36,7 +36,7 @@
 {{ super() }}
 {% endblock %}
 
-{% block document %}
+{% block docs_body %}
 {% if docs_context == 'prerelease' %}
 <div class="docs-context-banner docs-development-banner" role="status">
     This is release-candidate documentation for {{ docs_build_version }}.
@@ -60,6 +60,9 @@
 
 {% block extrahead %}
 {{ super() }}
+{% if docs_noindex | default(false) %}
+<meta name="robots" content="noindex" />
+{% endif %}
 <meta name="readthedocs-addons-api-version" content="1" />
 <script defer src="{{ pathto('_static/js/rtd-version-switcher.js', 1) }}"></script>
 {% if not rtd_pull_request %}

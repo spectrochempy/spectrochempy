@@ -25,6 +25,7 @@ from traitlets.config.configurable import Configurable
 from traitlets.config.loader import LazyConfigValue
 
 from spectrochempy.utils._logging import warning_
+from spectrochempy.utils.jsonutils import is_quantity_payload
 from spectrochempy.utils.jsonutils import json_decoder
 from spectrochempy.utils.jsonutils import json_encoder
 from spectrochempy.utils.objects import Adict
@@ -67,18 +68,10 @@ class MetaConfigurable(Configurable):
         return value
 
     @staticmethod
-    def _is_quantity_payload(value):
-        return (
-            isinstance(value, dict)
-            and set(value) == {"__class__", "tuple"}
-            and value["__class__"] == "QUANTITY"
-        )
-
-    @staticmethod
     def _has_quantity_payload(value):
         """Recognize explicit native Quantity markers inside configuration values."""
         if isinstance(value, dict):
-            if MetaConfigurable._is_quantity_payload(value):
+            if is_quantity_payload(value):
                 return True
             return any(
                 MetaConfigurable._has_quantity_payload(v) for v in value.values()
@@ -99,9 +92,7 @@ class MetaConfigurable(Configurable):
                 containers = [
                     t for t in candidates if isinstance(t, tr.List | tr.Tuple)
                 ]
-            elif isinstance(value, dict) and not MetaConfigurable._is_quantity_payload(
-                value
-            ):
+            elif isinstance(value, dict) and not is_quantity_payload(value):
                 containers = [t for t in candidates if isinstance(t, tr.Dict)]
             else:
                 containers = []
@@ -126,7 +117,7 @@ class MetaConfigurable(Configurable):
             and isinstance(trait, tr.Instance)
             and quantity_class is not None
         )
-        if (legacy_scalar or MetaConfigurable._is_quantity_payload(value)) and (
+        if (legacy_scalar or is_quantity_payload(value)) and (
             quantity_class is None or not hasattr(quantity_class, "_REGISTRY")
         ):
             from spectrochempy.core.units import Quantity  # noqa: PLC0415
@@ -139,7 +130,7 @@ class MetaConfigurable(Configurable):
                 )
             return quantity_class(value)
         if isinstance(value, dict):
-            if MetaConfigurable._is_quantity_payload(value):
+            if is_quantity_payload(value):
                 if len(set(quantity_classes)) > 1:
                     raise ValueError(
                         "Cannot select a Quantity registry from an ambiguous Union."
