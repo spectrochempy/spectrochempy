@@ -31,12 +31,16 @@ from spectrochempy.utils.jsonutils import json_encoder
 from spectrochempy.utils.objects import Adict
 
 
-def _contains_quantity(value):
-    if isinstance(value, dict):
-        return any(_contains_quantity(v) for v in value.values())
-    if isinstance(value, list | tuple):
-        return any(_contains_quantity(v) for v in value)
-    return isinstance(value, pint.Quantity)
+def _contains_quantity(value, seen=None):
+    if not isinstance(value, dict | list | tuple):
+        return isinstance(value, pint.Quantity)
+    if seen is None:
+        seen = set()
+    if id(value) in seen:
+        return False
+    seen.add(id(value))
+    items = value.values() if isinstance(value, dict) else value
+    return any(_contains_quantity(item, seen) for item in items)
 
 
 class MetaConfigurable(Configurable):
@@ -199,6 +203,8 @@ class MetaConfigurable(Configurable):
     @staticmethod
     def _config_values_equal(left, right):
         """Compare configuration values without losing Quantity type, units or shape."""
+        if left is right:
+            return True
         if isinstance(left, pint.Quantity) or isinstance(right, pint.Quantity):
             if not isinstance(left, pint.Quantity) or not isinstance(
                 right, pint.Quantity
@@ -446,15 +452,9 @@ class MetaConfigurable(Configurable):
 
     def _persist(self, values):
         try:
-            from spectrochempy.application.config import (
-                SpectroChemPyJSONConfigManager,  # noqa: PLC0415
-            )
+            from spectrochempy.application.config import TraitUpdates  # noqa: PLC0415
 
-            changes = {self.__class__.__name__: values}
-            if isinstance(self.cfg, SpectroChemPyJSONConfigManager):
-                self.cfg.update(self.name, changes, True)
-            else:
-                self.cfg.update(self.name, changes)
+            self.cfg.update(self.name, TraitUpdates({self.__class__.__name__: values}))
         except Exception as e:
             self._warn_config_persistence_failure(", ".join(values), e)
 

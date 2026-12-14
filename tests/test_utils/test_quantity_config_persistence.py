@@ -783,3 +783,28 @@ def test_replacing_dictionary_trait_removes_deleted_keys(tmp_path):
         )
         assert restored.nested == replacement
         assert restored.values == model.values
+
+
+def test_existing_update_override_accepts_trait_assignments(tmp_path):
+    class ExistingManager(SpectroChemPyJSONConfigManager):
+        def update(self, section_name, new_data):
+            return super().update(section_name, new_data)
+
+    parent = make_parent(tmp_path)
+    parent.config_manager = ExistingManager(config_dir=str(tmp_path))
+    model = QuantityContainers(parent=parent)
+    model.nested = "saved"
+    assert (
+        QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers")).nested
+        == "saved"
+    )
+
+
+def test_replacing_cyclic_config_can_persist_again(tmp_path):
+    model = QuantityContainers(parent=make_parent(tmp_path))
+    cyclic = []
+    cyclic.append(cyclic)
+    model.nested = cyclic
+    model.nested = {"delay": scp.Quantity(4, "s")}
+    restored = QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers"))
+    assert restored.nested == model.nested
