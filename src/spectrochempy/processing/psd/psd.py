@@ -369,8 +369,8 @@ class PSD(BaseConfigurable):
         -------
         A : np.ndarray
             Cycle-averaged data with shape (n_spectra_per_cycle, n_channels).
-        time_coord : Coord
-            Time coordinate for the modulation axis.
+        time_coord : Coord or None
+            Supplied time coordinate for the modulation axis, if any.
         spectral_coord : Coord
             Spectral coordinate.
         n_spectra : int
@@ -457,14 +457,6 @@ class PSD(BaseConfigurable):
                         )
                         spectral_coord = X.coordset[dim_names[1]].copy()
 
-        # Create time coordinate if not available
-        if time_coord is None:
-            time_coord = Coord(
-                np.arange(n_spectra) / n_spectra,
-                title="time",
-                units=None,
-            )
-
         # Create spectral coordinate if not available
         if spectral_coord is None:
             spectral_coord = Coord(
@@ -498,8 +490,10 @@ class PSD(BaseConfigurable):
         """Return (stimulus_delay + δ) / period, the shift of the phase origin."""
         if n == 1:
             return 0.0
-        time = np.asarray(time_coord.magnitude, dtype=float)
-        period = (time[-1] - time[0]) * n / (n - 1)
+        period = 1.0
+        if time_coord is not None:
+            time = np.asarray(time_coord.magnitude, dtype=float)
+            period = (time[-1] - time[0]) * n / (n - 1)
         delay = self.stimulus_delay
         reference = self.spectrum_time_reference
         units = getattr(time_coord, "units", None)
@@ -532,11 +526,10 @@ class PSD(BaseConfigurable):
         delta = {"start": 0.5, "center": 0.0, "end": -0.5}[reference] / n
         return math.remainder(float(delay), period) / period + delta
 
-    def _compute_T(self, n_spectra, time_coord):
+    def _compute_T(self, n_spectra, time_coord, t, shift):
         """Compute coefficients over a complete, periodically closed cycle."""
         n = n_spectra
         phi = self._get_phi()
-        t = self._cycle_grid(n, time_coord.magnitude)
         h = np.diff(t)
         rule = self.integration_rule
         w = np.zeros(n + 1)
@@ -562,7 +555,6 @@ class PSD(BaseConfigurable):
             w[-2] += (h1**2 + 3 * h0 * h1) / (6 * h0)
             w[-3] -= h1**3 / (6 * h0 * (h0 + h1))
         w[0] += w[-1]
-        shift = self._origin_shift(n, time_coord)
         angles = 2 * np.pi * self.harmonic * (t[:-1] + shift) + np.radians(phi[:, None])
         T = NDDataset(2 * w[:-1] * np.sin(angles), dims=["y", "x"])
         T.set_coordset(
@@ -594,11 +586,9 @@ class PSD(BaseConfigurable):
         # Result: (n_phi, n_channels)
         return np.dot(T_data, A)
 
-    def _compute_psd_integration(self, A, n_spectra, time_coord):
+    def _compute_psd_integration(self, A, n_spectra, t, shift):
         """Integrate the periodically closed waveform over one complete cycle."""
-        t = self._cycle_grid(n_spectra, time_coord.magnitude)
         phi = np.radians(self._get_phi())
-        shift = self._origin_shift(n_spectra, time_coord)
         angles = 2 * np.pi * self.harmonic * (t + shift) + phi[:, None]
         closed = np.concatenate((A, A[:1]), axis=0)
         integrand = closed[None, :, :] * np.sin(angles)[:, :, None]
@@ -727,14 +717,21 @@ class PSD(BaseConfigurable):
             n_channels,
         ) = self._normalize_to_cycle_average(X)
 
+        # Keep the implicit unit period exact when converting the stimulus delay.
+        grid_coord = time_coord
+        if grid_coord is None:
+            grid_coord = Coord(np.arange(n_spectra) / n_spectra, title="time")
+        grid = self._cycle_grid(n_spectra, grid_coord.magnitude)
+        shift = self._origin_shift(n_spectra, time_coord)
+
         # Compute PSD
         if self.demodulation == "matrix":
-            T_matrix = self._compute_T(n_spectra, time_coord)
+            T_matrix = self._compute_T(n_spectra, grid_coord, grid, shift)
             T_data = T_matrix.data
             psd_data = self._compute_psd_matrix(A, T_data)
         else:
             T_matrix = None
-            psd_data = self._compute_psd_integration(A, n_spectra, time_coord)
+            psd_data = self._compute_psd_integration(A, n_spectra, grid, shift)
 
         # Create NDDataset for psd
         # Shape: (n_phi, n_channels)

@@ -790,8 +790,11 @@ def test_psd_zero_complex_delay_is_rejected_at_construction_and_assignment(delay
 
 
 @pytest.mark.parametrize("method", ["matrix", "integration"])
-def test_psd_large_integer_period_delay_preserves_demodulation(method):
+@pytest.mark.parametrize("explicit_time", [True, False])
+def test_psd_large_integer_period_delay_preserves_demodulation(method, explicit_time):
     ds = _sinusoid_from_switch(n=32, period=1.0, t_first=0.0, delay=0.0)
+    if not explicit_time:
+        ds = NDDataset(_sinusoid_from_switch(n=7, period=1.0).data)
     options = {"demodulation": method, "integration_rule": "riemann"}
     expected = PSD(**options).transform(ds)
     for delay in (-1e16, 1e16):
