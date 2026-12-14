@@ -808,3 +808,25 @@ def test_replacing_cyclic_config_can_persist_again(tmp_path):
     model.nested = {"delay": scp.Quantity(4, "s")}
     restored = QuantityContainers(parent=make_parent(tmp_path, "QuantityContainers"))
     assert restored.nested == model.nested
+
+
+def test_union_of_integer_and_quantity_lists(tmp_path):
+    class MixedLists(MetaConfigurable):
+        values = tr.Union((tr.List(tr.Int()), tr.List(tr.Instance(scp.Quantity)))).tag(
+            config=True
+        )
+
+    model = MixedLists(parent=make_parent(tmp_path))
+    model.values = [scp.Quantity(3, "s")]
+    restored = MixedLists(parent=make_parent(tmp_path, "MixedLists"))
+    assert restored.values == model.values
+
+
+def test_cyclic_constructor_argument(model_config):
+    class CyclicArgument(QuantityModel):
+        nested = tr.Any().tag(config=True)
+
+    cyclic = []
+    cyclic.append(cyclic)
+    model = CyclicArgument(nested=cyclic)
+    assert model.nested is cyclic

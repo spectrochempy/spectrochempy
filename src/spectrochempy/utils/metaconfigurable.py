@@ -96,21 +96,28 @@ class MetaConfigurable(Configurable):
         return value
 
     @staticmethod
-    def _has_quantity_payload(value):
+    def _has_quantity_payload(value, parents=frozenset()):
         """Recognize explicit native Quantity markers inside configuration values."""
+        if id(value) in parents:
+            return False
+        parents = parents | {id(value)}
         if isinstance(value, dict):
             if is_quantity_payload(value):
                 return True
             return any(
-                MetaConfigurable._has_quantity_payload(v) for v in value.values()
+                MetaConfigurable._has_quantity_payload(v, parents)
+                for v in value.values()
             )
         if isinstance(value, list | tuple):
-            return any(MetaConfigurable._has_quantity_payload(v) for v in value)
+            return any(
+                MetaConfigurable._has_quantity_payload(v, parents) for v in value
+            )
         return False
 
-    @staticmethod
-    def _restore_quantities(value, trait=None):
+    def _restore_quantities(self, value, trait=None, parents=frozenset()):
         """Restore marked quantities and explicitly typed legacy scalar strings."""
+        if id(value) in parents:
+            return value
         quantity_class = None
         candidates = trait.trait_types if isinstance(trait, tr.Union) else (trait,)
         if isinstance(trait, tr.Union) and MetaConfigurable._has_quantity_payload(
@@ -125,8 +132,18 @@ class MetaConfigurable(Configurable):
             else:
                 containers = []
             if len(containers) == 1:
-                return MetaConfigurable._restore_quantities(value, containers[0])
+                return self._restore_quantities(value, containers[0], parents)
             if len(containers) > 1:
+                matches = []
+                for container in containers:
+                    restored = self._restore_quantities(value, container, parents)
+                    try:
+                        container._validate(self, restored)
+                    except tr.TraitError:
+                        continue
+                    matches.append(restored)
+                if len(matches) == 1:
+                    return matches[0]
                 raise ValueError(
                     "Cannot select a Quantity registry from an ambiguous container Union."
                 )
@@ -178,7 +195,9 @@ class MetaConfigurable(Configurable):
             child = getattr(trait, "_value_trait", None)
             per_key = getattr(trait, "_per_key_traits", None) or {}
             restored = {
-                k: MetaConfigurable._restore_quantities(v, per_key.get(k, child))
+                k: self._restore_quantities(
+                    v, per_key.get(k, child), parents | {id(value)}
+                )
                 for k, v in value.items()
             }
             if all(restored[k] is v for k, v in value.items()):
@@ -188,8 +207,10 @@ class MetaConfigurable(Configurable):
             children = getattr(trait, "_traits", None)
             child = getattr(trait, "_trait", None)
             restored = [
-                MetaConfigurable._restore_quantities(
-                    v, children[i] if children and i < len(children) else child
+                self._restore_quantities(
+                    v,
+                    children[i] if children and i < len(children) else child,
+                    parents | {id(value)},
                 )
                 for i, v in enumerate(value)
             ]
