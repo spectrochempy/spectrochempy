@@ -761,3 +761,12 @@ def test_signed_zero_quantity_edit(tmp_path):
     model.delay = scp.Quantity(-0.0, "s")
     restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
     assert np.signbit(restored.delay.magnitude)
+
+
+def test_numpy_scalar_and_zero_dimensional_array_remain_distinct(tmp_path):
+    model = StrictQuantity(parent=make_parent(tmp_path))
+    for value in (np.float64(3), np.array(3.0), np.float64(3)):
+        model.delay = scp.Quantity(value, "s")
+        restored = StrictQuantity(parent=make_parent(tmp_path, "StrictQuantity"))
+        assert type(restored.delay.magnitude) is type(value)
+        assert restored.delay.magnitude == value

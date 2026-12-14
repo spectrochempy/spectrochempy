@@ -28,7 +28,12 @@ def is_quantity_payload(value):
     """Recognize the native JSON encoding of a Quantity."""
     return (
         isinstance(value, dict)
-        and set(value) in ({"__class__", "tuple"}, {"__class__", "tuple", "mask"})
+        and set(value)
+        in (
+            {"__class__", "tuple"},
+            {"__class__", "tuple", "mask"},
+            {"__class__", "tuple", "numpy_scalar"},
+        )
         and value["__class__"] == "QUANTITY"
     )
 

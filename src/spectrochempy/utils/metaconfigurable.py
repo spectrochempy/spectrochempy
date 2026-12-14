@@ -61,7 +61,8 @@ class MetaConfigurable(Configurable):
         """Encode quantities without changing the existing rules for other types."""
         if isinstance(value, pint.Quantity):
             magnitude, units = value.to_tuple()
-            if isinstance(magnitude, np.generic):
+            numpy_scalar = isinstance(magnitude, np.generic)
+            if numpy_scalar:
                 magnitude = np.asarray(magnitude)
             mask = None
             if magnitude is np.ma.masked:
@@ -79,6 +80,8 @@ class MetaConfigurable(Configurable):
                     (magnitude, units), encoding="base64", _root=False
                 ),
             }
+            if numpy_scalar:
+                encoded["numpy_scalar"] = True
             if mask is not None:
                 encoded["mask"] = json_encoder(mask, encoding="base64", _root=False)
             return encoded
@@ -157,6 +160,8 @@ class MetaConfigurable(Configurable):
                         "Cannot select a Quantity registry from an ambiguous Union."
                     )
                 magnitude, units = json_decoder(value["tuple"])
+                if value.get("numpy_scalar"):
+                    magnitude = magnitude[()]
                 if "mask" in value:
                     mask = json_decoder(value["mask"])
                     magnitude = np.ma.array(
@@ -202,7 +207,7 @@ class MetaConfigurable(Configurable):
             if left._REGISTRY is not right._REGISTRY or left.units != right.units:
                 return False
             a, b = left.magnitude, right.magnitude
-            if np.asarray(a).dtype != np.asarray(b).dtype:
+            if type(a) is not type(b) or np.asarray(a).dtype != np.asarray(b).dtype:
                 return False
             if np.ma.isMaskedArray(a) or np.ma.isMaskedArray(b):
                 if not (np.ma.isMaskedArray(a) and np.ma.isMaskedArray(b)):
