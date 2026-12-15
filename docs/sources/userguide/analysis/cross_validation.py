@@ -130,6 +130,17 @@ result.oof_predictions
 # scores is subject to selection bias; use a separate design, such as nested
 # cross-validation, when model selection itself must be evaluated.
 #
+# For unmasked data, folds run on plain arrays when the estimator is a
+# `PLSRegression`, or a `Pipeline` ending in `PLSRegression` whose other steps
+# are `CenterTransformer`, `AutoscaleTransformer`, `ParetoScaleTransformer`,
+# `RangeScaleTransformer` or `RobustScaleTransformer` along the observation
+# dimension, `SNVTransformer`, `NormalizeTransformer`, `MSCTransformer`,
+# `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`. Leading
+# steps that learn nothing from other spectra are applied once. Results are the
+# same; other configurations, masked data and `return_estimators=True` use the
+# slower dataset-based execution. When a step cannot run on arrays in its
+# configuration, an information message names it.
+#
 # The real-data comparison below preserves the original two fixed models
 # and their shared folds. The
 # [short gallery example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_cross_validation.rst)

@@ -6,6 +6,7 @@
 """Internal dataset preparation helpers for supervised cross-validation."""
 
 import copy
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import fields
@@ -22,6 +23,7 @@ from spectrochempy.analysis.model_selection import GroupKFold
 from spectrochempy.analysis.model_selection import KFold
 from spectrochempy.analysis.model_selection import LeaveOneOut
 from spectrochempy.analysis.pipeline import Pipeline
+from spectrochempy.application.application import info_
 from spectrochempy.core.dataset.coordset import CoordSet
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.utils._estimator import clone_unfitted
@@ -1732,15 +1734,17 @@ def _build_cross_validation_result(
 
 _PLS_REGRESSION_CLASS = "spectrochempy.analysis.crossdecomposition.pls.PLSRegression"
 _PIPELINE_CLASS = "spectrochempy.analysis.pipeline.Pipeline"
-_PREPROCESSING_MODULE = (
-    "spectrochempy.processing.transformation.preprocessing_transformers"
-)
-_ARRAY_KERNEL_AXES = {
-    f"{_PREPROCESSING_MODULE}.CenterTransformer": 0,
-    f"{_PREPROCESSING_MODULE}.AutoscaleTransformer": 0,
-    f"{_PREPROCESSING_MODULE}.SNVTransformer": 1,
-    f"{_PREPROCESSING_MODULE}.MSCTransformer": 0,
-}
+
+
+@dataclass(frozen=True)
+class _ArrayPathPlan:
+    """Private execution plan of the array path."""
+
+    X: NDDataset
+    steps: tuple
+    final_step: object
+    final_name: str | None
+    final_position: int | None
 
 
 def _has_standard_prediction_geometry(X, observed, geometry):
@@ -1840,16 +1844,61 @@ def _has_valid_backend_parameters(pls):
     return True
 
 
-def _array_path_step_axes(estimator, X, observed, geometry, *, return_estimators):
-    """
-    Return the row-oriented axes of intermediate steps for the array path.
+def _step_dimension_is_usable(step):
+    """Return whether a step selects its dimension by name or has none."""
+    dim = getattr(step, "dim", None)
+    return dim is None or isinstance(dim, str)
 
-    ``None`` selects the dataset path. The array path is restricted to inputs
-    and configurations for which it reproduces the dataset path exactly:
-    unmasked float64 data, no retained estimators, a direct PLSRegression or a
-    Pipeline of array-kernel transformers ending in PLSRegression, each
-    transformer working along the axis on which its fold-local statistics are
-    reusable for every fold subset.
+
+def _step_array_axis(step, dataset, sample_dim):
+    """Return the row-oriented axis of a step's dimension, or raise."""
+    if step.dim is None:
+        return None
+    _, dim_name = dataset.get_axis(step.dim)
+    return 0 if str(dim_name) == sample_dim else 1
+
+
+def _apply_leading_steps(steps, X):
+    """
+    Fit and apply observation-local steps once with their public methods.
+
+    Return `None` when a step raises or warns: the dataset path then reports the
+    error, or emits the warnings, exactly as it would without this shortcut.
+    """
+    current = X
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            for _, step in steps:
+                step.fit(current)
+                current = step.transform(current)
+        except Exception:
+            return None
+    if caught:
+        return None
+    return current
+
+
+def _report_dataset_path_step(name, step):
+    """Log the step that keeps cross-validation on the dataset path."""
+    info_(
+        f"cross_validate: step '{name}' ({step.__class__.__name__}) cannot run "
+        "on arrays in this configuration; folds run on NDDataset subsets."
+    )
+
+
+def _array_path_plan(estimator, X, observed, geometry, *, return_estimators):
+    """
+    Return the private plan of the array path, or `None` for the dataset path.
+
+    The array path is restricted to inputs and configurations for which it
+    reproduces the dataset path exactly: unmasked float64 data, no retained
+    estimators, and a direct PLSRegression or a Pipeline ending in
+    PLSRegression. Leading Pipeline steps whose transformed observations depend
+    only on their own values are fitted and applied once to a row-oriented,
+    C-contiguous ``X``, whose per-row reductions then round as on fold subsets.
+    Every remaining intermediate step must provide array kernels for its
+    configuration.
     """
     if return_estimators or X.is_masked:
         return None
@@ -1863,32 +1912,72 @@ def _array_path_step_axes(estimator, X, observed, geometry, *, return_estimators
         return None
     estimator_class = _qualified_class_name(probe)
     if estimator_class == _PLS_REGRESSION_CLASS:
-        return () if _has_valid_backend_parameters(probe) else None
+        if not _has_valid_backend_parameters(probe):
+            return None
+        return _ArrayPathPlan(X, (), probe, None, None)
     if estimator_class != _PIPELINE_CLASS:
         return None
     steps = probe.steps
-    if _qualified_class_name(steps[-1][1]) != _PLS_REGRESSION_CLASS:
+    final_name, final_step = steps[-1]
+    if _qualified_class_name(final_step) != _PLS_REGRESSION_CLASS:
         return None
-    if not _has_valid_backend_parameters(steps[-1][1]):
+    if not _has_valid_backend_parameters(final_step):
         return None
-    if len(steps) > 1 and not _has_comparable_feature_coordinate(X, geometry):
-        return None
-    axes = []
-    for _, step in steps[:-1]:
-        required_axis = _ARRAY_KERNEL_AXES.get(_qualified_class_name(step))
-        if required_axis is None or not isinstance(step.dim, str):
+
+    intermediate = steps[:-1]
+    sample_dim = geometry.sample_dim
+    n_leading = 0
+    hoistable = geometry.x_sample_axis == 0 and X.data.flags.c_contiguous
+    for _, step in intermediate if hoistable else ():
+        learns = getattr(step, "_learns_from_data", None)
+        if (
+            learns is None
+            or not _step_dimension_is_usable(step)
+            or learns(X, sample_dim)
+        ):
+            break
+        n_leading += 1
+
+    current = X
+    if n_leading:
+        current = _apply_leading_steps(intermediate[:n_leading], X)
+        if (
+            current is None
+            or current.dims != X.dims
+            or current.is_masked
+            or current.dtype != np.float64
+        ):
             return None
-        if getattr(step, "reference", None) is not None:
+    if len(intermediate) > n_leading and not _has_comparable_feature_coordinate(
+        current, geometry
+    ):
+        return None
+
+    prepared = []
+    step_geometry = current
+    for position in range(n_leading, len(intermediate)):
+        name, step = intermediate[position]
+        prepare = getattr(step, "_prepare_array", None)
+        if (
+            prepare is None
+            or not hasattr(step, "_fit_array")
+            or not hasattr(step, "_transform_array")
+            or not _step_dimension_is_usable(step)
+        ):
+            _report_dataset_path_step(name, step)
             return None
         try:
-            _, dim_name = X.get_axis(step.dim)
+            axis = _step_array_axis(step, step_geometry, sample_dim)
+            step_geometry = prepare(step_geometry, axis)
         except Exception:
+            step_geometry = None
+        if step_geometry is None:
+            _report_dataset_path_step(name, step)
             return None
-        axis = 0 if str(dim_name) == geometry.sample_dim else 1
-        if axis != required_axis:
-            return None
-        axes.append(axis)
-    return tuple(axes)
+        prepared.append((position, name, step, axis))
+    return _ArrayPathPlan(
+        current, tuple(prepared), final_step, final_name, len(intermediate)
+    )
 
 
 def _rows(values, positions, sample_axis):
@@ -1898,22 +1987,13 @@ def _rows(values, positions, sample_axis):
 
 
 def _fit_predict_array_fold(
-    fold_estimator, step_axes, X_train, y_train, X_validation, *, fold_index
+    fold_steps, final_step, plan, X_train, y_train, X_validation, *, fold_index
 ):
-    """Fit one fold-local clone on row arrays and predict its validation rows."""
-    if _qualified_class_name(fold_estimator) == _PIPELINE_CLASS:
-        steps = fold_estimator.steps
-        final_position = len(steps) - 1
-    else:
-        steps = ((None, fold_estimator),)
-        final_position = None
-
-    final_name, final_step = steps[-1]
+    """Fit one fold-local copy of the plan on row arrays and predict its rows."""
+    final_name, final_position = plan.final_name, plan.final_position
     try:
         current = X_train
-        for position, ((name, step), axis) in enumerate(
-            zip(steps[:-1], step_axes, strict=True)
-        ):
+        for position, name, step, axis in fold_steps:
             try:
                 step._fit_array(current, axis)
             except Exception as exc:
@@ -1939,9 +2019,7 @@ def _fit_predict_array_fold(
 
     try:
         current = X_validation
-        for position, ((name, step), axis) in enumerate(
-            zip(steps[:-1], step_axes, strict=True)
-        ):
+        for position, name, step, axis in fold_steps:
             try:
                 current = np.asarray(step._transform_array(current, axis))
             except Exception as exc:
@@ -1962,24 +2040,29 @@ def _fit_predict_array_fold(
         ) from exc
 
 
-def _execute_array_folds(estimator, X, observed, plan, step_axes, oof_values):
+def _execute_array_folds(observed, plan, array_plan, oof_values):
     """Run every fold on row-oriented arrays and fill the OOF prediction array."""
     geometry = plan.geometry
-    X_values = np.asarray(X.data)
+    X_values = np.asarray(array_plan.X.data)
     y_values = np.asarray(observed.data)
     for fold_index, (train, validation) in enumerate(plan.folds):
         X_train = _rows(X_values, train, geometry.x_sample_axis)
         X_validation = _rows(X_values, validation, geometry.x_sample_axis)
         y_train = _rows(y_values, train, geometry.y_sample_axis)
         try:
-            fold_estimator = clone_unfitted(estimator)
+            final_step = clone_unfitted(array_plan.final_step)
+            fold_steps = tuple(
+                (position, name, copy.copy(step), axis)
+                for position, name, step, axis in array_plan.steps
+            )
         except Exception as exc:
             raise SpectroChemPyError(
                 f"Cross-validation fold {fold_index} failed during estimator cloning."
             ) from exc
         prediction = _fit_predict_array_fold(
-            fold_estimator,
-            step_axes,
+            fold_steps,
+            final_step,
+            array_plan,
             X_train,
             y_train,
             X_validation,
@@ -2084,15 +2167,15 @@ def _execute_cross_validation(
     oof_values = np.ma.masked_all(observed.shape, dtype=output_dtype)
     retained_estimators = [] if return_estimators else None
 
-    step_axes = _array_path_step_axes(
+    array_plan = _array_path_plan(
         estimator,
         X,
         observed,
         plan.geometry,
         return_estimators=return_estimators,
     )
-    if step_axes is not None:
-        _execute_array_folds(estimator, X, observed, plan, step_axes, oof_values)
+    if array_plan is not None:
+        _execute_array_folds(observed, plan, array_plan, oof_values)
     else:
         _execute_dataset_folds(
             estimator, X, observed, plan, oof_values, retained_estimators
@@ -2234,6 +2317,18 @@ def cross_validate(
     This function evaluates one fixed estimator configuration. It performs no
     hyperparameter search, nested cross-validation, final full-data fit,
     persistence, replay, or automatic provenance capture.
+
+    For unmasked data and ``return_estimators=False``, folds run on plain
+    arrays when ``estimator`` is a `PLSRegression`, or a `Pipeline` ending in
+    `PLSRegression` whose other steps are `CenterTransformer`,
+    `AutoscaleTransformer`, `ParetoScaleTransformer`, `RangeScaleTransformer`
+    or `RobustScaleTransformer` along the observation dimension,
+    `SNVTransformer`, `NormalizeTransformer`, `MSCTransformer`,
+    `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`.
+    Leading steps whose transformed spectra depend only on themselves are
+    fitted and applied once. Results are identical to the dataset-based
+    execution, which other configurations use. When a step cannot run on
+    arrays in its configuration, an information message names that step.
 
     Examples
     --------

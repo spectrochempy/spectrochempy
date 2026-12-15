@@ -20,11 +20,14 @@ New Features
 .. Add here new public features (do not delete this comment)
 
 - ``cross_validate`` runs its folds on plain arrays for ``PLSRegression`` and for
-  pipelines of ``CenterTransformer``, ``AutoscaleTransformer``, ``SNVTransformer`` or
-  ``MSCTransformer`` ending in ``PLSRegression``, which makes a call about ten times
-  faster on unmasked data. Results are unchanged; other configurations, masked
-  data and ``return_estimators=True`` keep the dataset-based execution
-  (:pr:`2140`).
+  pipelines ending in ``PLSRegression`` whose other steps are pipeline
+  preprocessing transformers, including ``SavGolTransformer``,
+  ``SpectralWindowTransformer``, ``LogTransformer``, ``NormalizeTransformer`` and
+  the scaling transformers in their common configurations. On unmasked data a
+  call is about ten times faster. Leading steps that learn nothing
+  from other spectra are applied once. Results are unchanged; masked data,
+  ``return_estimators=True`` and other configurations keep the dataset-based
+  execution (:pr:`2140`).
 
 
 .. section

@@ -6,6 +6,7 @@
 """Equivalence of the cross-validation array path with the NDDataset path."""
 
 import dataclasses
+import warnings
 from collections.abc import Mapping
 
 import numpy as np
@@ -17,7 +18,14 @@ from spectrochempy.analysis import _cross_validation as cv_module
 from spectrochempy.utils.exceptions import SpectroChemPyError
 
 
-def _spectra(*, coordinates=True, transpose_X=False, n_targets=2, transpose_y=False):
+def _spectra(
+    *,
+    coordinates=True,
+    transpose_X=False,
+    n_targets=2,
+    transpose_y=False,
+    fortran_X=False,
+):
     rng = np.random.default_rng(7)
     n_observations, n_features = 24, 40
     wavelengths = np.linspace(1100.0, 2500.0, n_features)
@@ -34,6 +42,8 @@ def _spectra(*, coordinates=True, transpose_X=False, n_targets=2, transpose_y=Fa
     X_values = X_values + rng.normal(scale=1e-3, size=X_values.shape)
     y_values = concentrations
 
+    if fortran_X:
+        X_values = np.asfortranarray(X_values)
     X = scp.NDDataset(X_values, dims=["y", "x"], title="absorbance")
     y = scp.NDDataset(y_values, dims=["y", "x"], title="concentration")
     if coordinates:
@@ -164,7 +174,7 @@ def _assert_same(left, right, path="result", skip=()):
 def _cross_validate(estimator, X, y, monkeypatch, *, force_dataset_path, **kwargs):
     with monkeypatch.context() as patch:
         if force_dataset_path:
-            patch.setattr(cv_module, "_array_path_step_axes", lambda *a, **k: None)
+            patch.setattr(cv_module, "_array_path_plan", lambda *a, **k: None)
         return scp.cross_validate(estimator, X, y, **kwargs)
 
 
@@ -226,6 +236,15 @@ def test_array_path_reproduces_dataset_path_exactly(
     _assert_same(reference, fast)
 
 
+def _irregular_feature_coordinate(X):
+    X = X.copy()
+    values = np.asarray(X.coord("x")._data)
+    X.x = scp.Coord(
+        values + np.linspace(0.0, 30.0, values.size) ** 2 / 30.0, units="nm"
+    )
+    return X
+
+
 def _masked_features(X):
     X = X.copy()
     X[:, 3] = scp.MASKED
@@ -243,25 +262,14 @@ def _masked_features(X):
             {"return_estimators": True},
         ),
         (
-            "msc-reference",
+            "savgol-derivative-on-irregular-coordinate",
             lambda: scp.Pipeline(
                 [
-                    ("msc", scp.MSCTransformer(reference=np.linspace(1.0, 2.0, 40))),
+                    ("sg", scp.SavGolTransformer(size=7, order=2, deriv=1)),
                     ("pls", scp.PLSRegression(n_components=2, scale=False)),
                 ]
             ),
-            None,
-            {},
-        ),
-        (
-            "kernel-less-step",
-            lambda: scp.Pipeline(
-                [
-                    ("norm", scp.NormalizeTransformer(method="vector")),
-                    ("pls", scp.PLSRegression(n_components=2, scale=False)),
-                ]
-            ),
-            None,
+            _irregular_feature_coordinate,
             {},
         ),
         (
@@ -305,7 +313,7 @@ def test_complex_inputs_are_not_selected_for_the_array_path():
     X = scp.NDDataset(X.data + 0.5j, dims=X.dims)
     geometry = cv_module._resolve_sample_geometry(X, y)
     assert (
-        cv_module._array_path_step_axes(
+        cv_module._array_path_plan(
             _ESTIMATORS["pls"](), X, y, geometry, return_estimators=False
         )
         is None
@@ -514,7 +522,7 @@ def test_rejected_prediction_geometries_use_the_dataset_path(
         with monkeypatch.context() as patch:
             patch.setattr(cv_module, "_execute_dataset_folds", dataset_spy)
             if force_dataset_path:
-                patch.setattr(cv_module, "_array_path_step_axes", lambda *a, **k: None)
+                patch.setattr(cv_module, "_array_path_plan", lambda *a, **k: None)
             try:
                 result = scp.cross_validate(
                     _ESTIMATORS[estimator_name](), X, y, cv=scp.KFold(n_splits=4)
@@ -665,3 +673,391 @@ def test_coordinates_rejected_by_dataset_checks_use_the_dataset_path(
         errors.append(chain)
     assert errors[0] == errors[1]
     assert errors[0][0][1].startswith("Cross-validation fold 0")
+
+
+# Block A: every allowlisted intermediate transformer
+# ----------------------------------------------------
+
+
+def _pls(n_components=3):
+    return scp.PLSRegression(n_components=n_components, scale=False)
+
+
+_OBSERVATION_LOCAL_STEPS = {
+    "sg0": lambda: scp.SavGolTransformer(size=7, order=2),
+    "sg1": lambda: scp.SavGolTransformer(size=7, order=2, deriv=1),
+    "sg2": lambda: scp.SavGolTransformer(size=9, order=3, deriv=2),
+    "sg1-delta": lambda: scp.SavGolTransformer(size=7, order=2, deriv=1, delta=-2.0),
+    "sg1-mirror": lambda: scp.SavGolTransformer(
+        size=7, order=2, deriv=1, mode="mirror"
+    ),
+    "sg1-mirror-split": lambda: scp.SavGolTransformer(
+        size=7, order=2, deriv=1, mode="mirror", mask_policy="split"
+    ),
+    "window": lambda: scp.SpectralWindowTransformer(1400.0, 2200.0),
+    "window-open": lambda: scp.SpectralWindowTransformer(None, 2000.0),
+    "log1p": lambda: scp.LogTransformer(),
+    "snv": lambda: scp.SNVTransformer(),
+    "normalize-max": lambda: scp.NormalizeTransformer(method="max"),
+    "normalize-sum": lambda: scp.NormalizeTransformer(method="sum"),
+    "normalize-vector": lambda: scp.NormalizeTransformer(method="vector"),
+    "normalize-minmax": lambda: scp.NormalizeTransformer(method="minmax"),
+    "msc-reference": lambda: scp.MSCTransformer(
+        reference=np.linspace(0.4, 1.6, 40) + np.sin(np.linspace(0.0, 6.0, 40))
+    ),
+}
+
+_FOLD_LEARNING_STEPS = {
+    "center": lambda: scp.CenterTransformer(),
+    "autoscale": lambda: scp.AutoscaleTransformer(),
+    "pareto": lambda: scp.ParetoScaleTransformer(),
+    "range": lambda: scp.RangeScaleTransformer(),
+    "robust": lambda: scp.RobustScaleTransformer(),
+    "normalize-y": lambda: scp.NormalizeTransformer(method="vector", dim="y"),
+    "normalize-y-minmax": lambda: scp.NormalizeTransformer(method="minmax", dim="y"),
+    "msc": lambda: scp.MSCTransformer(),
+    "log": lambda: scp.LogTransformer(method="log"),
+}
+
+_BLOCK_A_GEOMETRIES = [
+    {},
+    {"transpose_X": True},
+    {"n_targets": 1},
+]
+
+
+def _error_chain(error):
+    chain = []
+    while error is not None:
+        chain.append((type(error), str(error)))
+        error = error.__cause__
+    return chain
+
+
+def _assert_same_outcome(estimator, X, y, monkeypatch, *, expected_path, **kwargs):
+    try:
+        calls, fast = _selected_path(estimator(), X, y, monkeypatch, **kwargs)
+    except SpectroChemPyError as exc:
+        fast_error = _error_chain(exc)
+    else:
+        fast_error = None
+        assert calls == [expected_path]
+    try:
+        reference = _cross_validate(
+            estimator(), X, y, monkeypatch, force_dataset_path=True, **kwargs
+        )
+    except SpectroChemPyError as exc:
+        assert fast_error == _error_chain(exc)
+        return "error"
+    assert fast_error is None
+    _assert_same(reference, fast)
+    return "result"
+
+
+@pytest.mark.parametrize("step_name", sorted(_OBSERVATION_LOCAL_STEPS))
+@pytest.mark.parametrize(
+    "geometry",
+    [*_BLOCK_A_GEOMETRIES, {"fortran_X": True}, {"coordinates": False}],
+    ids=["coords", "transposed-X", "1d-y", "fortran-X", "no-coords"],
+)
+def test_leading_observation_local_steps(step_name, geometry, monkeypatch):
+    X, y = _spectra(**geometry)
+    if geometry.get("fortran_X"):
+        assert X.dims == ["y", "x"] and not X.data.flags.c_contiguous
+    applied = []
+    original = cv_module._apply_leading_steps
+
+    def spy(steps, dataset):
+        applied.append([name for name, _ in steps])
+        return original(steps, dataset)
+
+    monkeypatch.setattr(cv_module, "_apply_leading_steps", spy)
+
+    def estimator():
+        return scp.Pipeline(
+            [
+                ("first", _OBSERVATION_LOCAL_STEPS[step_name]()),
+                ("center", scp.CenterTransformer()),
+                ("pls", _pls()),
+            ]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.KFold(n_splits=4, shuffle=True, random_state=2),
+        metrics=_ALL_METRICS,
+    )
+    if geometry.get("coordinates") is False and step_name.startswith(("sg", "window")):
+        assert outcome == "error"
+        return
+    assert outcome == "result"
+    interpolated_edges = step_name in ("sg0", "sg1", "sg1-delta", "sg2")
+    hoisted = not interpolated_edges and not (
+        geometry.get("transpose_X") or geometry.get("fortran_X")
+    )
+    assert applied == ([["first"]] if hoisted else [])
+
+
+@pytest.mark.parametrize(
+    "step_name", sorted({**_OBSERVATION_LOCAL_STEPS, **_FOLD_LEARNING_STEPS})
+)
+@pytest.mark.parametrize(
+    "geometry",
+    [*_BLOCK_A_GEOMETRIES, {"coordinates": False}],
+    ids=["coords", "transposed-X", "1d-y", "no-coords"],
+)
+def test_array_kernels_after_a_fold_learning_step(step_name, geometry, monkeypatch):
+    X, y = _spectra(**geometry)
+    make_step = {**_OBSERVATION_LOCAL_STEPS, **_FOLD_LEARNING_STEPS}[step_name]
+    first = scp.RangeScaleTransformer if step_name == "log" else scp.CenterTransformer
+
+    def estimator():
+        return scp.Pipeline(
+            [("first", first()), ("second", make_step()), ("pls", _pls())]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.KFold(n_splits=4, shuffle=True, random_state=2),
+        metrics=_ALL_METRICS,
+    )
+    needs_coordinates = step_name.startswith(("sg", "window"))
+    without_coordinates = geometry.get("coordinates") is False
+    assert outcome == (
+        "error" if needs_coordinates and without_coordinates else "result"
+    )
+
+
+@pytest.mark.parametrize("step_name", sorted(_FOLD_LEARNING_STEPS))
+def test_fold_learning_steps_in_first_position_use_array_kernels(
+    step_name, monkeypatch
+):
+    X, y = _spectra()
+    applied = []
+    monkeypatch.setattr(cv_module, "_apply_leading_steps", lambda *a: applied.append(a))
+
+    def estimator():
+        return scp.Pipeline(
+            [("first", _FOLD_LEARNING_STEPS[step_name]()), ("pls", _pls())]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.LeaveOneOut(),
+        metrics=_ALL_METRICS,
+    )
+    assert outcome == "result"
+    assert applied == []
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        lambda: [scp.LogTransformer(method="log")],
+        lambda: [scp.RangeScaleTransformer(), scp.LogTransformer("log", eps=1e-3)],
+    ],
+    ids=["log", "range+log"],
+)
+def test_log_offset_depends_on_each_fold_subset(steps, monkeypatch):
+    X, y = _spectra()
+    X[5, 10] = 0.0
+
+    def estimator():
+        return scp.Pipeline(
+            [(f"step{index}", step) for index, step in enumerate(steps())]
+            + [("pls", _pls())]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.KFold(n_splits=4),
+        metrics=_ALL_METRICS,
+    )
+    assert outcome == "result"
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        ["sg1-mirror", "snv"],
+        ["window", "sg1-mirror", "normalize-vector"],
+        ["snv", "sg1-mirror-split", "msc-reference"],
+    ],
+    ids=lambda steps: "+".join(steps),
+)
+def test_several_leading_steps_are_applied_once(steps, monkeypatch):
+    X, y = _spectra()
+    applied = []
+    original = cv_module._apply_leading_steps
+
+    def spy(leading, dataset):
+        applied.append([name for name, _ in leading])
+        return original(leading, dataset)
+
+    monkeypatch.setattr(cv_module, "_apply_leading_steps", spy)
+
+    def estimator():
+        return scp.Pipeline(
+            [(name, _OBSERVATION_LOCAL_STEPS[name]()) for name in steps]
+            + [("pls", _pls())]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.KFold(n_splits=5, shuffle=True, random_state=4),
+    )
+    assert outcome == "result"
+    assert applied == [steps]
+
+
+def test_window_in_the_middle_changes_the_geometry_of_later_steps(monkeypatch):
+    X, y = _spectra()
+
+    def estimator():
+        return scp.Pipeline(
+            [
+                ("center", scp.CenterTransformer()),
+                ("window", scp.SpectralWindowTransformer(1300.0, 2300.0)),
+                ("sg", scp.SavGolTransformer(size=5, order=2, deriv=1)),
+                ("scale", scp.AutoscaleTransformer()),
+                ("pls", _pls()),
+            ]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="array",
+        cv=scp.KFold(n_splits=4, shuffle=True, random_state=5),
+        metrics=_ALL_METRICS,
+    )
+    assert outcome == "result"
+
+
+@pytest.mark.parametrize(
+    ("case", "make_data", "steps"),
+    [
+        ("spectral-step-without-coordinates", {"coordinates": False}, ["sg1"]),
+        ("window-without-coordinates", {"coordinates": False}, ["window"]),
+        ("center-along-features", {}, ["center-x"]),
+        ("autoscale-along-features", {}, ["autoscale-x"]),
+        ("savgol-interp-split", {}, ["sg1-split"]),
+        ("spectral-steps-on-transposed-X", {"transpose_X": True}, ["sg1", "snv"]),
+    ],
+)
+def test_unsupported_configurations_keep_dataset_outcomes(
+    case, make_data, steps, monkeypatch
+):
+    X, y = _spectra(**make_data)
+    factories = {
+        **_OBSERVATION_LOCAL_STEPS,
+        "center-x": lambda: scp.CenterTransformer(dim="x"),
+        "autoscale-x": lambda: scp.AutoscaleTransformer(dim="x"),
+        "sg1-split": lambda: scp.SavGolTransformer(
+            size=9, order=3, deriv=1, mask_policy="split"
+        ),
+    }
+
+    def estimator():
+        return scp.Pipeline(
+            [(name, factories[name]()) for name in steps] + [("pls", _pls())]
+        )
+
+    expected = "array" if case == "spectral-steps-on-transposed-X" else "dataset"
+    _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path=expected,
+        cv=scp.KFold(n_splits=4),
+    )
+
+
+def test_dataset_path_step_is_reported(monkeypatch):
+    X, y = _spectra()
+    messages = []
+    monkeypatch.setattr(cv_module, "info_", lambda message: messages.append(message))
+    estimator = scp.Pipeline(
+        [("center", scp.CenterTransformer(dim="x")), ("pls", _pls())]
+    )
+    with pytest.raises(SpectroChemPyError):
+        scp.cross_validate(estimator, X, y, cv=scp.KFold(n_splits=4))
+    assert len(messages) == 1
+    assert "'center'" in messages[0] and "CenterTransformer" in messages[0]
+
+
+@pytest.mark.parametrize(
+    ("step", "transform"),
+    [
+        (
+            lambda: scp.SavGolTransformer(size=5, order=2, deriv=1, mode="mirror"),
+            _irregular_feature_coordinate,
+        ),
+        (lambda: scp.LogTransformer(), lambda X: X - 2.0),
+    ],
+    ids=["savgol-irregular-coordinate", "log1p-below-minus-one"],
+)
+def test_warning_in_a_leading_step_keeps_dataset_warnings(step, transform, monkeypatch):
+    X, y = _spectra()
+    X = transform(X)
+    messages = []
+    monkeypatch.setattr(cv_module, "info_", lambda message: messages.append(message))
+
+    def estimator():
+        return scp.Pipeline(
+            [("first", step()), ("center", scp.CenterTransformer()), ("pls", _pls())]
+        )
+
+    def run(**kwargs):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                scp.cross_validate(
+                    estimator(), X, y, cv=scp.KFold(n_splits=4), **kwargs
+                )
+            except SpectroChemPyError as exc:
+                outcome = str(exc)
+            else:
+                outcome = "result"
+        return outcome, [(w.category, str(w.message)) for w in caught]
+
+    calls = []
+    original = cv_module._execute_dataset_folds
+
+    def dataset_spy(*args, **kw):
+        calls.append("dataset")
+        return original(*args, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cv_module, "_execute_dataset_folds", dataset_spy)
+        fast = run()
+    with monkeypatch.context() as patch:
+        patch.setattr(cv_module, "_array_path_plan", lambda *args, **kw: None)
+        reference = run()
+    assert calls == ["dataset"]
+    assert fast[1]
+    assert fast == reference
+    assert messages == []
