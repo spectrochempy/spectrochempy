@@ -748,4 +748,4 @@ Developer
   no longer hides their changes. After the final release, the next development
   version starts a fresh changelog (:pr:`2144`).
 
-- DOC: Clarify initial profile shapes for MCR-ALS and illustrate them in the kinetic tutorial.
+- DOC: Clarify initial profile shapes for MCR-ALS and illustrate them in the kinetic tutorial (:pr:`2143`).
