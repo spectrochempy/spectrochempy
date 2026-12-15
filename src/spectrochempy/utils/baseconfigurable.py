@@ -126,7 +126,7 @@ class BaseConfigurable(MetaConfigurable):
                 if not self._config_values_equal(current, v):
                     setattr(self, k, v)
             else:
-                message = f"Unknown configuration parameter {k!r}."
+                message = f"{k!r} is not a valid configuration parameter."
                 matches = get_close_matches(k, defaults, n=2, cutoff=0.8)
                 if len(matches) == 1:
                     message += f" Did you mean {matches[0]!r}?"
