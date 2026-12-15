@@ -18,6 +18,7 @@ import tempfile
 import tomllib
 import warnings
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
 from urllib.parse import urlsplit
@@ -60,6 +61,7 @@ from corn_data import stage_example_input
 from data_setup import DATA as DOCS_DATA
 from data_setup import configure_data
 from data_setup import verify_data
+from gallery_catalog import write_catalog
 
 import spectrochempy
 
@@ -520,8 +522,32 @@ def _stable_release_version():
 
 
 last_release = _stable_release_version()
+
+
+def _nmr_docs_url(context):
+    channel = {
+        "development": "latest",
+        "preview": "latest",
+        "prerelease": "prerelease",
+        "stable": "stable",
+    }[context]
+    return f"https://nmr.spectrochempy.fr/{channel}/"
+
+
+def _docs_noindex(version_str, context, external=False):
+    if external or context in {"preview", "prerelease"}:
+        return True
+    try:
+        parsed = Version(version_str)
+        return parsed.is_prerelease and not parsed.is_devrelease
+    except InvalidVersion:
+        return False
+
+
 docs_context = os.environ.get("SCPY_DOCS_CONTEXT", "").strip()
-if docs_context not in {"development", "preview", "stable"}:
+if os.environ.get("READTHEDOCS_VERSION") == "prerelease":
+    docs_context = "prerelease"
+elif docs_context not in {"development", "preview", "stable", "prerelease"}:
     docs_context = "development" if _is_prerelease_or_dev(version) else "stable"
 preview_name = os.environ.get("SCPY_DOCS_PREVIEW_NAME", "").strip()
 
@@ -534,6 +560,10 @@ html_context = {
     "current_whatsnew_doc": current_whatsnew_doc,
     "current_version": docs_context,
     "docs_context": docs_context,
+    "nmr_docs_url": _nmr_docs_url(docs_context),
+    "docs_noindex": _docs_noindex(
+        version, docs_context, os.environ.get("READTHEDOCS_VERSION_TYPE") == "external"
+    ),
     "documentation_search_projects": json.loads(
         (DOCS_CONFDIR / "documentation-search.json").read_text(encoding="utf-8")
     ),
@@ -645,18 +675,30 @@ def _load_plugin_gallery_entries() -> list[dict[str, str]]:
             data = tomllib.load(fid)
 
         plugin = data.get("plugin", {})
+        plugin_name = plugin.get("name", manifest.parent.parent.name)
         examples = data.get("examples", [])
         for example in examples:
             path = example["path"]
             entries.append(
                 {
                     "path": path,
-                    "plugin": plugin.get("name", manifest.parent.parent.name),
-                    "plugin_title": plugin.get(
-                        "title", plugin.get("name", manifest.parent.parent.name)
-                    ),
+                    "plugin": plugin_name,
+                    "plugin_title": plugin.get("title", plugin_name),
                     "manifest": manifest,
-                    "section": example.get("section", path),
+                    "requires": list(
+                        dict.fromkeys(
+                            [
+                                plugin_name,
+                                *plugin.get("requires", []),
+                                *example.get("requires", []),
+                            ]
+                        )
+                    ),
+                    **{
+                        key: example[key]
+                        for key in ("section", "methods", "datasets")
+                        if key in example
+                    },
                     "section_ref": example.get("section_ref", ""),
                 }
             )
@@ -716,7 +758,7 @@ def _plugin_examples_table(entries: list[dict[str, str]]) -> str:
             [
                 f"   * - :ref:`{_gallery_ref_for_example(entry['path'])}`",
                 f"     - ``{entry['plugin']}``",
-                f"     - {_section_cell(entry['section'], entry['section_ref'])}",
+                f"     - {_section_cell(entry.get('section', entry['path']), entry['section_ref'])}",
             ]
         )
     lines.extend(
@@ -1450,6 +1492,22 @@ def show_plotting_example_title(app, env, node, contnode):
 
 
 def setup(app):
+    catalog_plugins = (
+        _load_plugin_gallery_entries() if single_doc_or_dir else plugin_gallery_entries
+    )
+    app.connect(
+        "build-finished",
+        partial(
+            write_catalog,
+            gallery_root=example_generated_dir,
+            plugins=catalog_plugins,
+            preview_id=(
+                os.environ.get("SCPY_DOCS_GALLERY_PREVIEW_ID")
+                if gallery_preview
+                else None
+            ),
+        ),
+    )
     app.connect("source-read", source_notice)
     app.connect("build-finished", check_gallery_notices)
     app.connect("build-finished", close_corn_inputs)

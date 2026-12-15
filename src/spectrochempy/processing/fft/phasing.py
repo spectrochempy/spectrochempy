@@ -189,12 +189,11 @@ def _phase_method(method):
             rel = kwargs.pop("rel", False)
             if rel:  # relative phase
                 current = [0, 0]
-            kwargs["phc0"] = (
-                _check_units(kwargs.get("phc0", 0), "degree") - current[0]
-            ).magnitude
-            kwargs["phc1"] = (
-                _check_units(kwargs.get("phc1", 0), "degree") - current[1]
-            ).magnitude
+            target_phases = [
+                _check_units(kwargs.get(name, 0), "degree") for name in ("phc0", "phc1")
+            ]
+            kwargs["phc0"] = (target_phases[0] - current[0]).magnitude
+            kwargs["phc1"] = (target_phases[1] - current[1]).magnitude
             pivot = kwargs.get("pivot", new.meta.pivot[-1])
             physical_pivots = list(new.meta.get("physical_pivots", [False] * new.ndim))
             if "pivot" in kwargs:
@@ -227,8 +226,8 @@ def _phase_method(method):
             _phased_by_plugin = False
             if not new.is_complex:
                 try:
-                    from spectrochempy.plugins import (
-                        manager as manager_module,  # noqa: PLC0415
+                    from spectrochempy.plugins import (  # noqa: PLC0415
+                        manager as manager_module,
                     )
 
                     pk_handler = manager_module.plugin_manager.registry.get_handler(
@@ -278,8 +277,10 @@ def _phase_method(method):
                     new.meta.phc0[-1] += kwargs["phc0"] * ur.degree
                     new.meta.phc1[-1] += kwargs["phc1"] * ur.degree
                 else:
-                    new.meta.phc0[-1] = kwargs["phc0"] * ur.degree
-                    new.meta.phc1[-1] = kwargs["phc1"] * ur.degree
+                    # The next absolute call subtracts this state. Keep its
+                    # target here; the applied increment belongs in history.
+                    new.meta.phc0[-1] = target_phases[0]
+                    new.meta.phc1[-1] = target_phases[1]
 
                     # TODO: to do for exptc too!
                 if dunits is not None:

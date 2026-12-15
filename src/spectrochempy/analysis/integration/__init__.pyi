@@ -9,7 +9,9 @@
 __all__ = [
     "integrate",
     "region",
+    "regions",
 ]
 
 from . import integrate
 from . import region
+from . import regions

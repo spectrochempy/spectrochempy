@@ -50,6 +50,7 @@ on:
           - none
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -72,6 +73,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Require successful macOS tests for the release commit
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/workflows/scripts/macos_ci.py release
 
       - name: Set plugin matrix
         id: set-matrix

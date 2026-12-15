@@ -22,6 +22,21 @@ __all__ = ["PCA"]
 __configurables__ = ["PCA"]
 
 
+class _PCAComponentCount(tr.Union):
+    """Keep the configured request while exposing the fitted component count."""
+
+    def get(self, obj, cls=None):
+        requested = super().get(obj, cls)
+        if obj._fitted:
+            return obj._n_components
+        return requested
+
+    def _cross_validate(self, obj, value):
+        if obj._cross_validation_lock:
+            value = super().get(obj)
+        return super()._cross_validate(obj, value)
+
+
 # ======================================================================================
 # class PCA
 # ======================================================================================
@@ -95,11 +110,18 @@ class PCA(DecompositionAnalysis):
         r":math:`X' = (X - min(X)) / (max(X)-min(X))`.",
     ).tag(config=True)
 
-    n_components = tr.Union(
+    n_components = _PCAComponentCount(
         (tr.Enum(["mle"]), tr.Int(), tr.Float()),
         allow_none=True,
         default_value=None,
-        help="""Number of components to keep.
+        help="""
+Number of components to keep.
+
+After fitting, this attribute reports the retained count. The configured
+request remains available through ``get_params()["n_components"]`` and
+``result.parameters["n_components"]`` and is reused by subsequent fits.
+The retained count is also in ``result.diagnostics["n_components"]``.
+
 if `n_components` is not set all components are kept::
 
     n_components == min(n_observations, n_features)
@@ -201,6 +223,25 @@ for reproducible results across multiple function calls.""",
 
         self._reset_backend_estimator()
 
+    def params(self, default=False):
+        """
+        Return requested current or default PCA configuration.
+
+        Parameters
+        ----------
+        default : bool, optional, default: False
+            Return defaults instead of the current configured requests.
+
+        Returns
+        -------
+        dict
+            Configuration values, including the requested component selection.
+        """
+        parameters = super().params(default=default)
+        if not default:
+            parameters["n_components"] = self._trait_values["n_components"]
+        return parameters
+
     def _reset_backend_estimator(self):
         """Initialize the sklearn PCA backend from current configuration."""
         self._pca = decomposition.PCA(
@@ -279,15 +320,7 @@ for reproducible results across multiple function calls.""",
         self._explained_variance_ratio = self._pca.explained_variance_ratio_
         self._singular_values = self._pca.singular_values_
 
-        # unlike to sklearn, we will update the n_components value here with the
-        # eventually calculated ones: this will simplify further process
-        # indeed in sklearn, the value after processing is n_components_
-        # with an underscore at the end
-
-        self._n_components = int(
-            self._pca.n_components_,
-        )  # cast the returned int64 to int
-        self.n_components = self._n_components
+        self._n_components = int(self._pca.n_components_)
         return _outfit
 
     def _transform(self, X):
@@ -372,7 +405,9 @@ for reproducible results across multiple function calls.""",
         -------
         AnalysisResult
             Result object containing outputs (scores, loadings, components)
-            and diagnostics (explained_variance, explained_variance_ratio).
+            and diagnostics (n_components, explained_variance,
+            explained_variance_ratio). Parameters retain the requested component
+            selection; diagnostics contain the retained component count.
         """
         if not self._fitted:
             raise NotFittedError(
@@ -389,7 +424,7 @@ for reproducible results across multiple function calls.""",
         return AnalysisResult(
             estimator="PCA",
             parameters={
-                "n_components": self.n_components,
+                "n_components": self.get_params()["n_components"],
                 "standardized": self.standardized,
                 "scaled": self.scaled,
                 "whiten": self.whiten,
@@ -401,6 +436,7 @@ for reproducible results across multiple function calls.""",
                 "components": self.components,
             },
             diagnostics={
+                "n_components": self._n_components,
                 "explained_variance": self.explained_variance,
                 "explained_variance_ratio": self.explained_variance_ratio,
             },

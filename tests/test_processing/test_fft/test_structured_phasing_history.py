@@ -206,7 +206,7 @@ def test_successive_calls_each_record_the_increment_they_applied():
     assert _operations(dataset) == ["pk", "pk", "pk"]
     assert [
         entry["parameters"]["scientific_parameters"]["phc0"] for entry in entries
-    ] == pytest.approx([10.0, 10.0, -5.0])
+    ] == pytest.approx([10.0, 10.0, -15.0])
     # Only the calls whose target differs from the applied correction keep it.
     assert ["requested_parameters" in entry["parameters"] for entry in entries] == [
         False,
@@ -369,18 +369,18 @@ def test_non_final_dimension_updates_the_metadata_of_that_dimension():
     # The correction is read from and written back to the same dimension. The
     # wrapper writes `meta.phc0[-1]` while the phased dimension is still last,
     # and only then undoes the swap, so the write lands on the requested
-    # dimension. The stored value is the applied correction, which is the
-    # pre-existing semantics: a `dim=-1` call stores the same kind of value.
+    # dimension. The stored value is the absolute target, while history
+    # records the applied correction.
     dataset = _dataset(shape=(8, 64))
     dataset.meta.phc0[0] = 10.0 * scp.ur.degree
     dataset.meta.phc0[1] = 40.0 * scp.ur.degree
     result = dataset.pk(phc0=50.0, dim=0)
-    assert result.meta.phc0[0].magnitude == pytest.approx(40.0)  # y: 50 - 10
+    assert result.meta.phc0[0].magnitude == pytest.approx(50.0)  # y: target
     assert result.meta.phc0[1].magnitude == pytest.approx(40.0)  # x: untouched
 
     last = _dataset()
     last.meta.phc0[0] = 40.0 * scp.ur.degree
-    assert last.pk(phc0=50.0).meta.phc0[0].magnitude == pytest.approx(10.0)
+    assert last.pk(phc0=50.0).meta.phc0[0].magnitude == pytest.approx(50.0)
 
 
 def test_relative_and_first_time_calls_target_the_requested_dimension():
@@ -583,3 +583,104 @@ def test_legacy_saved_pivot_quantity_remains_an_index(tmp_path):
         result.data, restored.data * _pk_window(4, 23, -17, 0, 2)
     )
     assert _last(result)["parameters"]["scientific_parameters"]["pivot"] == 2
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+@pytest.mark.parametrize("physical_pivot", [False, True])
+def test_successive_absolute_targets_preserve_data_and_phase_state(
+    inplace, physical_pivot
+):
+    source = _dataset()
+    source.mask = np.arange(source.size) % 7 == 0
+    before = _snapshot(source)
+    pivot = Q(source.x.data[17], "Hz") if physical_pivot else 17
+    result = source.copy()
+    previous = (0, 0)
+
+    for p0, p1 in [(10, 120), (20, 240), (20, 240), (5, -6950), (0, 0)]:
+        result = result.pk(
+            phc0=Q(np.deg2rad(p0), "radian"),
+            phc1=Q(p1, "degree"),
+            pivot=pivot,
+            inplace=inplace,
+        )
+        np.testing.assert_allclose(
+            result.data, source.data * _pk_window(source.size, p0, p1, 0, 17)
+        )
+        assert result.meta.phc0[0].to("degree").magnitude == pytest.approx(p0)
+        assert result.meta.phc1[0] == Q(p1, "degree")
+        applied = _last(result)["parameters"]["scientific_parameters"]
+        assert applied["phc0"] == pytest.approx(p0 - previous[0])
+        assert applied["phc1"] == pytest.approx(p1 - previous[1])
+        np.testing.assert_array_equal(result.mask, source.mask)
+        assert result.x == source.x
+        assert result.units == source.units
+        previous = (p0, p1)
+
+    _assert_unchanged(source, before)
+
+
+def test_absolute_target_after_relative_correction():
+    source = _dataset()
+    first = source.pk(phc0=10, phc1=120)
+    relative = first.pk(phc0=5, phc1=-30, rel=True)
+    np.testing.assert_allclose(
+        relative.data, source.data * _pk_window(source.size, 15, 90, 0, 0)
+    )
+    assert relative.meta.phc0[0] == Q(15, "degree")
+    assert relative.meta.phc1[0] == Q(90, "degree")
+
+    absolute = relative.pk(phc0=20, phc1=240)
+    repeated = absolute.pk(phc0=20, phc1=240)
+    np.testing.assert_allclose(
+        repeated.data, source.data * _pk_window(source.size, 20, 240, 0, 0)
+    )
+    assert repeated.meta.phc0[0] == Q(20, "degree")
+    assert repeated.meta.phc1[0] == Q(240, "degree")
+
+
+def test_absolute_targets_after_imported_phase_reset():
+    source = _unphased(phc0=12, phc1=48)
+    first = source.pk(phc0=20, phc1=120)
+    np.testing.assert_allclose(
+        first.data, source.data * _pk_window(source.size, -8, -72, 0, 0)
+    )
+    assert first.meta.phc0[0] == Q(0, "degree")
+    assert first.meta.phc1[0] == Q(0, "degree")
+    result = first.pk(phc0=10, phc1=30).pk(phc0=20, phc1=60)
+    repeated = result.pk(phc0=20, phc1=60)
+    np.testing.assert_allclose(
+        repeated.data, first.data * _pk_window(source.size, 20, 60, 0, 0)
+    )
+    assert repeated.meta.phc0[0] == Q(20, "degree")
+    assert repeated.meta.phc1[0] == Q(60, "degree")
+
+
+def test_absolute_phase_state_survives_roundtrip(tmp_path):
+    source = _dataset()
+    result = source.pk(phc0=10, phc1=120).pk(phc0=20, phc1=240)
+    path = tmp_path / "absolute-phasing.scp"
+    result.dump(path)
+    restored = scp.NDDataset.load(path)
+    repeated = restored.pk(phc0=20, phc1=240)
+    np.testing.assert_allclose(repeated.data, result.data)
+    assert repeated.meta.phc0[0] == Q(20, "degree")
+    assert repeated.meta.phc1[0] == Q(240, "degree")
+    assert repeated.history_entries[:-1] == restored.history_entries
+
+
+def test_absolute_targets_on_non_final_dimension():
+    source = _dataset(shape=(8, 64))
+    source.y = scp.Coord(np.arange(8), units="Hz")
+    result = source.pk(phc0=10, phc1=120, dim="y")
+    result = result.pk(phc0=20, phc1=240, dim="y")
+    repeated = result.pk(phc0=20, phc1=240, dim="y")
+    np.testing.assert_allclose(
+        repeated.data, source.data * _pk_window(8, 20, 240, 0, 0)[:, None]
+    )
+    assert repeated.meta.phc0[0] == Q(20, "degree")
+    assert repeated.meta.phc1[0] == Q(240, "degree")
+    assert repeated.meta.phc0[1] == Q(0, "degree")
+    assert repeated.meta.phc1[1] == Q(0, "degree")
+    assert repeated.x == source.x
+    assert repeated.y == source.y

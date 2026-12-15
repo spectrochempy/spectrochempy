@@ -113,8 +113,7 @@ table
 # that sample.
 
 # %%
-rows = table.to_dict()
-rows[:4]
+table.head(4)
 
 # %% [markdown]
 # We can also look at the available table columns:
@@ -130,6 +129,8 @@ table.columns
 
 # %%
 from tempfile import TemporaryDirectory
+
+rows = table.to_dict()
 
 with TemporaryDirectory() as tmpdir:
     csv_path = scp.pathclean(tmpdir) / "nh4y-oh-peaks.csv"
@@ -156,11 +157,7 @@ positions = selected_table.column("position", unit="cm^-1", as_float=True)
 heights = selected_table.column("height", as_float=True)
 widths = selected_table.column("width", unit="cm^-1", as_float=True)
 
-for position, height, width in zip(positions, heights, widths, strict=False):
-    print(
-        f"candidate peak at {position:.2f} cm^-1 "
-        f"with height {height:.3f} and width {width:.2f} cm^-1"
-    )
+selected_table
 
 # %%
 script = f"""

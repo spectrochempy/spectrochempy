@@ -1312,6 +1312,7 @@ def _build_preview(
         }
         if gallery:
             env["DOC_BUILDING"] = "1"
+            env["SCPY_DOCS_GALLERY_PREVIEW_ID"] = docname.split("/examples/", 1)[1]
         else:
             env.pop("DOC_BUILDING", None)
         command = [

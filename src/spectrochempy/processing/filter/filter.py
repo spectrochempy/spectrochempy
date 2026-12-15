@@ -1100,7 +1100,7 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
     """
     Savitzky-Golay filter.
 
-    Wrapper of scpy.signal.savgol(). See the documentation of this function for more
+    Wrapper of scipy.signal.savgol_filter(). See its documentation for more
     details.
 
     Parameters

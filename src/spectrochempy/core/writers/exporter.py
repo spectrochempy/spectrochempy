@@ -66,6 +66,13 @@ class Exporter(HasTraits):
 
     def __call__(self, *args, **kwargs):
         args = self._setup_object(*args)
+        copy = kwargs.pop("copy", False)
+        if not isinstance(copy, bool):
+            raise TypeError("copy must be a bool")
+        if copy:
+            name = self.object.name
+            self.object = self.object.copy(keepname=True)
+            self.object.name = name
 
         try:
             _warn_deprecated_writer_kwargs(kwargs)
@@ -153,6 +160,16 @@ def write(dataset, filename=None, **kwargs):
 
     Other Parameters
     ----------------
+    copy : bool, optional, default=False
+        Write an owned deep copy, preserving the original dataset, including
+        its name, filename, data, coordinates, masks, units and history.
+        The return value remains the output path. Without this option, native
+        writes update the dataset name and filename after success.
+    overwrite : bool, optional, default=False
+        Allow replacing an existing destination. For native .scp files, False
+        uses exclusive file creation, including if another writer creates the
+        destination after the preliminary filename check. This protects against
+        replacement, not partial output after an interrupted write.
     protocol : {'scp', 'matlab', 'jcamp', 'csv'}, optional
         Deprecated. Writer dispatch is determined by the file name extension or
         by using an explicit specialized writer API. Passing `protocol=` emits
@@ -191,4 +208,5 @@ def write(dataset, filename=None, **kwargs):
 @exportermethod
 def _write_scp(*args, **kwargs):
     dataset, filename = args
+    kwargs.setdefault("overwrite", False)
     return dataset.dump(filename, **kwargs)

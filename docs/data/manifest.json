@@ -172,8 +172,8 @@
       "sha256": "38eef3bf7f197c7d34045d78eeac9236bca80ffad02ae2b2bed0e3ca9d2988c5"
     },
     "ramandata/hoyer_hess_2024/README.md": {
-      "bytes": 2233,
-      "sha256": "82052898630d337de790a2a6e8dfeef6f2b6eea73586f22ebb4cac6074a50ef4"
+      "bytes": 866,
+      "sha256": "e247782f56ce8d05b7e7c5f1bbe25a50762bbbf4ee044b6bd5286006f1891053"
     },
     "ramandata/hoyer_hess_2024/description.txt": {
       "bytes": 5015,
@@ -216,8 +216,8 @@
       "sha256": "6d13c878d4bdbd1eefaae6d2404f10861da6b019955035874b914be43b44c261"
     },
     "ramandata/openspecy/README.md": {
-      "bytes": 996,
-      "sha256": "13c408978063f689e5ab2bafd431ff6aef3a6f22d7abaf38ddf03b380a0d69cf"
+      "bytes": 514,
+      "sha256": "47f43d8c6fe0e65ae67805a0ab6352d233216bd70b97acdef4139abd309e5c14"
     },
     "ramandata/openspecy/raman_hdpe.dx": {
       "bytes": 11425,

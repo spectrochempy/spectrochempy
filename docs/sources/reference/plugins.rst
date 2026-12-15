@@ -15,7 +15,7 @@ NMR plugin
 ==========
 
 The standalone `NMR API reference
-<https://www.spectrochempy.fr/projects/nmr/latest/reference/index.html>`_
+<{{ nmr_docs_url }}reference/index.html>`_
 provides the following entry points.
 
 .. list-table::
@@ -23,17 +23,17 @@ provides the following entry points.
 
    * - Public entry point
      - Purpose
-   * - `spectrochempy.nmr.read <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read.html>`_
+   * - `spectrochempy.nmr.read <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read.html>`_
      - Select a reader from the input format.
-   * - `spectrochempy.nmr.read_topspin <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_topspin.html>`_
+   * - `spectrochempy.nmr.read_topspin <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_topspin.html>`_
      - Read Bruker TopSpin data.
-   * - `spectrochempy.nmr.read_agilent <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_agilent.html>`_
+   * - `spectrochempy.nmr.read_agilent <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_agilent.html>`_
      - Read Agilent and Varian data.
-   * - `spectrochempy.nmr.read_jeol <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_jeol.html>`_
+   * - `spectrochempy.nmr.read_jeol <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_jeol.html>`_
      - Read JEOL JDF data.
-   * - `spectrochempy.nmr.read_simpson <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.read_simpson.html>`_
+   * - `spectrochempy.nmr.read_simpson <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.read_simpson.html>`_
      - Read SIMPSON simulations.
-   * - `spectrochempy.nmr.Experiment <https://www.spectrochempy.fr/projects/nmr/latest/reference/generated/spectrochempy_nmr.Experiment.html>`_
+   * - `spectrochempy.nmr.Experiment <{{ nmr_docs_url }}reference/generated/spectrochempy_nmr.Experiment.html>`_
      - Inspect and process NMR acquisitions.
 
 PerkinElmer plugin
@@ -56,6 +56,7 @@ Recommended public entry point:
     :nosignatures:
     :toctree: generated/
 
+    spectrochempy.carroucell.read
     spectrochempy.carroucell.read_carroucell
 
 IRIS plugin

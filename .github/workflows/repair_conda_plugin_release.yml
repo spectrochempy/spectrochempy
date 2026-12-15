@@ -68,6 +68,7 @@ on:
         type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -218,6 +219,8 @@ jobs:
   build:
     name: Build Conda package
     needs: validate
+    outputs:
+      release_commit: ${{ steps.tag.outputs.commit }}
     runs-on: ubuntu-latest
 
     defaults:
@@ -264,11 +267,13 @@ jobs:
           fi
 
       - name: Checkout release tag (explicit ref)
+        id: tag
         env:
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
           git checkout --detach "refs/tags/$RELEASE_TAG"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve recipe to build
         id: recipe
@@ -354,6 +359,14 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Require macOS tests for the commit used to build the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.release_commit }}
+        run: |
+          test -n "$RELEASE_COMMIT"
+          python3 .github/workflows/scripts/macos_ci.py release
 
       - name: Setup Python
         uses: actions/setup-python@v7

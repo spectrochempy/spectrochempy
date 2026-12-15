@@ -6,6 +6,7 @@ import numpy as np
 
 from spectrochempy.utils._html import _details
 from spectrochempy.utils._html import _table
+from spectrochempy.utils._html import _text
 from spectrochempy.utils._html import _unit_text
 
 _REASONS = {
@@ -23,6 +24,57 @@ _REASONS = {
     "unsupported_relation": "Local uncertainty propagation is not qualified for this relation.",
     "nonregular_relation": "The relation is not regular for the qualified local uncertainty approximation.",
 }
+
+
+def _estimate_fields(name, estimate):
+    statuses = {
+        "available": "Available",
+        "available_first_order": "Available (local first-order approximation)",
+        "source_unavailable": "Source covariance unavailable",
+        "fixed": "Fixed parameter",
+        "constant_relation": "Constant relation",
+        "first_order_flat": "Zero first-order sensitivity",
+    }
+    status = statuses.get(
+        estimate.uncertainty_status,
+        str(estimate.uncertainty_status).replace("_", " ").capitalize(),
+    )
+    return [
+        ("Parameter", "Unnamed" if name is None else name),
+        ("Value", estimate.value),
+        ("Unit", _unit_text(estimate.unit)),
+        ("Kind", estimate.kind),
+        ("Standard error", estimate.stderr),
+        ("Uncertainty availability", status),
+    ]
+
+
+def _parameter_estimate_text(name, estimate):
+    fields = _estimate_fields(name, estimate)
+    text = "Fitted parameter\n" + "\n".join(
+        f"  {key}: {_text(value)}" for key, value in fields
+    )
+    if estimate.source_reason is not None:
+        text += "\n  Reason: " + _REASONS.get(
+            estimate.source_reason, str(estimate.source_reason)
+        )
+    return text
+
+
+def _parameter_estimate_html(name, estimate):
+    body = _table(
+        "Fitted parameter", ("Quantity", "Value"), _estimate_fields(name, estimate)
+    )
+    if estimate.source_reason is not None:
+        body += _details(
+            "Uncertainty details",
+            _table(
+                "Unavailable source",
+                ("Code", "Explanation"),
+                [(estimate.source_reason, _REASONS.get(estimate.source_reason))],
+            ),
+        )
+    return '<div class="scp-output">' + body + "</div>"
 
 
 def _free_names(result):

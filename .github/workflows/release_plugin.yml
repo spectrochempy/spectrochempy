@@ -42,6 +42,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -193,6 +194,17 @@ jobs:
       - name: Push commit to current branch
         if: steps.commit-bump.outputs.committed == 'true'
         run: git push origin HEAD:${{ github.ref_name }}
+
+      - name: Verify the release commit passed macOS tests before tagging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_COMMIT=$(git rev-parse HEAD)
+          export RELEASE_COMMIT
+          python3 .github/workflows/scripts/macos_ci.py release || {
+            echo "::error::Wait for Tests on the version-bump commit, then dispatch the plugin release again from master."
+            exit 1
+          }
 
       - name: Check release tag does not exist
         run: |

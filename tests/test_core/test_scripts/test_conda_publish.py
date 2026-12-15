@@ -1806,7 +1806,7 @@ class TestNoCondaDevelopmentPublication:
         assert '-l "dev"' not in workflow
         assert "Upload plugin dev package" not in workflow
 
-    def test_core_upload_is_stable_release_only(self):
+    def test_core_upload_requires_a_verified_published_core_event(self):
         import yaml
 
         workflow = yaml.safe_load(self._workflow())
@@ -1815,14 +1815,19 @@ class TestNoCondaDevelopmentPublication:
         detect_step = next(
             step for step in detector["steps"] if step["name"] == "Detect release type"
         )
-        assert "stable-tag-version" in detect_step["run"]
+        assert "published-event" in detect_step["run"]
+        assert "--live" in detect_step["run"]
         steps = workflow["jobs"]["build_and_publish_conda_package"]["steps"]
         upload = next(
-            step for step in steps if step["name"] == "Upload to Anaconda.org"
+            step
+            for step in steps
+            if step["name"] == "Upload verified Core to Anaconda.org"
         )
         condition = upload["if"]
         assert "github.event_name == 'release'" in condition
-        assert "is_stable_core_release == 'true'" in condition
+        assert "is_core_release == 'true'" in condition
+        assert "publish_core_conda.py" in upload["run"]
+        assert "--force" not in upload["run"]
         assert "github.event_name == 'push'" not in condition
         assert "startsWith(github.ref_name, 'spectrochempy-v')" not in condition
 

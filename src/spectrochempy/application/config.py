@@ -22,6 +22,10 @@ from traitlets.config.manager import recursive_update
 from spectrochempy.utils._logging import warning_
 
 
+class TraitUpdates(dict):
+    """Complete values for changed traits, grouped by configuration section."""
+
+
 class SpectroChemPyJSONConfigManager(BaseJSONConfigManager):
     """
     JSON config manager with in-process locking and atomic writes.
@@ -152,9 +156,21 @@ class SpectroChemPyJSONConfigManager(BaseJSONConfigManager):
             self._atomic_write_json(filename, data)
 
     def update(self, section_name: str, new_data):
+        """Merge a config patch or replace the complete values of changed traits."""
         filename = self._section_path(section_name)
         with self._lock_for_path(filename):
             data = self._read_section_data_unlocked(filename)
-            recursive_update(data, new_data)
+            if isinstance(new_data, TraitUpdates):
+                for section, traits in new_data.items():
+                    saved = data.setdefault(section, {})
+                    for key, value in traits.items():
+                        if value is None:
+                            saved.pop(key, None)
+                        else:
+                            saved[key] = value
+                    if not saved:
+                        del data[section]
+            else:
+                recursive_update(data, new_data)
             self._atomic_write_json(filename, data)
             return data

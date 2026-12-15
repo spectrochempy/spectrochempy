@@ -23,7 +23,7 @@ build:
       # The ``plugins`` extra is deliberately NOT requested here: the
       # post_install job installs checkout plugins explicitly and installs
       # standalone plugins from their published distributions.
-      - python -m pip install -e ".[docs,wavelets]"
+      - python .github/workflows/scripts/rtd_core_install.py install
       - python -m pip install "ipython==9.17.1" "jupyterlab==4.6.4" "notebook==7.6.3"
     post_install:
       # Install the plugins that remain in this checkout in editable mode so
@@ -33,9 +33,11 @@ build:
           python -m pip install --no-deps -e "plugins/$name"
         done
       # Use the released NMR plugin for examples that require it.
-      - python -m pip install "spectrochempy-nmr>=0.2,<1"
+      - python -m pip install -c build/rtd-core-constraints.txt "spectrochempy-nmr>=0.3,<1"
       # Runtime dependencies that --no-deps skips.
-      - python -m pip install osqp scipy tensorly
+      - python -m pip install osqp scipy tensorly xlrd
+      - python .github/workflows/scripts/rtd_core_install.py check
+      - python -m pip check
     build:
       html:
         - >-

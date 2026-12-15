@@ -329,7 +329,9 @@ settings = blc.params()
 
 # %% [markdown]
 # As an example, we can now use a dataset consisting of 80 samples of corn measured on a NIR
-# spectrometer. This dataset (and others) can be loaded from http://www.eigenvector.com.
+# spectrometer.
+#
+# File: `corn.mat`. Source: [Eigenvector data](https://www.eigenvector.com/data/).
 
 # %% tags=["requires-corn"]
 A = scp.read(

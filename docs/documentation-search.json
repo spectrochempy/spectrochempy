@@ -5,6 +5,7 @@
     "versions": {
       "latest": "latest",
       "stable": "stable",
+      "prerelease": "prerelease",
       "1.4.0": "stable"
     }
   }
