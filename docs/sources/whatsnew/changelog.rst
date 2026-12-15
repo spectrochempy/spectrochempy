@@ -78,3 +78,8 @@ Deprecations
 Developer
 ~~~~~~~~~
 .. Add here developer changes (do not delete this comment)
+
+- Development release notes now include the cumulative release-candidate
+  history for the current cycle, so hiding RC entries from the release list
+  no longer hides their changes. After the final release, the next development
+  version starts a fresh changelog (:pr:`2144`).
