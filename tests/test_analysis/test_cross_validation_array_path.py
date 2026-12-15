@@ -12,6 +12,7 @@ from collections.abc import Mapping
 import numpy as np
 import pytest
 import scipy.signal
+from numpy.testing import assert_allclose
 from numpy.testing import assert_array_equal
 
 import spectrochempy as scp
@@ -117,6 +118,23 @@ _SPLITTERS = {
 _ALL_METRICS = ("rmsecv", "r2", "bias", "mae")
 
 
+# Floating-point values may differ by rounding between the two paths on some
+# platforms (BLAS and SIMD reduction order); structure, coordinates, masks,
+# indices and labels must be identical.
+_RTOL, _ATOL = 1e-10, 1e-12
+
+
+def _assert_same_values(left, right, path):
+    assert left.shape == right.shape and left.dtype == right.dtype, path
+    if np.issubdtype(left.dtype, np.inexact):
+        assert_array_equal(np.isnan(left), np.isnan(right), err_msg=path)
+        assert_allclose(
+            left, right, rtol=_RTOL, atol=_ATOL, equal_nan=True, err_msg=path
+        )
+    else:
+        assert_array_equal(left, right, err_msg=path, strict=True)
+
+
 def _assert_same(left, right, path="result", skip=()):
     if isinstance(left, scp.NDDataset | scp.Coord):
         assert type(left) is type(right), path
@@ -125,7 +143,10 @@ def _assert_same(left, right, path="result", skip=()):
         assert left.title == right.title, path
         assert str(left.units) == str(right.units), path
         assert left.dtype == right.dtype, path
-        assert_array_equal(left.data, right.data, err_msg=path, strict=True)
+        if isinstance(left, scp.Coord):
+            assert_array_equal(left.data, right.data, err_msg=path, strict=True)
+        else:
+            _assert_same_values(np.asarray(left.data), np.asarray(right.data), path)
         assert_array_equal(
             np.ma.getmaskarray(np.ma.asarray(left.masked_data)),
             np.ma.getmaskarray(np.ma.asarray(right.masked_data)),
@@ -163,11 +184,16 @@ def _assert_same(left, right, path="result", skip=()):
             _assert_same(old, new, f"{path}[{index}]")
         return
     if isinstance(left, np.ndarray):
-        assert_array_equal(left, right, err_msg=path, strict=True)
+        assert type(left) is type(right), path
+        _assert_same_values(left, right, path)
         assert left.flags.writeable == right.flags.writeable, path
         return
-    if isinstance(left, float) and np.isnan(left):
-        assert isinstance(right, float) and np.isnan(right), path
+    if isinstance(left, float):
+        assert type(left) is type(right), path
+        if np.isnan(left):
+            assert np.isnan(right), path
+        else:
+            assert_allclose(left, right, rtol=_RTOL, atol=_ATOL, err_msg=path)
         return
     assert left == right, path
 

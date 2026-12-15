@@ -137,9 +137,9 @@ result.oof_predictions
 # dimension, `SNVTransformer`, `NormalizeTransformer`, `MSCTransformer`,
 # `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`. Leading
 # steps that learn nothing from other spectra are applied once. Results are the
-# same; other configurations, masked data and `return_estimators=True` use the
-# slower dataset-based execution. When a step cannot run on arrays in its
-# configuration, an information message names it.
+# same up to floating-point rounding; other configurations, masked data and
+# `return_estimators=True` use the slower dataset-based execution. When a step
+# cannot run on arrays in its configuration, an information message names it.
 #
 # The real-data comparison below preserves the original two fixed models
 # and their shared folds. The

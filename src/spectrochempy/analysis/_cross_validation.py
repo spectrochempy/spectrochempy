@@ -1892,8 +1892,9 @@ def _array_path_plan(estimator, X, observed, geometry, *, return_estimators):
     Return the private plan of the array path, or `None` for the dataset path.
 
     The array path is restricted to inputs and configurations for which it
-    reproduces the dataset path exactly: unmasked float64 data, no retained
-    estimators, and a direct PLSRegression or a Pipeline ending in
+    reproduces the dataset path (structure, coordinates, errors and warnings
+    exactly, values up to floating-point rounding): unmasked float64 data, no
+    retained estimators, and a direct PLSRegression or a Pipeline ending in
     PLSRegression. Leading Pipeline steps whose transformed observations depend
     only on their own values are fitted and applied once to a row-oriented,
     C-contiguous ``X``, whose per-row reductions then round as on fold subsets.
@@ -2327,7 +2328,8 @@ def cross_validate(
     `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`.
     Leading steps whose transformed spectra depend only on themselves are
     fitted and applied once. Results are identical to the dataset-based
-    execution, which other configurations use. When a step cannot run on
+    execution, which other configurations use, up to floating-point
+    rounding. When a step cannot run on
     arrays in its configuration, an information message names that step.
 
     Examples
