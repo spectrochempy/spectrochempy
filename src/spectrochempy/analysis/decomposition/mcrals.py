@@ -3467,8 +3467,15 @@ and `St`.
 
                 mcr.fit([X1, X2, X3], guess)
 
-        Y : :term:`array-like` or list of :term:`array-like`
-            Initial concentration or spectra. Unit-bearing `NDDataset` guesses
+        Y : :term:`array-like` or sequence of :term:`array-like`
+            Initial profiles. For a single dataset ``X`` with shape
+            ``(n_observations, n_features)``, pass concentrations ``C0`` with
+            shape ``(n_observations, n_components)``, spectra ``St0`` with shape
+            ``(n_components, n_features)``, or both as ``fit(X, (C0, St0))``.
+            A single profile initializes the other by least squares. If its shape
+            matches both interpretations, it is treated as concentrations.
+            Pass the pair explicitly to identify the two factors in that case.
+            Unit-bearing `NDDataset` guesses
             define the physical factor scale when no configured operation
             subsequently resets it. A ``(C0, St0)`` pair with units is checked
             for dimensional compatibility with ``X``.
