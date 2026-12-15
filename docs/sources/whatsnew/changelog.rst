@@ -19,37 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
-- Add ``stimulus_delay`` and ``spectrum_time_reference`` to ``PSD`` to set the
-  origin of the demodulation phase at the onset of the stimulation (time from
-  the stimulation to the first spectrum, and start, center or end of each
-  acquisition window). Defaults keep the former behaviour (:pr:`2127`).
-
 
 .. section
 
 Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
-
-- Unknown model configuration keywords now point to ``params()`` and suggest a
-  parameter name when there is a single close match (:pr:`2142`).
-
-- Allow partial optimizer options such as ``{"maxiter": 10}`` in
-  ``ActionMassKinetics.fit_to_concentrations`` while preserving the default display setting (:pr:`2141`).
-
-- Preserve numeric magnitudes, array shapes and units when saving and restoring
-  configurable ``Quantity`` parameters, including nested containers. Restore
-  legacy scalar strings for explicitly Quantity-typed traits without converting
-  ordinary text (:pr:`2128`).
-
-- ``read_omnic`` with ``allow_inconsistent_x=True`` now attaches the header
-  metadata (``laser_frequency``, ``collection_length``, ``optical_velocity`` and
-  the ``omnic_*`` experiment information) of each spectrum of an SPG file to
-  that spectrum.
-  When the compatible spectra of such a file are merged, the result keeps the
-  file's ``name``, ``filename``, description, acquisition date and header
-  metadata instead of the generic values of a multi-file concatenation
-  (:pr:`2119`).
 
 
 .. section
@@ -78,8 +53,3 @@ Deprecations
 Developer
 ~~~~~~~~~
 .. Add here developer changes (do not delete this comment)
-
-- Development release notes now include the cumulative release-candidate
-  history for the current cycle, so hiding RC entries from the release list
-  no longer hides their changes. After the final release, the next development
-  version starts a fresh changelog (:pr:`2144`).
