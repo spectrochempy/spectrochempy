@@ -115,6 +115,11 @@ class Coord(NDMath, NDArray):
         The size of the axis. This is used to generate an evenly values spaced axis
         together with `offset` and `increment`.
 
+    Raises
+    ------
+    TypeError
+        If the data, or the requested `dtype`, are complex.
+
     See Also
     --------
     NDDataset : Main SpectroChemPy object: an array with masks, units and coordinates.
@@ -310,6 +315,18 @@ class Coord(NDMath, NDArray):
             self.linearize(self._sigdigits)
             if self._linear:
                 return
+
+    @tr.validate("_data")
+    def _data_validate(self, proposal):
+        data = proposal["value"]
+        if not np.iscomplexobj(data):
+            data = super()._data_validate(proposal)
+        if np.iscomplexobj(data):
+            raise TypeError(
+                "Coordinates must be real: got complex values. "
+                "Use their real or imaginary part."
+            )
+        return data
 
     @property
     def default(self):

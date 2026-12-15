@@ -171,8 +171,6 @@ def _axis(dataset):
         raise ValueError("Expected physical coordinates for the comparison")
     if coord.is_masked:
         raise ValueError("Comparison coordinates must be unmasked")
-    if np.iscomplexobj(coord._data):
-        raise ValueError("Comparison coordinates must be real")
     axis = np.asarray(coord._data, dtype=float)
     if not np.isfinite(axis).all() or not (
         np.all(np.diff(axis) > 0) or np.all(np.diff(axis) < 0)

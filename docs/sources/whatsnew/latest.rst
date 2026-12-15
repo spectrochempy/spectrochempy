@@ -6,15 +6,15 @@
 
 :orphan:
 
-What's New in Revision 1.5.0rc3
+What's New in Revision 1.5.0rc4.dev
 ---------------------------------------------------------------------------------------
 
-These are the changes in SpectroChemPy-1.5.0rc3.
+These are the changes in SpectroChemPy-1.5.0rc4.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
 
 .. cumulative-release-notes: 1.5.0
 
-This release candidate consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``) and any changes made after the last candidate.
+This development version consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``, ``1.5.0rc3``) and any changes made after the last candidate.
 
 New Features
 ~~~~~~~~~~~~
@@ -724,6 +724,12 @@ Breaking Changes
 - ``Baseline`` ``ranges`` that select no points now raise a ``ValueError``
   instead of a ``TraitError`` when no baseline support remains
   (:issue:`1954`).
+
+- ``Coord`` rejects complex values with a ``TypeError`` when it is created,
+  assigned or produced by an operation. Complex coordinates were accepted
+  silently, although ``Coord.is_complex`` always reports ``False`` and several
+  functions rejected them later. Use their real or imaginary part instead.
+  Files saved with complex coordinates can no longer be read.
 
 Deprecations
 ~~~~~~~~~~~~

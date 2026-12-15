@@ -13,6 +13,7 @@ from pint import Context
 
 from spectrochempy.application.application import debug_
 from spectrochempy.core.dataset.coord import Coord
+from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity, ur
 import spectrochempy.plugins.manager as manager_module
 from spectrochempy.plugins.manager import ENTRY_POINT_GROUP
@@ -736,3 +737,68 @@ def test_linear_construction_does_not_round_values_individually(monkeypatch):
     coord = Coord(values)
     assert coord.linear
     np.testing.assert_allclose(coord.data, np.around(values, 3))
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: Coord(np.arange(3.0) + 1j),
+        lambda: Coord(np.arange(3.0).astype(complex)),
+        lambda: Coord([1j, 2.0, 3.0]),
+        lambda: Coord([complex(0.0, np.nan), complex(1.0, np.nan)]),
+        lambda: Coord((np.arange(3.0) + 1j) * ur.s),
+        lambda: Coord(np.ma.array(np.arange(3.0) + 1j)),
+        lambda: Coord(NDDataset(np.arange(3.0) + 1j)),
+        lambda: Coord([1.0, 2.0, 5.0], dtype=complex),
+        lambda: Coord([1.0, 2.0], dtype=complex),
+        lambda: Coord([1.0, 2.0, 5.0]).astype(complex),
+        lambda: Coord(np.arange(3.0) + 1j, dtype=float),
+        lambda: Coord.linspace(0, 1j, 5),
+        lambda: Coord(size=3, increment=1j),
+        lambda: Coord([1.0, 2.0, 3.0]) * 1j,
+        lambda: np.sqrt(-Coord([1.0, 2.0, 3.0])),
+    ],
+    ids=[
+        "array",
+        "zero-imaginary",
+        "list",
+        "imaginary-nan",
+        "quantity",
+        "masked",
+        "dataset",
+        "complex-dtype",
+        "complex-dtype-two-points",
+        "astype",
+        "float-dtype",
+        "linspace",
+        "linear",
+        "operation",
+        "ufunc",
+    ],
+)
+def test_coord_rejects_complex_values(make):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        make()
+
+
+def test_coord_complex_assignment_keeps_previous_state():
+    coord = Coord([1.0, 2.0, 3.0], units="s", title="time")
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord.data = [1j, 2.0, 3.0]
+    assert_array_equal(coord.data, [1.0, 2.0, 3.0])
+    assert coord.units == ur.s
+    assert coord.title == "time"
+    assert not coord.is_complex
+
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord.data = (np.arange(3.0) + 1j) * ur.m
+    assert_array_equal(coord.data, [1.0, 2.0, 3.0])
+    assert coord.units == ur.s
+
+
+def test_dataset_complex_coordinate_assignment_keeps_previous_coordinate():
+    dataset = NDDataset(np.ones(3), coordset=[Coord([1.0, 2.0, 3.0], units="s")])
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        dataset.x = np.arange(3.0) + 1j
+    assert_array_equal(dataset.x.data, [1.0, 2.0, 3.0])
+    assert dataset.x.units == ur.s

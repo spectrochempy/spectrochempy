@@ -40,6 +40,12 @@ Breaking Changes
 ~~~~~~~~~~~~~~~~
 .. Add here new breaking changes (do not delete this comment)
 
+- ``Coord`` rejects complex values with a ``TypeError`` when it is created,
+  assigned or produced by an operation. Complex coordinates were accepted
+  silently, although ``Coord.is_complex`` always reports ``False`` and several
+  functions rejected them later. Use their real or imaginary part instead.
+  Files saved with complex coordinates can no longer be read.
+
 
 .. section
 

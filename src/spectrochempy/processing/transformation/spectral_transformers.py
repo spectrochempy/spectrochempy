@@ -41,7 +41,6 @@ class _SpectralPreprocessor(BasePreprocessor):
             or np.ndim(values) != 1
             or len(values) != dataset.shape[axis]
             or not np.issubdtype(np.asarray(values).dtype, np.number)
-            or np.iscomplexobj(values)
             or not np.isfinite(values).all()
             or len(values) == 0
         ):

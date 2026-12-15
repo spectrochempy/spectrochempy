@@ -28,7 +28,7 @@ def _positions(coord, size):
     values = coord.data
     if coord.is_labeled and not np.any(values):
         return np.arange(1, size + 1), None
-    if np.iscomplexobj(values) or not np.isfinite(values).all():
+    if not np.isfinite(values).all():
         raise ValueError("Projection coordinates must be finite real numbers")
     return values, coord.units
 
