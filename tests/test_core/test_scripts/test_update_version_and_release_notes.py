@@ -230,8 +230,9 @@ def test_cumulative_candidates_do_not_duplicate_history(update_module, tmp_path)
         assert updated.count(f"Candidate {number} fix") == 1
 
 
+@pytest.mark.parametrize("revision", ["1.5.0rc3", "1.5.0rc3.dev"])
 def test_cumulative_notes_preserve_legacy_deltas_and_exclude_future_cycles(
-    update_module, tmp_path
+    update_module, tmp_path, revision
 ):
     update_module.WN = tmp_path
 
@@ -243,13 +244,77 @@ def test_cumulative_notes_preserve_legacy_deltas_and_exclude_future_cycles(
     (tmp_path / "v1.5.0rc4.rst").write_text(notes("1.5.0rc4", "Future fix."))
     (tmp_path / "v1.6.0rc1.rst").write_text(notes("1.6.0rc1", "Other cycle fix."))
     result = update_module._make_cumulative_release_notes(
-        "1.5.0rc3", notes("1.5.0rc3", "Current fix.")
+        revision, notes(revision, "Current fix.")
     )
     assert result.count("First legacy fix.") == 1
     assert result.count("Second legacy fix.") == 1
     assert result.count("Current fix.") == 1
     assert "Future fix." not in result
     assert "Other cycle fix." not in result
+
+
+@pytest.mark.parametrize("revision", ["unreleased", "1.5.0rc3.dev", "1.5.0rc3.dev4"])
+def test_dev_notes_include_hidden_candidates_without_resetting_changelog(
+    update_module, tmp_path, monkeypatch, revision
+):
+    update_module.WN = tmp_path
+    monkeypatch.setattr(update_module, "gitversion", "1.5.0rc3.dev4")
+
+    def write_change(change):
+        content = update_module._get_changelog_template().replace(
+            ".. Add here new bug fixes (do not delete this comment)",
+            f".. Add here new bug fixes (do not delete this comment)\n\n- {change}",
+        )
+        (tmp_path / "changelog.rst").write_text(content)
+        return content
+
+    for number in (1, 2):
+        write_change(f"Candidate {number} fix (:pr:`{number}`).")
+        update_module.make_release_note_index(f"1.5.0rc{number}")
+    archives = {p.name: p.read_bytes() for p in tmp_path.glob("v*.rst")}
+    unreleased = write_change("Development fix (:issue:`3`).")
+    update_module.make_release_note_index(revision)
+    latest = (tmp_path / "latest.rst").read_text()
+    for change in ("Candidate 1 fix", "Candidate 2 fix", "Development fix"):
+        assert latest.count(change) == 1
+    assert "This development version consolidates" in latest
+    assert latest.count("Bug Fixes\n~~~~~~~~~") == 1
+    assert "    latest\n" in (tmp_path / "index.rst").read_text()
+    assert "    v1.5.0rc" not in (tmp_path / "index.rst").read_text()
+    assert (tmp_path / "changelog.rst").read_text() == unreleased
+    for name, content in archives.items():
+        assert (tmp_path / name).read_bytes() == content
+    update_module.make_release_note_index(revision)
+    assert (tmp_path / "latest.rst").read_text() == latest
+
+
+def test_dev_notes_after_final_do_not_repeat_the_released_cycle(
+    update_module, tmp_path, monkeypatch
+):
+    update_module.WN = tmp_path
+    monkeypatch.setattr(update_module, "gitversion", "1.5.0rc3.dev4")
+    template = update_module._get_changelog_template()
+    (tmp_path / "changelog.rst").write_text(
+        template.replace(
+            ".. Add here new bug fixes (do not delete this comment)",
+            ".. Add here new bug fixes (do not delete this comment)\n\n- Released fix.",
+        )
+    )
+    update_module.make_release_note_index("1.5.0rc1")
+    update_module.make_release_note_index("1.5.0")
+    (tmp_path / "changelog.rst").write_text(
+        template.replace(
+            ".. Add here new bug fixes (do not delete this comment)",
+            ".. Add here new bug fixes (do not delete this comment)\n\n- Next patch fix.",
+        )
+    )
+    update_module.make_release_note_index("unreleased")
+    latest = (tmp_path / "latest.rst").read_text()
+    assert "1.5.1.dev" in latest
+    assert "Next patch fix." in latest
+    assert "Released fix." not in latest
+    assert "consolidates" not in latest
+    assert "    v1.5.0\n" in (tmp_path / "index.rst").read_text()
 
 
 def test_shared_helper_release_notes_name():

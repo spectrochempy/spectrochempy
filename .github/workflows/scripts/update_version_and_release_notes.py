@@ -268,9 +268,6 @@ def _split_release_sections(content):
 def _release_candidate_paths(revision):
     """Return candidate notes up to this revision in the same release cycle."""
     parsed = Version(revision)
-    if parsed.is_devrelease:
-        return []
-
     base = f"{parsed.major}.{parsed.minor}.{parsed.micro}"
     candidates = []
     for path in WN.glob(f"v{base}rc*.rst"):
@@ -281,7 +278,7 @@ def _release_candidate_paths(revision):
 
 
 def _make_cumulative_release_notes(revision, current_notes):
-    """Fold previous notes into a cumulative candidate or final release."""
+    """Fold candidate history into development, candidate or final notes."""
     candidate_paths = _release_candidate_paths(revision)
     parsed = Version(revision)
     marker = f"{_CUMULATIVE_MARKER}{parsed.base_version}"
@@ -294,7 +291,7 @@ def _make_cumulative_release_notes(revision, current_notes):
             )
             if marker in previous_header.splitlines():
                 source_paths.append(final_path)
-    if not source_paths and not parsed.is_prerelease:
+    if not source_paths and (parsed.is_devrelease or not parsed.is_prerelease):
         return current_notes
 
     header, current_sections = _split_release_sections(current_notes)
@@ -330,7 +327,10 @@ def _make_cumulative_release_notes(revision, current_notes):
         for path in candidate_paths
         if path.stem != f"v{revision}"
     )
-    kind = "release candidate" if parsed.is_prerelease else "stable release"
+    if parsed.is_devrelease:
+        kind = "development version"
+    else:
+        kind = "release candidate" if parsed.is_prerelease else "stable release"
     parts = [
         header,
         marker,
@@ -392,11 +392,10 @@ def make_release_note_index(revision):
     # Process changelog content
     content = (WN / "changelog.rst").read_text(encoding="utf-8")
     changelog_content = _render_changelog(content, revision)
-    if ".dev" not in revision:
-        changelog_content = _make_cumulative_release_notes(
-            revision,
-            changelog_content,
-        )
+    changelog_content = _make_cumulative_release_notes(
+        revision,
+        changelog_content,
+    )
 
     # Add auto-generated notice (only for latest.rst)
     auto_gen_note = (
