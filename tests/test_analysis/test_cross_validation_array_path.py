@@ -1034,10 +1034,13 @@ def test_dataset_path_step_is_reported(monkeypatch):
     ],
     ids=["log-then-split-savgol", "log1p-then-split-savgol"],
 )
+@pytest.mark.parametrize("geometry", ["rows", "transposed-X", "transposed-back"])
 def test_split_savgol_on_non_finite_values_keeps_dataset_error(
-    steps, transform, monkeypatch
+    steps, transform, geometry, monkeypatch
 ):
-    X, y = _spectra()
+    X, y = _spectra(transpose_X=geometry == "transposed-X")
+    if geometry == "transposed-back":
+        X = X.T.T.copy()
     X = transform(X)
 
     def estimator():
@@ -1046,17 +1049,28 @@ def test_split_savgol_on_non_finite_values_keeps_dataset_error(
             + [("pls", _pls())]
         )
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        outcome = _assert_same_outcome(
-            estimator,
-            X,
-            y,
-            monkeypatch,
-            expected_path="array",
-            cv=scp.KFold(n_splits=4, shuffle=True, random_state=0),
+    caught = []
+    for force in (False, True):
+        with warnings.catch_warnings(record=True) as records:
+            warnings.simplefilter("always")
+            with monkeypatch.context() as patch:
+                if force:
+                    patch.setattr(cv_module, "_array_path_plan", lambda *a, **k: None)
+                with pytest.raises(SpectroChemPyError) as error:
+                    scp.cross_validate(
+                        estimator(),
+                        X,
+                        y,
+                        cv=scp.KFold(n_splits=4, shuffle=True, random_state=0),
+                    )
+        caught.append(
+            (
+                _error_chain(error.value),
+                [(w.category, str(w.message)) for w in records],
+            )
         )
-    assert outcome == "error"
+    assert caught[0] == caught[1]
+    assert "savgol filter on dimension" in str(caught[0][0])
 
 
 @pytest.mark.parametrize(

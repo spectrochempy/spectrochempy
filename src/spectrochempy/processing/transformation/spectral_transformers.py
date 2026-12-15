@@ -319,6 +319,7 @@ class SavGolTransformer(_SpectralPreprocessor):
             if delta is None:
                 return None
             self._array_delta_ = delta
+        self._array_dimension_ = dataset.get_axis(self.dim, negative_axis=True)[1]
         return dataset
 
     def _transform_array(self, data, axis):
@@ -331,7 +332,7 @@ class SavGolTransformer(_SpectralPreprocessor):
                     raise ValueError("requires finite data")
                 except ValueError as exc:
                     raise ValueError(
-                        f"savgol filter on dimension {self.dim!r}, "
+                        f"savgol filter on dimension {self._array_dimension_!r}, "
                         f"spectrum {(spectrum,)}, segment [0:{size}): {exc}"
                     ) from exc
         return scipy.signal.savgol_filter(
