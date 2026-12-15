@@ -322,6 +322,18 @@ class SavGolTransformer(_SpectralPreprocessor):
         return dataset
 
     def _transform_array(self, data, axis):
+        if self.mask_policy == "split":
+            finite = np.isfinite(data).all(axis=axis)
+            if not finite.all():
+                spectrum = int(np.flatnonzero(~finite)[0])
+                size = data.shape[axis]
+                try:
+                    raise ValueError("requires finite data")
+                except ValueError as exc:
+                    raise ValueError(
+                        f"savgol filter on dimension {self.dim!r}, "
+                        f"spectrum {(spectrum,)}, segment [0:{size}): {exc}"
+                    ) from exc
         return scipy.signal.savgol_filter(
             data,
             self.size,

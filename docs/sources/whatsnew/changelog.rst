@@ -24,7 +24,7 @@ New Features
   preprocessing transformers, including ``SavGolTransformer``,
   ``SpectralWindowTransformer``, ``LogTransformer``, ``NormalizeTransformer`` and
   the scaling transformers in their common configurations. On unmasked data a
-  call is about ten times faster. Leading steps that learn nothing
+  call is several times faster, about ten times for common pipelines. Leading steps that learn nothing
   from other spectra are applied once. Results are unchanged; masked data,
   ``return_estimators=True`` and other configurations keep the dataset-based
   execution (:pr:`2140`).

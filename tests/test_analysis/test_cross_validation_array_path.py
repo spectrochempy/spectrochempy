@@ -1010,6 +1010,56 @@ def test_dataset_path_step_is_reported(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("steps", "transform"),
+    [
+        (
+            lambda: [
+                scp.LogTransformer(method="log"),
+                scp.SavGolTransformer(
+                    size=7, order=2, mode="mirror", mask_policy="split"
+                ),
+            ],
+            lambda X: X - 0.8,
+        ),
+        (
+            lambda: [
+                scp.CenterTransformer(),
+                scp.LogTransformer(),
+                scp.SavGolTransformer(
+                    size=7, order=2, mode="nearest", mask_policy="split"
+                ),
+            ],
+            lambda X: X * 5.0,
+        ),
+    ],
+    ids=["log-then-split-savgol", "log1p-then-split-savgol"],
+)
+def test_split_savgol_on_non_finite_values_keeps_dataset_error(
+    steps, transform, monkeypatch
+):
+    X, y = _spectra()
+    X = transform(X)
+
+    def estimator():
+        return scp.Pipeline(
+            [(f"s{index}", step) for index, step in enumerate(steps())]
+            + [("pls", _pls())]
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        outcome = _assert_same_outcome(
+            estimator,
+            X,
+            y,
+            monkeypatch,
+            expected_path="array",
+            cv=scp.KFold(n_splits=4, shuffle=True, random_state=0),
+        )
+    assert outcome == "error"
+
+
+@pytest.mark.parametrize(
     ("step", "transform"),
     [
         (
