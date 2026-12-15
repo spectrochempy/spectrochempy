@@ -124,27 +124,28 @@ class ActionMassKinetics(tr.HasTraits):
 
     Examples
     --------
-    # A simple A → B → C:
-    >>> reactions = ("A -> B", "B -> C")
-    >>> species_concentrations = {"A": 1.0, "B": 0.0, "C": 0.0}
-    >>> time = scp.arange(0, 10)
-    >>> k_exp = np.array(((1.0e8, 52.0e3), (1.0e8, 50.0e3)))
-    >>> kin_exp = scp.ActionMassKinetics(reactions, species_concentrations, k_exp, T=298.0)
-    >>> C_exp = kin_exp.integrate(time)
-    >>> info_(f"Concentrations at t = 4 : {C_exp[4.].data}")
-    Concentrations at t = 4 : [[  0.7355   0.1879  0.07666]]
+    Integrate an A → B → C reaction and read the concentrations of A, B and C
+    at four seconds, in that order.
 
-    # Several sets of experimental conditions can be used. In this case, `species`, `T`
-    # are set using lists or tuples of the same length, even if only one is changed:
-    >>> species_concentrations = ({"A": 1.0, "B": 0.0, "C": 0.0}, {"A": 1.0, "B": 0.0, "C": 0.0})
-    >>> T = (298.0, 308.0)
-    >>> time = (scp.arange(0, 10), scp.arange(0, 5))
-    >>> kin_exp = scp.ActionMassKinetics(reactions, species_concentrations, k_exp, T=T)
-    >>> C_exp = kin_exp.integrate(time)
-    >>> info_(f"Concentrations at {T[0]}K, t = 4 : {C_exp[0][4.].data}")
-    >>> info_(f"Concentrations at {T[1]}K, t = 4 : {C_exp[1][4.].data}")
-    Concentrations at 298.0K, t = 4 : [[  0.7355   0.1879  0.07666]]
-    Concentrations at 308.0K, t = 4 : [[  0.5448    0.236   0.2192]]
+    >>> import spectrochempy as scp
+    >>> reactions = ("A -> B", "B -> C")
+    >>> initial = {"A": 1.0, "B": 0.0, "C": 0.0}
+    >>> time = scp.Coord(range(10), title="time", units="s")
+    >>> rates = ((1.0e8, 52.0e3), (1.0e8, 50.0e3))
+    >>> model = scp.ActionMassKinetics(reactions, initial, rates, T=298.0)
+    >>> concentrations = model.integrate(time)
+    >>> concentrations[4.0].data.round(3).tolist()
+    [[0.735, 0.188, 0.077]]
+
+    To compare two temperatures, provide one initial composition and one time
+    grid per experiment. Here the second experiment runs from zero to four seconds.
+
+    >>> model = scp.ActionMassKinetics(reactions, (initial, initial), rates, T=(298.0, 308.0))
+    >>> at_298, at_308 = model.integrate((time, time[:5]))
+    >>> at_298[4.0].data.round(3).tolist()
+    [[0.735, 0.188, 0.077]]
+    >>> at_308[4.0].data.round(3).tolist()
+    [[0.545, 0.236, 0.219]]
 
     """
 
