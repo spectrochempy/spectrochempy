@@ -11,6 +11,7 @@ Implements the base abstract classes to define models and estimators.
 
 from contextlib import suppress
 from copy import copy
+from difflib import get_close_matches
 from inspect import getattr_static
 
 import numpy as np
@@ -125,10 +126,12 @@ class BaseConfigurable(MetaConfigurable):
                 if not self._config_values_equal(current, v):
                     setattr(self, k, v)
             else:
+                message = f"Unknown configuration parameter {k!r}."
+                matches = get_close_matches(k, defaults, n=2, cutoff=0.8)
+                if len(matches) == 1:
+                    message += f" Did you mean {matches[0]!r}?"
                 raise KeyError(
-                    f"'{k}' is not a valid configuration parameters. "
-                    f"Use the method `parameters()` to check the current "
-                    f"allowed parameters and their current value.",
+                    f"{message} Use `params()` to list configuration parameters."
                 )
 
         # If warm start we can use the previous fit as starting profiles.

@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 import traitlets as tr
 
+from spectrochempy import MCRALS
+from spectrochempy import SIMPLISMA
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.utils.baseconfigurable import BaseConfigurable
 from spectrochempy.utils.constants import MASKED
@@ -42,6 +44,26 @@ class TestBaseConfigurable:
         # Test with invalid parameter
         with pytest.raises(KeyError):
             SimpleModel(invalid_param=True)
+
+    @pytest.mark.parametrize(
+        ("model", "keyword", "suggestion"),
+        [
+            (MCRALS, "max_niter", "max_iter"),
+            (SIMPLISMA, "max_components", "n_components"),
+            (MCRALS, "nonnegConcSpec", None),
+            (MCRALS, "zzzzzzzz", None),
+        ],
+    )
+    def test_unknown_parameter_message(self, model, keyword, suggestion):
+        with pytest.raises(KeyError) as error:
+            model(**{keyword: 10})
+        message = error.value.args[0]
+        assert repr(keyword) in message
+        assert "params()" in message
+        if suggestion:
+            assert f"Did you mean {suggestion!r}?" in message
+        else:
+            assert "Did you mean" not in message
 
     def test_log_level(self):
         """Test setting log level."""
