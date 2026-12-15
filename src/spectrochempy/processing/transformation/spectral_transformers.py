@@ -13,6 +13,7 @@ import scipy.signal
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.processing.filter.filter import Filter
 from spectrochempy.processing.filter.filter import _detect_uniform_spacing
 from spectrochempy.processing.filter.filter import savgol
 from spectrochempy.processing.transformation.preprocessing_transformers import (
@@ -308,6 +309,16 @@ class SavGolTransformer(_SpectralPreprocessor):
             return None
         try:
             self._fit(dataset)
+            Filter(
+                method="savgol",
+                size=self.size,
+                order=self.order,
+                deriv=self.deriv,
+                delta=self.delta,
+                mode=self.mode,
+                cval=self.cval,
+                mask_policy=self.mask_policy,
+            )
         except Exception:
             return None
         if self.delta is not None:
@@ -324,17 +335,7 @@ class SavGolTransformer(_SpectralPreprocessor):
 
     def _transform_array(self, data, axis):
         if self.mask_policy == "split":
-            finite = np.isfinite(data).all(axis=axis)
-            if not finite.all():
-                spectrum = int(np.flatnonzero(~finite)[0])
-                size = data.shape[axis]
-                try:
-                    raise ValueError("requires finite data")
-                except ValueError as exc:
-                    raise ValueError(
-                        f"savgol filter on dimension {self._array_dimension_!r}, "
-                        f"spectrum {(spectrum,)}, segment [0:{size}): {exc}"
-                    ) from exc
+            return self._transform_rows(data)
         return scipy.signal.savgol_filter(
             data,
             self.size,
@@ -345,3 +346,27 @@ class SavGolTransformer(_SpectralPreprocessor):
             mode=self.mode,
             cval=self.cval,
         )
+
+    def _transform_rows(self, data):
+        output = np.empty_like(data)
+        size = data.shape[1]
+        for row in range(data.shape[0]):
+            try:
+                if not np.isfinite(data[row]).all():
+                    raise ValueError("requires finite data")
+                output[row] = scipy.signal.savgol_filter(
+                    data[row],
+                    self.size,
+                    self.order,
+                    axis=-1,
+                    deriv=self.deriv,
+                    delta=self._array_delta_,
+                    mode=self.mode,
+                    cval=self.cval,
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"savgol filter on dimension {self._array_dimension_!r}, "
+                    f"spectrum {(row,)}, segment [0:{size}): {exc}"
+                ) from exc
+        return output

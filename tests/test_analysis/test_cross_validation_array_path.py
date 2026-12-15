@@ -11,6 +11,7 @@ from collections.abc import Mapping
 
 import numpy as np
 import pytest
+import scipy.signal
 from numpy.testing import assert_array_equal
 
 import spectrochempy as scp
@@ -1125,3 +1126,77 @@ def test_warning_in_a_leading_step_keeps_dataset_warnings(step, transform, monke
     assert fast[1]
     assert fast == reference
     assert messages == []
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"delta": np.float32(0.1), "deriv": 1}, {"cval": np.float32(1.0)}],
+    ids=["float32-delta", "float32-cval"],
+)
+def test_savgol_parameters_rejected_by_the_filter_keep_dataset_error(
+    parameters, monkeypatch
+):
+    X, y = _spectra()
+
+    def estimator():
+        return scp.Pipeline(
+            [
+                ("center", scp.CenterTransformer()),
+                (
+                    "sg",
+                    scp.SavGolTransformer(
+                        size=7, order=2, mode="constant", **parameters
+                    ),
+                ),
+                ("pls", _pls()),
+            ]
+        )
+
+    outcome = _assert_same_outcome(
+        estimator,
+        X,
+        y,
+        monkeypatch,
+        expected_path="dataset",
+        cv=scp.KFold(n_splits=4),
+    )
+    assert outcome == "error"
+
+
+def test_split_savgol_keeps_the_spectrum_context_of_scipy_errors(monkeypatch):
+    X, y = _spectra()
+    savgol_filter = scipy.signal.savgol_filter
+    calls = []
+
+    def failing(data, *args, **kwargs):
+        calls.append(np.shape(data))
+        if len(calls) > 3:
+            raise ValueError("simulated SciPy failure")
+        return savgol_filter(data, *args, **kwargs)
+
+    def estimator():
+        return scp.Pipeline(
+            [
+                ("center", scp.CenterTransformer()),
+                (
+                    "sg",
+                    scp.SavGolTransformer(
+                        size=7, order=2, mode="mirror", mask_policy="split"
+                    ),
+                ),
+                ("pls", _pls()),
+            ]
+        )
+
+    chains = []
+    for force in (False, True):
+        calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(scipy.signal, "savgol_filter", failing)
+            if force:
+                patch.setattr(cv_module, "_array_path_plan", lambda *a, **k: None)
+            with pytest.raises(SpectroChemPyError) as error:
+                scp.cross_validate(estimator(), X, y, cv=scp.KFold(n_splits=4))
+        chains.append(_error_chain(error.value))
+    assert chains[0] == chains[1]
+    assert "spectrum (3,), segment [0:40): simulated SciPy failure" in str(chains[0])
