@@ -31,6 +31,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Allow partial optimizer options such as ``{"maxiter": 10}`` in
+  ``ActionMassKinetics.fit_to_concentrations`` while preserving the default display setting.
+
 - Preserve numeric magnitudes, array shapes and units when saving and restoring
   configurable ``Quantity`` parameters, including nested containers. Restore
   legacy scalar strings for explicitly Quantity-typed traits without converting
