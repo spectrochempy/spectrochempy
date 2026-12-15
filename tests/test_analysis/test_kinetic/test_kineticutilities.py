@@ -424,6 +424,29 @@ def test_fit_uses_lowercase_method(monkeypatch):
     assert used == ["L-BFGS-B", "Powell"]
 
 
+@pytest.mark.parametrize("options", [{"maxiter": 10}, {"disp": False, "maxiter": 10}])
+def test_fit_partial_optimizer_options(monkeypatch, options):
+    original = options.copy()
+    real_minimize = ku.minimize
+
+    def check_options(*args, **kwargs):
+        assert kwargs["options"] == {"disp": True, **original}
+        return real_minimize(*args, **kwargs)
+
+    monkeypatch.setattr(ku, "minimize", check_options)
+    kin = ku.ActionMassKinetics(["A -> B"], {"A": 1.0, "B": 0.0}, [0.5])
+    concentrations = kin.integrate([0.0, 1.0, 2.0, 3.0])
+    _, _, result = kin.fit_to_concentrations(
+        concentrations,
+        [0, 1],
+        [0, 1],
+        {"k[0]": 0.5},
+        optimizer_kwargs={"options": options},
+    )
+    assert result.success
+    assert options == original
+
+
 def test_fit_left_op_ties_parameters_and_sets_optimum():
     """left_op should tie parameters and the model should hold the optimum."""
     reactions = ["A -> B", "B -> C", "C -> D"]
