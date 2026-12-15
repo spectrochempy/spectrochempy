@@ -1,10 +1,14 @@
 """Check RTD transfers without sharing credentials with pull request builds."""
 
+import hashlib
 import importlib.util
 import json
 import sys
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
+from zipfile import ZipFile
 
 import pytest
 
@@ -257,7 +261,7 @@ def test_first_webhook_build_cancels_before_installation(monkeypatch):
     monkeypatch.setattr(reader.subprocess, "check_output", lambda *args, **kwargs: SHA)
     monkeypatch.setattr(reader, "envelope", lambda *_: None)
     assert reader.main() == 183
-    monkeypatch.setattr(reader, "envelope", lambda *_: {"ready": True})
+    monkeypatch.setattr(reader, "prepare_inputs", lambda *_: True)
     assert reader.main() == 0
 
 
@@ -272,9 +276,11 @@ def test_failed_or_wrong_revision_rtd_build_is_not_accepted(
     monkeypatch.setattr(
         driver,
         "rtd",
-        lambda *args: {"build": {"id": 9}}
-        if len(args) > 2
-        else {"state": "finished", "success": success, "commit": commit},
+        lambda *args: (
+            {"build": {"id": 9}}
+            if len(args) > 2
+            else {"state": "finished", "success": success, "commit": commit}
+        ),
     )
     with pytest.raises(RuntimeError, match="expected revision"):
         driver.transfer(12, PROJECT, "github-test", "rtd-test")
@@ -287,3 +293,59 @@ def test_ready_hook_runs_after_python_is_available():
     jobs = yaml.safe_load((root / ".readthedocs.yaml").read_text())["build"]["jobs"]
     assert all("python" not in command for command in jobs["post_checkout"])
     assert jobs["pre_install"][0] == "python -m docs.rtd_transfer ready"
+
+
+def test_ready_downloads_once_and_render_survives_expired_links(tmp_path, monkeypatch):
+    from docs import rtd_build
+
+    monkeypatch.setattr(reader, "prepared_directory", lambda commit: tmp_path / commit)
+    monkeypatch.setattr(rtd_build.ci_artifacts, "_commit", lambda: SHA)
+    content = {}
+    artifacts = {}
+    for i, kind in enumerate(reader.KINDS):
+        archive = BytesIO()
+        with ZipFile(archive, "w") as bundle:
+            bundle.writestr("payload", kind)
+        content[kind] = archive.getvalue()
+        artifacts[kind] = {
+            "id": i,
+            "digest": "sha256:" + hashlib.sha256(content[kind]).hexdigest(),
+            "transfer_url": URL + kind,
+        }
+    renewed = {
+        kind: {**item, "transfer_url": URL + kind + "2"}
+        for kind, item in artifacts.items()
+    }
+    selections = iter([(12, artifacts), None, (12, renewed)])
+    monkeypatch.setattr(reader, "verified_inputs", lambda commit: next(selections))
+    monkeypatch.setattr(reader.time, "sleep", lambda delay: None)
+    downloads = []
+
+    def download(url, timeout):
+        downloads.append(url)
+        if url == URL + "gallery":
+            raise HTTPError(url, 403, "Expired", {}, None)
+        return BytesIO(content["gallery" if url.endswith("gallery2") else "tutorials"])
+
+    monkeypatch.setattr(reader, "urlopen", download)
+    assert reader.prepare_inputs(SHA)
+    assert downloads == [URL + "tutorials", URL + "gallery", URL + "gallery2"]
+    monkeypatch.setattr(
+        reader, "verified_inputs", lambda *_: pytest.fail("unexpected network lookup")
+    )
+
+    def render(root):
+        for kind in reader.KINDS:
+            assert (root / kind / "payload").read_text() == kind
+
+    monkeypatch.setattr(rtd_build.ci_artifacts, "render", render)
+    rtd_build._render_public_results()
+
+
+def test_bad_archive_never_publishes_partial_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(reader, "prepared_directory", lambda commit: tmp_path / commit)
+    responses(monkeypatch)
+    monkeypatch.setattr(reader, "urlopen", lambda *args, **kwargs: BytesIO(b"corrupt"))
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        reader.prepare_inputs(SHA)
+    assert list(tmp_path.iterdir()) == []
