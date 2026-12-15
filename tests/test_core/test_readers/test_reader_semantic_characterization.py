@@ -222,9 +222,9 @@ def quadera_real_dataset():
 
 
 @pytest.fixture
-def soc_ddr_dataset():
+def soc_ddr_dataset(tmp_path):
     url = SOC_BASEURL + "Fused%20Silica0004.DDR"
-    fname = Path("Fused%20Silica0004.DDR")
+    fname = tmp_path / "Fused%20Silica0004.DDR"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
@@ -238,9 +238,9 @@ def soc_ddr_dataset():
 
 
 @pytest.fixture
-def soc_hdr_dataset():
+def soc_hdr_dataset(tmp_path):
     url = SOC_BASEURL + "Fused%20Silica0004.HDR"
-    fname = Path("Fused%20Silica0004.HDR")
+    fname = tmp_path / "Fused%20Silica0004.HDR"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
@@ -254,9 +254,9 @@ def soc_hdr_dataset():
 
 
 @pytest.fixture
-def soc_sdr_dataset():
+def soc_sdr_dataset(tmp_path):
     url = SOC_BASEURL + "Fused%20Silica0004.SDR"
-    fname = Path("Fused%20Silica0004.SDR")
+    fname = tmp_path / "Fused%20Silica0004.SDR"
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()

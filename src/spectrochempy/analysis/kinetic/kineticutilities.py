@@ -876,7 +876,7 @@ class ActionMassKinetics(tr.HasTraits):
         )
         optimizer_bounds = optimizer_kwargs.get("bounds")
         optimizer_tol = optimizer_kwargs.get("tol")
-        optimizer_options = optimizer_kwargs.get("options", {"disp": True})
+        optimizer_options = {"disp": True, **optimizer_kwargs.get("options", {})}
         # optimizer_callback = optimizer_kwargs.get("callback", None)
         # ... other parameters
         optimizer_left_op = optimizer_kwargs.get("left_op")

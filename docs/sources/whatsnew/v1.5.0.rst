@@ -631,6 +631,12 @@ Additional changes in 1.5.0rc2
 Additional changes in 1.5.0
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Unknown model configuration keywords now point to ``params()`` and suggest a
+  parameter name when there is a single close match (:pr:`2142`).
+
+- Allow partial optimizer options such as ``{"maxiter": 10}`` in
+  ``ActionMassKinetics.fit_to_concentrations`` while preserving the default display setting (:pr:`2141`).
+
 - Preserve numeric magnitudes, array shapes and units when saving and restoring
   configurable ``Quantity`` parameters, including nested containers. Restore
   legacy scalar strings for explicitly Quantity-typed traits without converting
@@ -730,3 +736,8 @@ Developer
 * REL: Consolidate successive release candidates into cumulative notes, hide
   previous candidates in the release index, and preserve final-only changes
   when regenerating the final release notes (:pr:`2136`).
+
+- Development release notes now include the cumulative release-candidate
+  history for the current cycle, so hiding RC entries from the release list
+  no longer hides their changes. After the final release, the next development
+  version starts a fresh changelog (:pr:`2144`).
