@@ -50,6 +50,7 @@ _SECTION_PATTERN = re.compile(
     r"^(?P<title>[^\n]+)\n~{3,}\n(?P<body>.*?)(?=^[^\n]+\n~{3,}\n|\Z)",
     flags=re.M | re.S,
 )
+_CUMULATIVE_MARKER = ".. cumulative-release-notes: "
 
 gitversion = get_version(
     root=PROJECT,
@@ -265,32 +266,50 @@ def _split_release_sections(content):
 
 
 def _release_candidate_paths(revision):
-    """Return the ordered release-candidate notes belonging to a final release."""
+    """Return candidate notes up to this revision in the same release cycle."""
     parsed = Version(revision)
-    if parsed.is_prerelease or parsed.is_devrelease:
+    if parsed.is_devrelease:
         return []
 
     base = f"{parsed.major}.{parsed.minor}.{parsed.micro}"
     candidates = []
     for path in WN.glob(f"v{base}rc*.rst"):
         match = re.fullmatch(rf"v{re.escape(base)}rc(\d+)\.rst", path.name)
-        if match:
+        if match and Version(path.stem.removeprefix("v")) <= parsed:
             candidates.append((int(match.group(1)), path))
     return [path for _, path in sorted(candidates)]
 
 
-def _make_cumulative_stable_notes(revision, current_notes):
-    """Fold matching RC notes and post-RC changes into final stable notes."""
+def _make_cumulative_release_notes(revision, current_notes):
+    """Fold previous notes into a cumulative candidate or final release."""
     candidate_paths = _release_candidate_paths(revision)
-    if not candidate_paths:
+    parsed = Version(revision)
+    marker = f"{_CUMULATIVE_MARKER}{parsed.base_version}"
+    source_paths = list(candidate_paths)
+    if not parsed.is_prerelease:
+        final_path = WN / release_notes_name(revision)
+        if final_path.exists():
+            previous_header, _ = _split_release_sections(
+                final_path.read_text(encoding="utf-8")
+            )
+            if marker in previous_header.splitlines():
+                source_paths.append(final_path)
+    if not source_paths and not parsed.is_prerelease:
         return current_notes
 
     header, current_sections = _split_release_sections(current_notes)
     section_order = []
     combined = defaultdict(list)
 
-    for path in candidate_paths:
-        _, sections = _split_release_sections(path.read_text(encoding="utf-8"))
+    sources = []
+    for path in source_paths:
+        content = path.read_text(encoding="utf-8")
+        previous_header, sections = _split_release_sections(content)
+        if marker in previous_header.splitlines():
+            sources.clear()
+        sources.append(sections)
+
+    for sections in sources:
         for title, body in sections:
             if title not in combined:
                 section_order.append(title)
@@ -299,17 +318,26 @@ def _make_cumulative_stable_notes(revision, current_notes):
     for title, body in current_sections:
         if title not in combined:
             section_order.append(title)
+        elif any(
+            re.search(r"^.+\n\^{3,}\n", previous, re.M) for previous in combined[title]
+        ):
+            subtitle = f"Additional changes in {revision}"
+            body = f"{subtitle}\n{'^' * len(subtitle)}\n\n{body}"
         combined[title].append(body)
 
     candidates = ", ".join(
-        f"``{path.stem.removeprefix('v')}``" for path in candidate_paths
+        f"``{path.stem.removeprefix('v')}``"
+        for path in candidate_paths
+        if path.stem != f"v{revision}"
     )
+    kind = "release candidate" if parsed.is_prerelease else "stable release"
     parts = [
         header,
+        marker,
         (
-            "This stable release consolidates the changes published during the "
-            f"release-candidate cycle ({candidates}) and any changes made after "
-            "the last candidate."
+            f"This {kind} consolidates the changes published during the "
+            f"release-candidate cycle{' (' + candidates + ')' if candidates else ''} "
+            "and any changes made after the last candidate."
         ),
     ]
     for title in section_order:
@@ -365,7 +393,7 @@ def make_release_note_index(revision):
     content = (WN / "changelog.rst").read_text(encoding="utf-8")
     changelog_content = _render_changelog(content, revision)
     if ".dev" not in revision:
-        changelog_content = _make_cumulative_stable_notes(
+        changelog_content = _make_cumulative_release_notes(
             revision,
             changelog_content,
         )
@@ -492,7 +520,7 @@ def _generate_release_index(revision):
         parsed_version = Version(version_str)
         if parsed_version.is_prerelease and (
             parsed_version.base_version != active_candidate_base
-            or parsed_version > current_version
+            or parsed_version != current_version
             or (WN / f"v{parsed_version.base_version}.rst").exists()
         ):
             continue

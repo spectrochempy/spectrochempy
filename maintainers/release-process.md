@@ -382,12 +382,13 @@ Le workflow :
 - Désactive l'auto-merge et remet en draft une PR existante avant de mettre à
   jour sa branche ; une fusion exige une décision explicite du mainteneur
 
-Pour une release candidate, le fichier de notes contient les changements
-depuis la candidate précédente. Lors de la préparation de la version stable
-`X.Y.Z`, le générateur consolide automatiquement les notes de toutes les
-`X.Y.ZrcN` correspondantes et les éventuels changements ajoutés après la
-dernière candidate. La page stable décrit donc tout le cycle de release, même
-si `changelog.rst` est vide juste après la dernière RC.
+Chaque release candidate contient les notes cumulées depuis le début du cycle,
+avec les changements ajoutés depuis la candidate précédente. La liste des
+changelogs affiche uniquement la candidate courante : RC2 remplace RC1 dans
+cette liste, sans modifier le fichier historique ni le tag RC1. Lors de la
+préparation de la version stable `X.Y.Z`, le générateur reprend la dernière
+consolidation et les éventuels ajouts, sans dupliquer les entrées des RC
+précédentes. La liste stable ou de développement ne montre pas les RC.
 
 ### 4. Vérifier la PR de release
 
