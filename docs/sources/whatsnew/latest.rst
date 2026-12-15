@@ -24,7 +24,7 @@ Bug Fixes
 ~~~~~~~~~
 
 - Unknown model configuration keywords now point to ``params()`` and suggest a
-  parameter name when there is a single close match.
+  parameter name when there is a single close match (:pr:`2142`).
 
 - Allow partial optimizer options such as ``{"maxiter": 10}`` in
   ``ActionMassKinetics.fit_to_concentrations`` while preserving the default display setting (:pr:`2141`).
