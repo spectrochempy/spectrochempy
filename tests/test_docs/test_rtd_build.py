@@ -424,3 +424,20 @@ def test_public_mode_does_not_require_or_retain_github_credentials(monkeypatch):
     monkeypatch.setattr(rtd_build, "_render_public_results", render)
     rtd_build.main()
     assert called == [True]
+
+
+def test_public_render_uses_local_inputs_after_links_expire(tmp_path, monkeypatch):
+    transfer = rtd_build.rtd_transfer
+    monkeypatch.setattr(rtd_build.ci_artifacts, "_commit", lambda: "commit")
+    root = tmp_path / "commit"
+    root.mkdir()
+    monkeypatch.setattr(
+        transfer, "prepared_directory", lambda commit: tmp_path / commit
+    )
+    monkeypatch.setattr(
+        transfer, "verified_inputs", lambda *_: pytest.fail("unexpected network lookup")
+    )
+    rendered = []
+    monkeypatch.setattr(rtd_build.ci_artifacts, "render", rendered.append)
+    rtd_build._render_public_results()
+    assert rendered == [root]

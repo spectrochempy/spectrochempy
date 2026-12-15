@@ -295,11 +295,8 @@ def test_ready_hook_runs_after_python_is_available():
     assert jobs["pre_install"][0] == "python -m docs.rtd_transfer ready"
 
 
-def test_ready_downloads_once_and_render_survives_expired_links(tmp_path, monkeypatch):
-    from docs import rtd_build
-
+def test_ready_renews_only_the_expired_download(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "prepared_directory", lambda commit: tmp_path / commit)
-    monkeypatch.setattr(rtd_build.ci_artifacts, "_commit", lambda: SHA)
     content = {}
     artifacts = {}
     for i, kind in enumerate(reader.KINDS):
@@ -330,16 +327,8 @@ def test_ready_downloads_once_and_render_survives_expired_links(tmp_path, monkey
     monkeypatch.setattr(reader, "urlopen", download)
     assert reader.prepare_inputs(SHA)
     assert downloads == [URL + "tutorials", URL + "gallery", URL + "gallery2"]
-    monkeypatch.setattr(
-        reader, "verified_inputs", lambda *_: pytest.fail("unexpected network lookup")
-    )
-
-    def render(root):
-        for kind in reader.KINDS:
-            assert (root / kind / "payload").read_text() == kind
-
-    monkeypatch.setattr(rtd_build.ci_artifacts, "render", render)
-    rtd_build._render_public_results()
+    for kind in reader.KINDS:
+        assert (tmp_path / SHA / kind / "payload").read_text() == kind
 
 
 def test_bad_archive_never_publishes_partial_pair(tmp_path, monkeypatch):
