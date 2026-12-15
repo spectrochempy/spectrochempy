@@ -125,7 +125,10 @@ class ActionMassKinetics(tr.HasTraits):
     Examples
     --------
     Integrate an A → B → C reaction and read the concentrations of A, B and C
-    at four seconds, in that order.
+    at four seconds, in that order. For these first-order reactions, each
+    Arrhenius pair gives the pre-exponential factor (s⁻¹) and activation
+    energy (J/mol). The output concentrations use the same scale as the
+    initial concentrations.
 
     >>> import spectrochempy as scp
     >>> reactions = ("A -> B", "B -> C")
@@ -134,6 +137,10 @@ class ActionMassKinetics(tr.HasTraits):
     >>> rates = ((1.0e8, 52.0e3), (1.0e8, 50.0e3))
     >>> model = scp.ActionMassKinetics(reactions, initial, rates, T=298.0)
     >>> concentrations = model.integrate(time)
+
+    Select the time coordinate at four seconds with the float index
+    ``4.0``. An integer index such as ``4`` selects the fifth row.
+
     >>> concentrations[4.0].data.round(3).tolist()
     [[0.735, 0.188, 0.077]]
 
