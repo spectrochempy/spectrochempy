@@ -916,20 +916,22 @@ Multivariate Curve Resolution - Alternating Least Squares
 MCRALS Constraints
 ==================
 
-These public classes describe scientific prior knowledge about the
-concentration (``"C"``) or spectral (``"St"``) profiles estimated by
-:class:`MCRALS`. They form the foundation of the future constraint-based
-API for ``MCRALS`` and are currently declarative containers and
-validators only — they are not yet connected to the internal ALS
-constraint engine. See the project RFC for the planned migration path.
+Pass a list of constraints to :class:`MCRALS` to apply prior knowledge during
+the fit. For example, to require non-negative concentrations and spectra::
 
-Import them from the :mod:`spectrochempy.analysis.constraints` submodule::
-
+    import spectrochempy as scp
     from spectrochempy.analysis import constraints
 
-    constraints.NonNegative("C")
-    constraints.Closure("C")
-    constraints.ReferenceProfile("St", component=0, data=reference)
+    model = scp.MCRALS(constraints=[
+        constraints.NonNegative("C"),
+        constraints.NonNegative("St"),
+    ])
+
+``NonNegative``, ``Unimodal`` and ``ModelProfile`` support concentrations
+(``"C"``) and spectra (``"St"``). ``Closure`` and ``Monotonic`` apply to
+concentrations. For vertically augmented data, ``ComponentPresence`` and
+``Trilinear`` constrain concentration profiles across blocks.
+See the :doc:`MCR-ALS tutorial </userguide/analysis/mcr_als>` for worked examples.
 
 .. autosummary::
     :nosignatures:
@@ -937,13 +939,24 @@ Import them from the :mod:`spectrochempy.analysis.constraints` submodule::
 
     analysis.constraints.Constraint
     analysis.constraints.Closure
-    analysis.constraints.FixedValues
+    analysis.constraints.ComponentPresence
+    analysis.constraints.ModelProfile
     analysis.constraints.Monotonic
     analysis.constraints.NonNegative
-    analysis.constraints.ModelProfile
+    analysis.constraints.Trilinear
+    analysis.constraints.Unimodal
+
+The following classes validate their arguments at construction. If the
+constraint list contains one of them, ``MCRALS.fit`` raises
+``NotImplementedError``.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    analysis.constraints.FixedValues
     analysis.constraints.ReferenceProfile
     analysis.constraints.Selectivity
-    analysis.constraints.Unimodal
     analysis.constraints.ZeroRegion
 
 
