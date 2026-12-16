@@ -295,9 +295,7 @@ class IrisKernel(tr.HasTraits):
 
         # weighting coefficients for the numerical quadrature of the Fredholm integral
         w = np.zeros(q.size)
-        span = q.data[-1] - q.data[0]
-        if np.isrealobj(span):
-            span = abs(span)
+        span = abs(q.data[-1] - q.data[0])
         w[0] = 0.5 * span / (q.size - 1)
         w[1:-1] = 2 * w[0]
         w[-1] = w[0]
