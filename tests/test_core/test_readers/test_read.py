@@ -112,6 +112,22 @@ def test_read_missing_file(tmp_path):
         scp.read(missing, local_only=True)
 
 
+def test_read_url_preserves_io_error(monkeypatch):
+    url = "https://example.invalid/spectrum.spa"
+    error = TimeoutError("read timed out")
+
+    def fail_request(request_url, **kwargs):
+        assert request_url == url
+        raise error
+
+    monkeypatch.setattr("requests.get", fail_request)
+    with pytest.raises(TimeoutError) as caught:
+        scp.read(url)
+
+    assert caught.value is error
+    assert any(url in note for note in error.__notes__)
+
+
 def test_read_invalid_url_type():
     """Reading a non-scpy-readable URL should raise TypeError."""
     with pytest.raises(TypeError):

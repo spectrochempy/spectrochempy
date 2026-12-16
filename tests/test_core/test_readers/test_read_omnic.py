@@ -557,18 +557,52 @@ def test_empty_content_raises_without_remote_fallback(no_remote_fallback):
     assert any("empty_1950.spa" in note for note in exc_info.value.__notes__)
 
 
-def test_missing_file_offline_warns_and_returns_none(monkeypatch):
-    """Current behaviour, unchanged by #1950: a network error only warns."""
+@pytest.mark.parametrize("stage", ["index", "file"])
+def test_missing_file_offline_preserves_network_error(monkeypatch, stage):
+    filename = "not_in_local_data_1950.spa"
+    error = requests.ConnectionError("network is unreachable")
+
+    def offline(url, **kwargs):
+        if stage == "file" and url.endswith("/__index__"):
+            return SimpleNamespace(status_code=404)
+        raise error
+
+    monkeypatch.setattr(requests, "get", offline)
+    with pytest.raises(requests.ConnectionError) as caught:
+        scp.read_omnic(filename)
+    assert caught.value is error
+    assert any(filename in note for note in error.__notes__)
+
+
+@pytest.mark.parametrize(
+    "status,expected", [(404, FileNotFoundError), (503, requests.HTTPError)]
+)
+def test_missing_file_remote_http_status(monkeypatch, status, expected):
+    def respond(url, **kwargs):
+        response = requests.Response()
+        response.url = url
+        response.status_code = 404 if url.endswith("/__index__") else status
+        return response
+
+    monkeypatch.setattr(requests, "get", respond)
+    with pytest.raises(expected, match="missing_remote.spa"):
+        scp.read_omnic("missing_remote.spa")
+
+
+def test_offline_fallback_skips_only_missing_file(tmp_path, monkeypatch):
+    good = tmp_path / "good.spa"
+    good.write_bytes(synthetic_spa_with_optical_velocity(8.8617, xunits=2))
+    missing = tmp_path / "missing.spa"
 
     def offline(*args, **kwargs):
-        raise requests.ConnectionError("network is unreachable")
+        raise requests.ConnectionError("offline")
 
-    monkeypatch.setattr(
-        "spectrochempy.core.readers.importer._download_from_github", offline
-    )
-
-    with pytest.warns(UserWarning, match="network is unreachable"):
-        assert scp.read_omnic("not_in_local_data_1950.spa") is None
+    monkeypatch.setattr(requests, "get", offline)
+    with pytest.warns(
+        UserWarning, match=r"Skipped .*missing\.spa.*ConnectionError: offline"
+    ):
+        result = scp.read_omnic(good, missing)
+    assert_dataset_equal(result, scp.read_omnic(good))
 
 
 @pytest.mark.parametrize("source", ["read_omnic", "read", "read_dir"])

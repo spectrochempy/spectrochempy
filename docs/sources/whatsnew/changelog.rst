@@ -31,6 +31,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- File readers preserve I/O errors for explicit URLs and for failed downloads
+  of missing test data. Errors identify the requested file, and batch reads
+  warn about skipped files while retaining successful results.
+
 - Reading an infrared JCAMP-DX LINK file containing two spectra now keeps
   each title and acquisition date with its spectrum when sorting or re-exporting (:pr:`2147`).
 
