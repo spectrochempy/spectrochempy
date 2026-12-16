@@ -453,11 +453,14 @@ _ = ct.Unimodal("St", components=[1])  # only the second component
 # %% [markdown]
 # #### `Closure`
 #
-# Useful when the total concentration of the mixture is known.
+# Use closure when the total concentration is known. The default method fits
+# one multiplier per component across observations, so individual row sums may
+# differ from the target. For an exact total in each row with a nonzero sum,
+# choose `method="constantSum"`.
 
 # %%
-_ = ct.Closure("C")  # rows sum to 1.0
-_ = ct.Closure("C", target=100.0)  # custom constant sum
+_ = ct.Closure("C")  # least-squares target of 1.0
+_ = ct.Closure("C", method="constantSum", target=100.0)  # row-wise rescaling
 _ = ct.Closure("C", target=[1.0, 0.9, 0.8])  # per-row targets
 
 # %% [markdown]
