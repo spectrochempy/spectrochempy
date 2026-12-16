@@ -6,15 +6,15 @@
 
 :orphan:
 
-What's New in Revision 1.5.0rc3.dev
+What's New in Revision 1.5.0rc3
 ---------------------------------------------------------------------------------------
 
-These are the changes in SpectroChemPy-1.5.0rc3.dev.
+These are the changes in SpectroChemPy-1.5.0rc3.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
 
 .. cumulative-release-notes: 1.5.0
 
-This development version consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``) and any changes made after the last candidate.
+This release candidate consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``) and any changes made after the last candidate.
 
 New Features
 ~~~~~~~~~~~~
@@ -276,8 +276,8 @@ Additional changes in 1.5.0rc2
 - Search the versioned gallery catalog (``gallery.json``) by topic, method or
   plugin and download the corresponding notebooks directly (:pr:`2138`).
 
-Additional changes in 1.5.0rc3.dev
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Additional changes in 1.5.0rc3
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - In Jupyter, errors raised by SpectroChemPy now show the calling line and
   message. Run ``%tb`` in the next cell for the full traceback. Set
@@ -639,8 +639,8 @@ Additional changes in 1.5.0rc2
   retained count. Explicit reconfiguration between fits is respected
   (:pr:`2137`).
 
-Additional changes in 1.5.0rc3.dev
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Additional changes in 1.5.0rc3
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Uniform coordinates created with ``rounding=False`` retain their endpoints
   and spacing. Copy construction accepts an explicit rounding override (:pr:`2157`).
