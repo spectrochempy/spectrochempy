@@ -819,6 +819,15 @@ def test_coord_rejects_complex_indexed_assignment(index, value):
     np.testing.assert_array_equal(coord.data, [1.0, 2.0])
 
 
+@pytest.mark.parametrize("alias", ["m", "magnitude"])
+def test_coord_magnitude_alias_rejects_complex_before_cast(alias):
+    coord = Coord([1.0, 2.0], rounding=False)
+    values = np.array([np.complex128(8 + 9j), 2.0], dtype=object)
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        setattr(coord, alias, values)
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+
+
 @pytest.mark.parametrize("wrap", [np.asarray, np.ma.array, lambda x: x * ur.s])
 def test_coord_rejects_object_arrays_containing_complex_values(wrap):
     with pytest.raises(TypeError, match="Coordinates must be real"):

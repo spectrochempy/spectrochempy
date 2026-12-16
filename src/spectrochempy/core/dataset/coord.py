@@ -303,9 +303,12 @@ class Coord(NDMath, NDArray):
                 ).reshape(data.shape)
         return data
 
+    def _set_data(self, data):
+        _require_real_values(data)
+        super()._set_data(data)
+
     @data.setter
     def data(self, data):
-        _require_real_values(data)
         self._set_data(data)
         self._uniform_grid = None
         if (
