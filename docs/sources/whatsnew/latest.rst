@@ -638,7 +638,7 @@ Additional changes in 1.5.0rc3.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Fix dimension labels when reducing a dataset without coordinates with
-  ``min`` or ``max``. This also allows ``PCA(scaled=True)`` to fit such datasets.
+  ``min`` or ``max``. This also allows ``PCA(scaled=True)`` to fit such datasets (:pr:`2155`).
 
 - The MCR-ALS guide and API describe how closure rescales concentrations and
   how unimodality tolerance applies to neighbouring points (:pr:`2153`).
