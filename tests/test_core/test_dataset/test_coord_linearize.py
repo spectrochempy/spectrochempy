@@ -384,3 +384,20 @@ def test_unrounded_time_grid_unit_conversion(units, inplace):
     assert result.spacing.magnitude == (expected[-1] - expected[0]) / (
         len(expected) - 1
     )
+
+
+def test_collapsed_time_samples_after_unit_conversion_are_nonuniform():
+    start = 1.7e9
+    coord = Coord.linspace(
+        start, start + 100 * np.spacing(start), 101, units="s", rounding=False
+    )
+    scaled = coord.to("ms")
+    assert not scaled.linear
+    assert 0 in scaled.spacing.magnitude
+
+
+def test_uniform_unrounded_angles_in_radians():
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, units="degree", rounding=False)
+    radians = coord.to("radian")
+    assert radians.linear
+    assert radians.spacing.magnitude == (radians.data[-1] - radians.data[0]) / 1000

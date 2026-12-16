@@ -377,10 +377,12 @@ class Coord(NDMath, NDArray):
             and self.has_units
             and new.has_units
             and self.units.dimensionality == new.units.dimensionality
-            and not self.units.dimensionless
         ):
             offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
-            uniform = np.array_equal(new._data, self._data * (one - offset) + offset)
+            values = new._data
+            uniform = np.array_equal(values, self._data * (one - offset) + offset) and (
+                np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
+            )
 
         if uniform:
             new._remember_uniform_grid()
