@@ -290,7 +290,7 @@ class Coord(NDMath, NDArray):
             and data._uniform_grid is not None
         ):
             self._uniform_grid = data._uniform_grid
-            self._linear = data._has_uniform_grid()
+            self._linear = data._linear
             return
 
         # check if data is 1D

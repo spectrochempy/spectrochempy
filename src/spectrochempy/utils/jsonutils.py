@@ -332,6 +332,15 @@ def json_encoder(byte_obj, encoding=None, *, _root=True):
         dic = {}
         if byte_obj._implements("Coord") and not byte_obj._rounding:
             dic["rounding"] = False
+            if byte_obj._uniform_grid is not None:
+                # The samples themselves supply the reference until they are edited.
+                dic["uniform_grid_reference"] = (
+                    True
+                    if byte_obj._has_uniform_grid()
+                    else json_encoder(
+                        byte_obj._uniform_grid, encoding=encoding, _root=False
+                    )
+                )
         for name in objnames:
             if name == "history" and hasattr(byte_obj, "_history"):
                 # ``history`` is a rendered compatibility view.  Persist the

@@ -418,3 +418,27 @@ def test_uniform_temperature_grid_after_offset_conversion():
         fahrenheit.spacing.magnitude
         == (fahrenheit.data[-1] - fahrenheit.data[0]) / 1000
     )
+
+
+def test_native_round_trip_preserves_uniform_spacing_and_fft(tmp_path):
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, rounding=False, units="s")
+    source = NDDataset(np.ones(coord.size), coordset=[coord])
+    source.meta.td = [coord.size]
+    restored = NDDataset.load(source.write(tmp_path / "uniform.scp"))
+    np.testing.assert_array_equal(restored.x.data, source.x.data)
+    assert restored.x.linear
+    assert restored.x.spacing == source.x.spacing
+    np.testing.assert_array_equal(restored.fft().x.data, source.fft().x.data)
+
+
+def test_native_round_trip_preserves_edited_grid(tmp_path):
+    coord = Coord.linspace(0, 3, 4, rounding=False)
+    source = NDDataset(np.ones(coord.size), coordset=[coord])
+    source.x.data[1] = np.nextafter(1.0, 2.0)
+    restored = NDDataset.load(source.write(tmp_path / "edited.scp"))
+    assert not restored.x.linear
+    np.testing.assert_array_equal(restored.x.data, source.x.data)
+    np.testing.assert_array_equal(restored.x.spacing, np.unique(np.diff(source.x.data)))
+    restored.x.data[1] = 1.0
+    assert restored.x.linear
+    assert restored.x.spacing == 1.0
