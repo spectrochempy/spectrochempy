@@ -325,6 +325,8 @@ def test_fine_time_grid_spacing_survives_copy_and_detects_direct_edits():
     copied = sliced.copy()
     assert copied.spacing == sliced.spacing
     copied.data[1] = copied.data[0]
+    assert not copied.linear
+    assert not Coord(copied).linear
     assert 0 in copied.spacing.magnitude
     assert sliced.spacing.magnitude == (sliced.data[-1] - sliced.data[0]) / 499
 

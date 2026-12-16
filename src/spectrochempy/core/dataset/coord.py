@@ -415,6 +415,9 @@ class Coord(NDMath, NDArray):
     def linear(self):
         """Whether the coordinates axis is linear (i.e. regularly spaced)."""
         if self.has_data and self.dtype.kind not in "M":
+            if self._uniform_grid is not None and not self._has_uniform_grid():
+                intervals = np.diff(self._data)
+                return bool(intervals.size and np.all(intervals == intervals[0]))
             return self._linear
         return False
 
