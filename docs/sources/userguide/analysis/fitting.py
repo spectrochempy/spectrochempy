@@ -173,22 +173,20 @@ dfit = lst.predict()
 _ = dfit.plot_pen(clear=False, color="g", lw=2, label=" Fitted line", legend="best")
 
 # %% [markdown]
-# ## Least square with non-negativity constraint (NNLS)
+# ## Non-negative least squares (NNLS)
 
 # %% [markdown]
-# When fitting data with LSTSQ, it happens that we get some negative values were
-# it should not, for instance having a negative distance at time 0.
-#
-# In this case, we can use the NNLS method of fitting. It operates as `LSTSQ`
-# but keep the Y values always positive.
+# NNLS constrains the coefficient of squared time to be non-negative. A fitted
+# intercept can still be negative. Here the distance travelled starts at zero,
+# so we set `fit_intercept=False` to fit a curve through the origin.
 
 # %%
 X = time**2
-nls = scp.NNLS()
+nls = scp.NNLS(fit_intercept=False)
 _ = nls.fit(X, d2)
 
-v, d0 = lst.coef, lst.intercept
-print(f"acceleration : {v: .3f},  distance at time 0 : {d0: .3f}")
+print(f"Coefficient of squared time: {nls.coef:.3f}")
+print(f"Distance at time zero: {nls.intercept:.3f}")
 
 # %%
 _ = d2.plot_scatter(
@@ -198,7 +196,7 @@ _ = d2.plot_scatter(
     label="Original data",
     title="Non-negative Least-square fitting example",
 )
-dfit = lst.predict()
+dfit = nls.predict()
 
 _ = dfit.plot_pen(clear=False, color="g", lw=2, label=" Fitted line", legend="best")
 
@@ -426,7 +424,7 @@ shape: asymmetricvoigtmodel
 #
 #   ```
 #   MODEL: linez
-#   shape: voigtmodel
+#   shape: asymmetricvoigtmodel
 #   $ ampl: val, 0.0, None
 #   $ width: val, 0.0, None
 #   $ pos: val, lob, upb
