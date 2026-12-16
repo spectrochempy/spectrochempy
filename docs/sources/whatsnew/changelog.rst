@@ -31,6 +31,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Regression coefficients from ``LSTSQ`` and ``NNLS`` retain the target unit or
+  the inverse predictor unit when only one input has units. The history of a
+  fitted dataset result identifies the estimator used (:pr:`2149`).
+
 - File readers preserve I/O errors for explicit URLs and for failed downloads
   of missing test data. Errors identify the requested file, and batch reads
   warn about skipped files while retaining successful results (:pr:`2148`).

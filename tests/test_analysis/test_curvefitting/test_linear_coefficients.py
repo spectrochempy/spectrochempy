@@ -35,3 +35,23 @@ def test_nnls_dataset_coefficients_keep_units_and_single_feature_keeps_scalar():
     scalar = scp.NNLS(fit_intercept=False).fit([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]).coef
     assert isinstance(scalar, float)
     assert_allclose(scalar, 2.0)
+
+
+@pytest.mark.parametrize("estimator", [scp.LSTSQ, scp.NNLS])
+@pytest.mark.parametrize("n_features", [1, 2])
+@pytest.mark.parametrize(
+    "x_unit,y_unit,expected_unit", [(None, "V", "V"), ("s", None, "1/s")]
+)
+def test_coefficients_with_only_one_input_unit(
+    estimator, n_features, x_unit, y_unit, expected_unit
+):
+    data = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])[:, :n_features]
+    slopes = np.array([2.0, 3.0])[:n_features]
+    x = scp.NDDataset(data, units=x_unit)
+    y = scp.NDDataset(data @ slopes, units=y_unit)
+    coef = estimator(fit_intercept=False).fit(x, y).coef
+    assert coef.units == scp.ur.Unit(expected_unit)
+    if n_features == 1:
+        assert_allclose(coef.magnitude, slopes[0])
+    else:
+        assert_allclose(coef.data, slopes)
