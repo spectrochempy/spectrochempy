@@ -637,6 +637,9 @@ Additional changes in 1.5.0rc2
 Additional changes in 1.5.0rc3.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- The MCR-ALS API reference and examples show how to import constraints and
+  which constraints can be applied during fitting (:pr:`2152`).
+
 - The asymmetric Voigt script template selects the asymmetric profile. The
   fitting tutorial reports and plots the fitted NNLS model (:pr:`2151`).
 
