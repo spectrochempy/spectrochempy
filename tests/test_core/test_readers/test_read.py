@@ -112,6 +112,40 @@ def test_read_missing_file(tmp_path):
         scp.read(missing, local_only=True)
 
 
+@pytest.mark.parametrize("as_list", [False, True])
+def test_read_url_preserves_io_error(monkeypatch, as_list):
+    url = "https://example.invalid/spectrum.spa"
+    error = TimeoutError("read timed out")
+
+    def fail_request(request_url, **kwargs):
+        assert request_url == url
+        raise error
+
+    monkeypatch.setattr("requests.get", fail_request)
+    with pytest.raises(TimeoutError) as caught:
+        scp.read([url] if as_list else url)
+
+    assert caught.value is error
+    assert any(url in note for note in error.__notes__)
+
+
+@pytest.mark.parametrize("url_first", [False, True])
+def test_mixed_url_and_local_path_preserves_readable_dataset(monkeypatch, url_first):
+    url = "https://example.invalid/spectrum.spg"
+    requested = []
+
+    def fail_request(remote, **kwargs):
+        requested.append(remote)
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr("requests.get", fail_request)
+    paths = (url, WODGER) if url_first else (WODGER, url)
+    with pytest.warns(UserWarning, match=f"Skipped '{url}'"):
+        result = scp.read(*paths)
+    assert requested == [url]
+    assert result == scp.read(WODGER)
+
+
 def test_read_invalid_url_type():
     """Reading a non-scpy-readable URL should raise TypeError."""
     with pytest.raises(TypeError):

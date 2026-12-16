@@ -259,7 +259,7 @@ class Importer(HasTraits):
                 )
 
         datasets = []
-        files[key] = sorted(files[key])  # sort the files according their names
+        files[key] = sorted(files[key], key=str)
         for filename in files[key]:
             read_ = getattr(self, f"_read_{key[1:]}")
 
@@ -272,14 +272,15 @@ class Importer(HasTraits):
                 local_only = kwargs.get("local_only", False)
                 is_url = _is_url(filename)
 
-                # Given contents, existing local paths and errors already reported
+                # Explicit URLs, given contents, existing local paths and errors reported
                 # by a nested read cannot be found remotely: preserve the reader
                 # error instead of obscuring it with a remote download attempt.
                 # Only a missing file within an existing path of the data directory
                 # (partially downloaded test or plugin data) is looked for remotely.
                 local_path = None if is_url else pathclean(filename)
                 if (
-                    kwargs.get("content") is not None
+                    is_url
+                    or kwargs.get("content") is not None
                     or getattr(exc, "_scp_read_failure", False)
                     or (
                         local_path is not None
@@ -293,8 +294,8 @@ class Importer(HasTraits):
                     self._reraise_or_skip(filename, exc)
                     continue
 
-                # An explicitly local request or URL cannot use the fallback.
-                if is_url or local_only:
+                # An explicitly local request cannot use the fallback.
+                if local_only:
                     raise FileNotFoundError from exc
 
                 # else, we try on github
@@ -306,12 +307,6 @@ class Importer(HasTraits):
                         "the GitHub repository `spectrochempy_data`...",
                     )
                     dataset = _read_remote(self.objtype(), filename, **kwargs)
-
-                except FileNotFoundError as exc:
-                    raise (FileNotFoundError) from exc
-
-                except requests.RequestException as e:
-                    warning_(str(e))
 
                 except Exception as e:
                     self._reraise_or_skip(filename, e)
@@ -802,20 +797,14 @@ def _get_url_content_and_save(url, dst, replace, read_only=False):
     if not replace and dst.exists():
         return None
 
-    try:
-        r = requests.get(url, allow_redirects=True, timeout=10)
+    r = requests.get(url, allow_redirects=True, timeout=10)
+    if r.status_code == 404:
+        raise FileNotFoundError(f"Not found locally or at url: {url}")
+    r.raise_for_status()
 
-        r.raise_for_status()
-
-        # write downloaded file
-        if not read_only:
-            _write_downloaded_file(r.content, dst)
-
-        # in all case return the content
-        return r.content
-
-    except OSError:
-        raise FileNotFoundError(f"Not found locally or at url: {url}") from None
+    if not read_only:
+        _write_downloaded_file(r.content, dst)
+    return r.content
 
 
 def _download_full_testdata_directory():
@@ -826,6 +815,7 @@ def _download_full_testdata_directory():
     url = "https://github.com/spectrochempy/spectrochempy_data/archive/refs/heads/master.zip"
 
     resp = requests.get(url, timeout=10)
+    resp.raise_for_status()
     zipfile = ZipFile(io.BytesIO(resp.content))
     files = [zipfile.open(file_name) for file_name in zipfile.namelist()]
 
@@ -850,6 +840,8 @@ def _download_from_github(path, dst, replace=False):
     # first determine if it is a directory
     r = requests.get(path + "/__index__", allow_redirects=True, timeout=10)
     index = None
+    if r.status_code != 404:
+        r.raise_for_status()
     if r.status_code == 200:
         index = yaml.safe_load(r.content)
 

@@ -243,16 +243,8 @@ def check_filenames(*args, **kwargs):
     filenames = None
 
     if args:
-        if (
-            isinstance(args[0], str)
-            and (args[0].startswith("http://") or args[0].startswith("https://"))
-            # and kwargs.get("remote")
-        ):
-            # return url
-            return args
-        if isinstance(args[0], (str, Path, PosixPath, WindowsPath)):  # noqa: UP038
-            # one or several filenames are passed - make Path objects
-            filenames = pathclean(args)
+        if isinstance(args[0], (str, Path)):
+            filenames = args
         elif isinstance(args[0], bytes):
             # in this case, one or several byte contents has been passed instead of filenames
             # as filename where not given we passed the 'unnamed' string
@@ -263,7 +255,7 @@ def check_filenames(*args, **kwargs):
                 args[0][0], (str, Path, PosixPath, WindowsPath)
             )
         ):
-            filenames = pathclean(args[0])
+            filenames = args[0]
         elif isinstance(args[0], list) and isinstance(args[0][0], bytes):
             return {pathclean(f"no_name_{i}"): arg for i, arg in enumerate(args[0])}
         elif isinstance(args[0], dict):
@@ -274,14 +266,14 @@ def check_filenames(*args, **kwargs):
         # look into keywords (only the case where a str or pathlib filename is given are
         # accepted)
         filenames = kwargs.pop("filename", None)
-        filenames = [pathclean(filenames)] if pathclean(filenames) is not None else None
+        filenames = [filenames] if filenames is not None else None
 
     # Look for content in kwargs
     content = kwargs.pop("content", None)
     if content:
         if not filenames:
             filenames = [pathclean("no_name")]
-        return {filenames[0]: content}
+        return {pathclean(filenames[0]): content}
 
     if not filenames:
         # no filename specified open a dialog
@@ -296,6 +288,12 @@ def check_filenames(*args, **kwargs):
     if filenames and not isinstance(filenames, dict):
         filenames_ = []
         for filename in filenames:
+            if isinstance(filename, str) and filename.startswith(
+                ("http://", "https://")
+            ):
+                filenames_.append(filename)
+                continue
+            filename = pathclean(filename)
             # in which directory ?
             directory = filename.parent
 
