@@ -259,7 +259,7 @@ class Importer(HasTraits):
                 )
 
         datasets = []
-        files[key] = sorted(files[key])  # sort the files according their names
+        files[key] = sorted(files[key], key=str)
         for filename in files[key]:
             read_ = getattr(self, f"_read_{key[1:]}")
 
