@@ -17,6 +17,7 @@ from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.coordset import CoordSet
 from spectrochempy.core.units import ur
 from spectrochempy.processing.fft.zero_filling import _extended_coord_values
+from spectrochempy.processing.fft.zero_filling import _validate_target_size
 from spectrochempy.processing.fft.zero_filling import zf_size
 from spectrochempy.utils.decorators import _units_agnostic_method
 from spectrochempy.utils.exceptions import SpectroChemPyError
@@ -356,8 +357,10 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
     dataset : `NDDataset`
         The dataset on which to apply the fft transformation.
     size : int, optional
-        Size of the transformed dataset dimension - a shorter parameter is `si` .
-        By default, the size is the data size.
+        Target length (alias `si`). A forward FFT requires at least the
+        input length, which is the default. Slice the input explicitly for
+        a shorter transform. Using `sizeff` or `tdeff` zeros the tail without
+        shortening the input.
     sizeff : int, optional
         The number of effective data point to take into account for the transformation. By default it is equal to the
         data size, but may be smaller.
@@ -419,6 +422,14 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
     validate = manager_module.plugin_manager.registry.get_handler("fft.validate_input")
     if validate is not None:
         validate(dataset, dim=dim, inv=inv, size=size, sizeff=sizeff, **kwargs)
+
+    if not inv:
+        _validate_target_size(
+            size if size is not None else kwargs.get("si"),
+            dataset.shape[axis],
+            dim,
+            "FFT",
+        )
 
     # Validate the original target coordinate before an in-place swap can
     # mutate the caller. Interferogram FFTs build a physical wavenumber axis,
