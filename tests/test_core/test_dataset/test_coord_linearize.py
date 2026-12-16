@@ -370,3 +370,17 @@ def test_single_linspace_sample_from_array_endpoints_keeps_actual_intervals():
 def test_sum_of_unrounded_uniform_axes_preserves_spacing():
     coord = Coord.linspace(0, 1, 11, rounding=False)
     assert (coord + coord).spacing == (coord * 2).spacing == 0.2
+
+
+@pytest.mark.parametrize("units", ["s", "ms"])
+@pytest.mark.parametrize("inplace", [True, False])
+def test_unrounded_time_grid_unit_conversion(units, inplace):
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, rounding=False, units="s")
+    expected = coord.data * (1000 if units == "ms" else 1)
+    result = coord.to(units, inplace=inplace)
+    result = coord if inplace else result
+    assert result.linear
+    np.testing.assert_array_equal(result.data, expected)
+    assert result.spacing.magnitude == (expected[-1] - expected[0]) / (
+        len(expected) - 1
+    )

@@ -369,16 +369,31 @@ class Coord(NDMath, NDArray):
         """
         new = super().to(other, force=force)
 
+        source_uniform = self._has_uniform_grid()
+        uniform = source_uniform and np.array_equal(self._data, new._data)
+        if (
+            source_uniform
+            and not uniform
+            and self.has_units
+            and new.has_units
+            and self.units.dimensionality == new.units.dimensionality
+            and not self.units.dimensionless
+        ):
+            offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
+            uniform = np.array_equal(new._data, self._data * (one - offset) + offset)
+
+        if uniform:
+            new._remember_uniform_grid()
+            new._linear = True
+        else:
+            new.data = new._data  # Reclassify nonlinear conversions.
         if inplace:
-            # update the current object
-            self.data = new._data  # here we assign to the data attribute to fire
-            # the linearisation (eventually) and the rounding
-            # the _linear attribute is set to True if the data are linearized
+            self._data = new._data
+            self._linear = new._linear
+            self._uniform_grid = new._uniform_grid
             self._units = new._units
             self._title = new._title
             return None
-        new.data = new._data  # here we assign to the data attribute to fire
-        # the linearisation (eventually) and the rounding
         return new
 
     @property
