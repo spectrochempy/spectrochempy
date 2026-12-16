@@ -158,11 +158,8 @@ def test_plugin_release_verifies_bumped_commit_before_tagging():
     assert "if" not in steps[guard]
 
 
-def test_gate_skips_fork_schedules_and_still_handles_cancellations():
+def test_gate_requires_full_matrix_and_still_handles_cancellations():
     workflow = yaml.safe_load((SCRIPT.parents[1] / "test_package.yml").read_text())
     condition = workflow["jobs"]["macos-result"]["if"]
     assert "always()" in condition
-    assert (
-        "(github.event_name != 'schedule' || github.repository == 'spectrochempy/spectrochempy')"
-        in condition
-    )
+    assert "needs.test-package.result != 'skipped'" in condition

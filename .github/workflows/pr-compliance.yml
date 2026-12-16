@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   check-prefix:
+    if: github.repository == 'spectrochempy/spectrochempy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -42,6 +43,7 @@ jobs:
           echo "Title prefix OK."
 
   check-changelog:
+    if: github.repository == 'spectrochempy/spectrochempy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
