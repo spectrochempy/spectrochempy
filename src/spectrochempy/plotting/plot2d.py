@@ -1763,6 +1763,14 @@ def plot_2D(dataset, method=None, **kwargs):
 
         if data_only:
             xl = ax.get_xlim()
+        elif (
+            method != "surface"
+            and "xlim" not in kwargs
+            and np.isfinite(ax.dataLim.intervalx).all()
+        ):
+            # The axes may already contain curves or contour collections.
+            left, right = sorted(ax.get_xlim())
+            xl = [min(left, xl[0]), max(right, xl[1])]
 
         xlim = list(kwargs.get("xlim", xl))
         xlim.sort()
@@ -2795,8 +2803,8 @@ def _get_clevels(data, prefs, **kwargs):
 
     # Only create negative levels if data actually contains negative values
     if negative and minimum < 0:
-        clevelneg = -clevel
-        clevelc = sorted(np.concatenate((clevelneg, clevel)))
+        # With start=0, both halves contain the same zero contour.
+        clevelc = np.unique(np.concatenate((-clevel, clevel))).tolist()
     else:
         clevelc = clevel
 
