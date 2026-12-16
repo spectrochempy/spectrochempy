@@ -44,7 +44,7 @@ Breaking Changes
   assigned or produced by an operation. Complex coordinates were accepted
   silently, although ``Coord.is_complex`` always reports ``False`` and several
   functions rejected them later. Use their real or imaginary part instead.
-  Files saved with complex coordinates can no longer be read.
+  Files saved with complex coordinates can no longer be read (:pr:`2160`).
 
 
 .. section
