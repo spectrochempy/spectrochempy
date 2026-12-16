@@ -49,6 +49,23 @@ def test_plot2d_contourf(synthetic_2d):
     assert ax is not None
 
 
+@pytest.mark.parametrize("method", ["contour", "contourf", "image", "map"])
+def test_signed_contours_start_at_zero(method):
+    import matplotlib.pyplot as plt
+
+    import spectrochempy as scp
+
+    dataset = scp.NDDataset(np.linspace(-1, 1, 25).reshape(5, 5))
+    ax = dataset.plot(method=method, start=0, show=False)
+    try:
+        levels = ax.collections[0].levels
+        assert np.all(np.diff(levels) > 0)
+        assert np.count_nonzero(levels == 0) == 1
+        np.testing.assert_array_equal(levels, -levels[::-1])
+    finally:
+        plt.close(ax.figure)
+
+
 def test_plot2d_with_cmap(synthetic_2d):
     """Test plot2d with colormap."""
     ax = synthetic_2d.plot(cmap="viridis", show=False)
@@ -406,3 +423,23 @@ def test_plot2d_clear_false_keeps_previous_limits_in_log_scale():
 
     assert ax.get_ylim() == pytest.approx((0.001, 100.0))
     plt.close("all")
+
+
+@pytest.mark.parametrize("method", ["lines", "contour", "image"])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_plot2d_reused_axes_keep_both_x_ranges(method, reverse):
+    import matplotlib.pyplot as plt
+
+    dataset = _wavenumber_spectra(1.0)
+    first, second = dataset[:, :40], dataset[:, 60:]
+    fig, ax = plt.subplots()
+    try:
+        first.plot(method=method, ax=ax, x_reverse=reverse, show=False)
+        assert sorted(ax.get_xlim()) == pytest.approx([1460.5, 1480.0])
+        second.plot(method=method, ax=ax, x_reverse=reverse, show=False)
+        expected = (1480.0, 1430.0) if reverse else (1430.0, 1480.0)
+        assert ax.get_xlim() == pytest.approx(expected)
+        second.plot(method=method, ax=ax, xlim=(1445.0, 1435.0), show=False)
+        assert ax.get_xlim() == pytest.approx((1445.0, 1435.0))
+    finally:
+        plt.close(fig)

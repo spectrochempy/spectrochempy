@@ -31,6 +31,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Signed contour plots draw a single zero level with ``start=0``. Overlaying
+  2D datasets with ``ax=`` keeps both horizontal ranges visible unless the
+  caller supplies ``xlim`` (:pr:`2150`).
+
 - Regression coefficients from ``LSTSQ`` and ``NNLS`` retain the target unit or
   the inverse predictor unit when only one input has units. The history of a
   fitted dataset result identifies the estimator used (:pr:`2149`).
