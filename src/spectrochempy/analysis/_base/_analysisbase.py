@@ -12,11 +12,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import traitlets as tr
+from pint.facets.nonmultiplicative.definitions import OffsetConverter
 from sklearn import linear_model
 
 from spectrochempy.application.application import app
 from spectrochempy.core.dataset.basearrays.ndarray import NDArray
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.core.units import Quantity
+from spectrochempy.core.units import ur
 from spectrochempy.extern.traittypes import Array
 from spectrochempy.utils._estimator import parameter_values_equal
 from spectrochempy.utils.baseconfigurable import BaseConfigurable
@@ -27,6 +30,15 @@ from spectrochempy.utils.exceptions import NotFittedError
 from spectrochempy.utils.exceptions import SpectroChemPyError
 from spectrochempy.utils.meta import Meta
 from spectrochempy.utils.traits import NDDatasetType
+
+
+def _regression_interval_unit(unit):
+    """Express a change in an affine input as an interval (e.g. delta_degC)."""
+    if unit is not None and len(unit._units) == 1:
+        name, exponent = next(iter(unit._units.items()))
+        if exponent == 1 and isinstance(ur._units[name].converter, OffsetConverter):
+            return (Quantity(1, unit) - Quantity(0, unit)).units
+    return unit
 
 
 def _check_n_components(n_components):
@@ -2112,18 +2124,19 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         is passed, this is a 1D array of length :term:`n_features`.
         A single coefficient is returned as a scalar. For dataset inputs,
         coefficients have units of Y divided by units of X, treating an
-        unspecified unit as dimensionless.
+        unspecified unit as dimensionless and using intervals for offset units.
         """
         units = None
         if self._is_dataset:
-            units = self._Y.units
-            if self._X.units is not None:
-                units = self._X.units**-1 if units is None else units / self._X.units
+            units = _regression_interval_unit(self._Y.units)
+            predictor_unit = _regression_interval_unit(self._X.units)
+            if predictor_unit is not None:
+                units = predictor_unit**-1 if units is None else units / predictor_unit
 
         if self._linear_regression.coef_.size == 1:
             A = float(self._linear_regression.coef_.item())
             if units is not None:
-                A = A * units
+                A = Quantity(A, units)
         elif not self._is_dataset:
             A = self._linear_regression.coef_.copy()
         else:

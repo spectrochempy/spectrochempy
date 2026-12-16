@@ -40,9 +40,15 @@ def test_nnls_dataset_coefficients_keep_units_and_single_feature_keeps_scalar():
 @pytest.mark.parametrize("estimator", [scp.LSTSQ, scp.NNLS])
 @pytest.mark.parametrize("n_features", [1, 2])
 @pytest.mark.parametrize(
-    "x_unit,y_unit,expected_unit", [(None, "V", "V"), ("s", None, "1/s")]
+    "x_unit,y_unit,expected_unit",
+    [
+        (None, "V", "V"),
+        ("s", None, "1/s"),
+        (None, "degC", "delta_degC"),
+        ("degF", "V", "V/delta_degF"),
+    ],
 )
-def test_coefficients_with_only_one_input_unit(
+def test_dataset_coefficient_units(
     estimator, n_features, x_unit, y_unit, expected_unit
 ):
     data = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])[:, :n_features]
