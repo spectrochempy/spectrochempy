@@ -311,3 +311,15 @@ def test_pca_reporting(low_rank_pca_dataset):
     s = pca.__str__(n_components=4)
     assert "PC\tEigenvalue" in s
     assert "#1" in s
+
+
+def test_scaled_pca_without_coordinates_matches_explicit_scaling():
+    data = np.array([[2, 3, 7], [1, 4, 8], [6, 9, 3], [2, 1, 6]], dtype=float)
+    dataset = NDDataset(data.copy())
+    scaled = (data - data.min(axis=0)) / np.ptp(data, axis=0)
+
+    fitted = PCA(scaled=True).fit(dataset)
+    expected = PCA(scaled=False).fit(NDDataset(scaled))
+
+    assert_allclose(fitted.ev.data, expected.ev.data)
+    assert_allclose(dataset.data, data)
