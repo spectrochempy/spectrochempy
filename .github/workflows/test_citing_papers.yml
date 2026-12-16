@@ -25,6 +25,7 @@ permissions:
 
 jobs:
   test-citing-papers:
+    if: github.repository == 'spectrochempy/spectrochempy' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7

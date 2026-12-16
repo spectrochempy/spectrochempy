@@ -53,6 +53,7 @@ concurrency:
 
 jobs:
   detect-version:
+    if: github.repository == 'spectrochempy/spectrochempy' || github.event_name == 'workflow_dispatch'
     name: Detect core version
     runs-on: ubuntu-latest
     outputs:
@@ -102,6 +103,7 @@ jobs:
           echo "Using core version: $CORE_VERSION (latest core tag: $LATEST_CORE_TAG)"
 
   discover-plugins:
+    if: github.repository == 'spectrochempy/spectrochempy' || github.event_name == 'workflow_dispatch'
     name: Discover official plugins
     runs-on: ubuntu-latest
     outputs:

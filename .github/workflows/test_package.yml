@@ -4,15 +4,14 @@
 name: Tests
 
 # Define when this workflow should run:
-# - On push to main branches
+# - On branch pushes (core only outside upstream master and develop)
 # - Weekly on Sunday at midnight
 # - On pull requests
 # - Manually from GitHub interface
 on:
   push:
     branches:
-      - master
-      - develop
+      - '**'
     paths-ignore:
       - 'docs/**'
 
@@ -36,13 +35,12 @@ permissions:
 
 jobs:
   test-package:
-    # Skip tests for releases and limit scheduled runs to main repository
-    if: |
-      (github.event_name == 'schedule'
-       && github.repository == 'spectrochempy/spectrochempy'
-       && !startsWith(github.ref, 'refs/release/')) || (
-       github.event_name != 'schedule'
-       && !startsWith(github.ref, 'refs/release/'))
+    # PRs run in the target repository, including contributions from forks.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'spectrochempy/spectrochempy' &&
+       (github.event_name != 'push' || github.ref == 'refs/heads/master' ||
+        github.ref == 'refs/heads/develop'))
 
     name: ${{ matrix.check_name }}
 
@@ -60,7 +58,8 @@ jobs:
       fail-fast: false  # Continue testing even if one combination fails
       matrix:
         include:
-          - os: ubuntu-latest
+          - &core-test
+            os: ubuntu-latest
             pythonVersion: "3.14"
             coverage: false
             docs_examples: false
@@ -116,7 +115,7 @@ jobs:
             validation: compatibility
             check_name: macOS Python 3.14 test execution
 
-    steps:
+    steps: &test-steps
       # Print debug information about the current run
       - name: info
         run: |
@@ -172,8 +171,9 @@ jobs:
             ${{ runner.os }}-py${{ matrix.pythonVersion }}-test-runtime-
             ${{ runner.os }}-test-runtime-
 
+      # Core-only installs need no plugin version override or release tags.
       - name: Derive local core version for monorepo validation
-        if: ${{ !(env.ACT && matrix.pythonVersion == '3.14') }}
+        if: ${{ !matrix.core_only && !(env.ACT && matrix.pythonVersion == '3.14') }}
         run: |
           set -e
           python -m pip install --quiet packaging
@@ -447,13 +447,30 @@ jobs:
         if: ${{ always() && env.SCPY_CI_REPORT_DIR != '' }}
         run: python -c "import os, shutil; shutil.rmtree(os.environ['SCPY_CI_REPORT_DIR'], ignore_errors=True)"
 
+  core-only:
+    # Reuse the same matrix entry and commands as the complete suite.
+    if: >-
+      (github.event_name == 'push' &&
+       (github.repository != 'spectrochempy/spectrochempy' ||
+        (github.ref != 'refs/heads/master' && github.ref != 'refs/heads/develop'))) ||
+      (github.event_name == 'pull_request' && github.repository != 'spectrochempy/spectrochempy')
+    name: ${{ matrix.check_name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    strategy:
+      matrix:
+        include:
+          - *core-test
+    steps: *test-steps
+
   macos-result:
     # Preserve the existing required check name in the master ruleset.
     name: Test using macos-latest and python 3.14
     needs: test-package
-    if: >-
-      always() && !startsWith(github.ref, 'refs/release/') &&
-      (github.event_name != 'schedule' || github.repository == 'spectrochempy/spectrochempy')
+    if: always() && needs.test-package.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       contents: read
