@@ -137,7 +137,8 @@ class Coord(NDMath, NDArray):
     Raises
     ------
     TypeError
-        If the data, or the requested `dtype`, are complex.
+        If numeric coordinate values are provided and either the values or the
+        requested `dtype` are complex.
 
     See Also
     --------
