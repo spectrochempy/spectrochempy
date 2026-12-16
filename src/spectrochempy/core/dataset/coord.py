@@ -944,6 +944,19 @@ class Coord(NDMath, NDArray):
             self._units = ur.mm
             self.title = "optical path difference"
 
+        if not self._rounding:
+            self._uniform_grid = None
+            self._linear = bool(
+                self.size > 1
+                and np.all(np.isfinite(self._data))
+                and (
+                    np.all(self._data[1:] > self._data[:-1])
+                    or np.all(self._data[1:] < self._data[:-1])
+                )
+            )
+            if self._linear:
+                self._remember_uniform_grid()
+
     @property
     def _use_time_axis(self):
         # private property
