@@ -31,6 +31,17 @@ def test_read_jcamp(JDX_2D):
     f.unlink()
 
 
+def test_read_jcamp_link_block_order(JDX_2D):
+    # Move the first acquisition time after the other two, keeping the file order.
+    content = JDX_2D.replace("##TIME=19:03:14", "##TIME=19:33:14").encode()
+    file_order = read_jcamp({"linked.jdx": content}, sortbydate=False)
+    chronological = read_jcamp({"linked.jdx": content})
+
+    assert [date.minute for date in file_order.y.labels[:, 0]] == [33, 13, 23]
+    assert [date.minute for date in chronological.y.labels[:, 0]] == [13, 23, 33]
+    np.testing.assert_array_equal(chronological.data, file_order.data[[1, 2, 0]])
+
+
 def test_read_jcamp_single_spectrum_sets_acquisition_date():
     jdx = """##TITLE=single_semantic
 ##JCAMP-DX=5.01
