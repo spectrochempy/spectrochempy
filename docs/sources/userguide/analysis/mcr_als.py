@@ -423,11 +423,16 @@ mcr = scp.MCRALS(
 # %% [markdown]
 # #### `Unimodality`
 #
-# In chromatography or kinetics each concentration profile typically has a single maximum.
+# Use unimodality when you expect a component to have a single peak. Starting
+# at the maximum, SpectroChemPy checks neighbouring points on each side. With
+# the default tolerance of 1.1, a tail such as `20, 10, 10.5, 11, 11.5`
+# passes because each rise is within 10% of the preceding value. The MCR-ALS
+# 2.0 toolbox compares with the lowest value reached (10 here), so it corrects
+# 11.5. Use `tolerance=1.0` to correct every outward rise.
 
 # %%
-_ = ct.Unimodal("C", mod="strict")  # strict single maximum (default)
-_ = ct.Unimodal("C", mod="smooth")  # allows a flat-topped region
+_ = ct.Unimodal("C", mod="strict")  # copy the preceding value on a violation (default)
+_ = ct.Unimodal("C", mod="smooth")  # average the two values on a violation
 _ = ct.Unimodal("C", tolerance=1.0)  # no allowance for local violations
 
 # %% [markdown]

@@ -1148,15 +1148,11 @@ Correction is applied only if ``C[i,j] < C[i-1,j] * monoIncTol`` along profile `
         help=(
             r"""The method used to enforce :term:`closure` (:cite:t:`omidikia:2018`).
 
-- ``'scaling'`` recompute the concentration profiles using least squares:
-
-  .. math::
-
-     C \leftarrow C \cdot \textrm{diag} \left( C_L^{-1} c_t \right)
-
-  where :math:`c_t` is the vector given by `closureTarget` and :math:`C_L^{-1}`
-  is the left inverse of :math:`C`.
-- ``'constantSum'`` normalize the sum of concentration profiles to `closureTarget`.
+- ``'scaling'`` fits one multiplier per selected concentration profile by
+  least squares across observations. Individual row sums can differ from
+  `closureTarget`.
+- ``'constantSum'`` rescales the selected concentrations in each row with
+  a nonzero sum to match `closureTarget`. A zero sum stays zero.
 """
         ),
     ).tag(config=True)
