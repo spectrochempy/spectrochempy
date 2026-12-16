@@ -1076,3 +1076,30 @@ if __name__ == "__main__":
     pytest.main([__file__])
 
 # EOF
+
+
+@pytest.mark.parametrize("imaginary", [0.0, 1.0, np.nan])
+def test_load_rc3_complex_coordinate(tmp_path, imaginary):
+    # Recreate the complex128 axis payload written by rc3, using the native codec.
+    path = tmp_path / "rc3.scp"
+    signal = np.array([2 + 1j, 5 - 3j])
+    NDDataset(signal, coordset=[Coord([1.0, 3.0], title="time", units="s")]).dump(path)
+    with zipfile.ZipFile(path) as archive:
+        (member,) = archive.namelist()
+        payload = json.loads(archive.read(member))
+    axis = np.array([1.0, 3.0], dtype=np.complex128)
+    axis.imag = [0.0, imaginary]
+    data = payload["coordset"]["coords"][0]["data"]
+    data.update(dtype=axis.dtype.str, base64=base64.b64encode(axis.tobytes()).decode())
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(member, json.dumps(payload))
+    if imaginary != 0:
+        with pytest.raises(TypeError, match=r"coordinate 'x'.*1\.5\.0rc3"):
+            NDDataset.load(path)
+    else:
+        restored = NDDataset.load(path)
+        np.testing.assert_array_equal(restored.data, signal)
+        assert not np.iscomplexobj(restored.x.data)
+        np.testing.assert_array_equal(restored.x.data, axis.real)
+        assert restored.x.title == "time"
+        assert restored.x.units == scp.ur.s

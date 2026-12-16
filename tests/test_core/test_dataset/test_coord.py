@@ -802,3 +802,24 @@ def test_dataset_complex_coordinate_assignment_keeps_previous_coordinate():
         dataset.x = np.arange(3.0) + 1j
     assert_array_equal(dataset.x.data, [1.0, 2.0, 3.0])
     assert dataset.x.units == ur.s
+
+
+@pytest.mark.parametrize(
+    "index, value",
+    [
+        (0, np.complex128(1j)),
+        (slice(None), np.array([3 + 1j, 5 + 2j])),
+        (slice(None), np.array([3 + 0j, 5 + 0j], dtype=object) * ur.s),
+    ],
+)
+def test_coord_rejects_complex_indexed_assignment(index, value):
+    coord = Coord([1.0, 2.0], units="s")
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord[index] = value
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+
+
+@pytest.mark.parametrize("wrap", [np.asarray, np.ma.array, lambda x: x * ur.s])
+def test_coord_rejects_object_arrays_containing_complex_values(wrap):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        Coord(wrap(np.array([np.complex128(1j), 2.0], dtype=object)))

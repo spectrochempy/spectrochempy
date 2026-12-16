@@ -44,7 +44,10 @@ Breaking Changes
   assigned or produced by an operation. Complex coordinates were accepted
   silently, although ``Coord.is_complex`` always reports ``False`` and several
   functions rejected them later. Use their real or imaginary part instead.
-  Files saved with complex coordinates can no longer be read (:pr:`2160`).
+  When loading a native file, coordinates stored with a complex dtype are
+  converted to real if every imaginary part is exactly zero. For other complex
+  coordinates, open the file in 1.5.0rc3, choose the appropriate component,
+  and save a new file. Complex dataset values are preserved (:pr:`2160`).
 
 
 .. section
