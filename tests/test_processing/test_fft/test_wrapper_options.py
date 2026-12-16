@@ -190,3 +190,44 @@ def test_fft_leaves_phasing_to_pk():
         transformed.pk(phc0=30).data, expected * np.exp(1j * np.pi / 6)
     )
     assert source.meta.phc0 == [30 * ur.degree]
+
+
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("fft", {"size": 6}),
+        ("fft", {"si": 6}),
+        ("fft", {"size": 6, "sizeff": 6}),
+        ("fft", {"si": 6, "tdeff": 6}),
+        ("zf_size", {"size": 6}),
+    ],
+)
+def test_short_target_preserves_inplace_input(name, options):
+    data = np.ones((9, 4), dtype=complex)
+    source = NDDataset(data.copy(), coordset=[Coord.arange(9), Coord.arange(4)])
+    history = copy.deepcopy(source.history)
+    with pytest.raises(ValueError, match=r"size \(6\).*9 points.*'y'.*slice"):
+        getattr(source, name)(dim="y", inplace=True, **options)
+    np.testing.assert_array_equal(source.data, data)
+    assert source.dims == ["y", "x"]
+    np.testing.assert_array_equal(source.y.data, np.arange(9))
+    assert source.history == history
+
+
+def test_forward_fft_effective_length_is_distinct_from_target_size():
+    source = NDDataset(
+        np.ones(9, dtype=complex), coordset=[Coord.arange(9, units="us")]
+    )
+    assert source.fft(size=9).size == 9
+    expected = source[:6].fft(size=16)
+    for options in ({"size": 16, "tdeff": 6}, {"si": 16, "sizeff": 6}):
+        np.testing.assert_allclose(source.fft(**options).data, expected.data)
+
+
+@pytest.mark.parametrize("axis", [np.arange(5) / 10, np.arange(4.0, -1.0, -1.0)])
+def test_zero_fill_preserves_coordinates_without_td(axis):
+    source = NDDataset(np.arange(5.0), coordset=[Coord(axis)])
+    result = source.zf_size(size=6)
+    assert result.x.size == result.size == 6
+    np.testing.assert_allclose(result.x.data[:5], axis)
+    np.testing.assert_allclose(result.x.data[-1], axis[-1] + axis[1] - axis[0])

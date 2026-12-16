@@ -194,31 +194,71 @@ class SpectroChemPy(Application):
     # ----------------------------------------------------------------------------------
     # Error/warning capture
     # ----------------------------------------------------------------------------------
+    def _compact_caller(self, tb, *, notebook=False):
+        """Find the caller of the final contiguous block of Core frames."""
+        prefs = getattr(self, "general_preferences", None)
+        mode = getattr(prefs, "traceback_mode", "auto")
+        if mode == "full" or (mode == "auto" and not notebook):
+            return None
+
+        caller = None
+        while tb is not None:
+            module = tb.tb_frame.f_globals.get("__name__") or ""
+            if module.partition(".")[0] != "spectrochempy":
+                caller = tb
+            if tb.tb_next is None and caller is tb:
+                # An exception in user code or a dependency.
+                return None
+            tb = tb.tb_next
+        return caller
+
     def _ipython_catch_exceptions(self, shell, etype, evalue, tb, tb_offset=None):
-        # output the full traceback only in DEBUG mode or when under pytest
-        # if self.log_level == logging.DEBUG:
-        shell.showtraceback((etype, evalue, tb), tb_offset=tb_offset)
-        # else:
-        #    self.log.error(f"{etype.__name__}: {evalue}")
+        info = etype, evalue, tb
+        caller = self._compact_caller(
+            tb, notebook=getattr(shell, "kernel", None) is not None
+        )
+        if caller is None or not hasattr(shell, "_showtraceback"):
+            return shell.showtraceback(info, tb_offset=tb_offset)
+
+        # Keep the original traceback for %tb and %debug. Send a real Jupyter
+        # error output so clients still know that execution failed.
+        message = shell.get_exception_only(info).rstrip()
+        # A plugin may sit between the notebook cell and the Core.
+        format_name = getattr(shell.compile, "format_code_name", None)
+        label = None
+        if format_name:
+            while tb is not None:
+                cell = format_name(tb.tb_frame.f_code.co_filename)
+                if cell:
+                    caller, label = tb, cell
+                tb = tb.tb_next
+        frame = traceback.extract_tb(caller, limit=1)[0]
+        location = " ".join(label) if label else frame.filename
+        lines = [
+            f"{location}, line {frame.lineno}",
+            frame.line or "",
+            message,
+            "Run %tb to see the full traceback.",
+        ]
+        shell._showtraceback(etype, evalue, lines)
+        return lines
 
     def _catch_exceptions(self, etype, evalue, tb=None):
-        # output the full traceback only in DEBUG mode
         with self._fmtcontext():
-            # if self.log_level == logging.DEBUG:
-            # print(etype, type(etype))
             if isinstance(etype, str):
-                # probably the type was not provided!
                 evalue = etype
                 etype = Exception
             self.log.error(f"{etype.__name__}: {evalue}")
             if tb:
-                format_exception = traceback.format_tb(tb)
-                for line in format_exception:
-                    parts = line.splitlines()
-                    for p in parts:
-                        self.log.error(p)
-        # else:
-        #    self.log.error(f"{etype.__name__}: {evalue}")
+                caller = self._compact_caller(tb)
+                frames = (
+                    traceback.format_tb(caller, limit=1)
+                    if caller
+                    else traceback.format_tb(tb)
+                )
+                for frame in frames:
+                    for line in frame.splitlines():
+                        self.log.error(line)
 
     def _custom_warning(
         self,
