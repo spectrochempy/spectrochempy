@@ -45,8 +45,9 @@ class PCA(DecompositionAnalysis):
     """
     Principal Component Analysis (PCA).
 
-    The Principal Component Analysis analysis is using the
-    `sklearn.decomposition.PCA` model.
+    PCA uses `sklearn.decomposition.PCA` and always centers each feature
+    by subtracting its mean across observations before decomposition.
+    For a decomposition of the uncentered data, use :class:`~spectrochempy.SVD`.
 
     Parameters
     ----------

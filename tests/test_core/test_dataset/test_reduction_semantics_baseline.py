@@ -912,3 +912,17 @@ class TestAxisKeywordRouting:
     def test_coordmin_axis(self, reduction_dataset):
         r = reduction_dataset.coordmin(axis=0)
         assert r is not None
+
+
+@pytest.mark.parametrize("operation", ["min", "max"])
+@pytest.mark.parametrize("keepdims", [True, False])
+def test_extrema_without_coordinates_preserve_remaining_dims(operation, keepdims):
+    data = np.arange(24.0).reshape(2, 3, 4)
+    dataset = NDDataset(data, dims=["z", "y", "x"])
+    result = getattr(dataset, operation)(dim=("z", "x"), keepdims=keepdims)
+
+    assert result.dims == (dataset.dims if keepdims else ["y"])
+    assert result.coordset is None
+    np.testing.assert_array_equal(
+        result.data, getattr(data, operation)(axis=(0, 2), keepdims=keepdims)
+    )

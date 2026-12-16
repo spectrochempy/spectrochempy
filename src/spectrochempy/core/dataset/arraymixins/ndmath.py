@@ -1213,36 +1213,28 @@ class NDMath:
             return m
 
         dims = cls.dims
+        if dim is not None:
+            dims, coordset = _reduce_dims(cls, dim, keepdims)
         if hasattr(m, "mask"):
             cls._data = m.data
             cls._mask = m.mask
         else:
             cls._data = m
 
-        # Here we must eventually reduce the corresponding coordinates
-        if hasattr(cls, "coordset"):
+        if dim is not None and hasattr(cls, "coordset"):
+            cls._coordset = coordset
+        elif dim is None and getattr(cls, "coordset", None) is not None:
             coordset = cls.coordset
-            if coordset is not None:
-                if dim is not None:
-                    dim_list = dim if isinstance(dim, list) else [dim]
-                    cs = coordset
-                    for d in dim_list:
-                        cs = cs._reduce_dim(d, keepdims=keepdims)
-                    cls._coordset = cs
-                    if not keepdims:
-                        for d in dim_list:
-                            dims.remove(d)
-                else:
-                    # find the coordinates
-                    idx = np.ma.argmax(dataset)
-                    c = list(np.unravel_index(idx, dataset.shape))
+            # find the coordinates
+            idx = np.ma.argmax(dataset)
+            c = list(np.unravel_index(idx, dataset.shape))
 
-                    coord = {}
-                    for i, item in enumerate(c[::-1]):
-                        dim = dims[-(i + 1)]
-                        id = coordset.names.index(dim)
-                        coord[dim] = coordset.coords[id][item]
-                    cls.set_coordset(coord)
+            coord = {}
+            for i, item in enumerate(c[::-1]):
+                dim = dims[-(i + 1)]
+                id = coordset.names.index(dim)
+                coord[dim] = coordset.coords[id][item]
+            cls.set_coordset(coord)
 
         cls.dims = dims
         return cls
@@ -1297,36 +1289,28 @@ class NDMath:
             return m
 
         dims = cls.dims
+        if dim is not None:
+            dims, coordset = _reduce_dims(cls, dim, keepdims)
         if hasattr(m, "mask"):
             cls._data = m.data
             cls._mask = m.mask
         else:
             cls._data = m
 
-        # Here we must eventually reduce the corresponding coordinates
-        if hasattr(cls, "coordset"):
+        if dim is not None and hasattr(cls, "coordset"):
+            cls._coordset = coordset
+        elif dim is None and getattr(cls, "coordset", None) is not None:
             coordset = cls.coordset
-            if coordset is not None:
-                if dim is not None:
-                    dim_list = dim if isinstance(dim, list) else [dim]
-                    cs = coordset
-                    for d in dim_list:
-                        cs = cs._reduce_dim(d, keepdims=keepdims)
-                    cls._coordset = cs
-                    if not keepdims:
-                        for d in dim_list:
-                            dims.remove(d)
-                else:
-                    # find the coordinates
-                    idx = np.ma.argmin(dataset)
-                    c = list(np.unravel_index(idx, dataset.shape))
+            # find the coordinates
+            idx = np.ma.argmin(dataset)
+            c = list(np.unravel_index(idx, dataset.shape))
 
-                    coord = {}
-                    for i, item in enumerate(c[::-1]):
-                        dim = dims[-(i + 1)]
-                        id = coordset.names.index(dim)
-                        coord[dim] = coordset.coords[id][item]
-                    cls.set_coordset(coord)
+            coord = {}
+            for i, item in enumerate(c[::-1]):
+                dim = dims[-(i + 1)]
+                id = coordset.names.index(dim)
+                coord[dim] = coordset.coords[id][item]
+            cls.set_coordset(coord)
 
         cls.dims = dims
         return cls
