@@ -823,3 +823,17 @@ def test_coord_rejects_complex_indexed_assignment(index, value):
 def test_coord_rejects_object_arrays_containing_complex_values(wrap):
     with pytest.raises(TypeError, match="Coordinates must be real"):
         Coord(wrap(np.array([np.complex128(1j), 2.0], dtype=object)))
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Coord.linspace(1 + 2j, 3 + 4j, 3, dtype=float),
+        lambda: Coord.geomspace(1 + 2j, 3 + 4j, 3, dtype=float),
+        lambda: Coord.logspace(0, 3, 5, base=1j, dtype=float),
+        lambda: Coord.arange(0, 3, step=np.complex128(1 + 1j), dtype=float),
+    ],
+)
+def test_coord_factory_checks_values_before_numpy_cast(factory):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        factory()
