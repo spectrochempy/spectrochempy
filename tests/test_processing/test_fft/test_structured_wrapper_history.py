@@ -343,3 +343,20 @@ def test_zero_fill_failure_does_not_record_success():
         source.zf_size(size=5, dim="missing", inplace=True)
 
     _assert_snapshot(source, snapshot)
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_zf_preserves_original_time_samples_at_large_offset(descending):
+    start, stop = 1.7e9, 1.7e9 + 0.01
+    if descending:
+        start, stop = stop, start
+    coord = scp.Coord.linspace(start, stop, 1001, rounding=False, units="s")
+    source = scp.NDDataset(np.ones(coord.size), coordset=[coord])
+    source.meta.td = [coord.size]
+    result = source.zf_size(size=2048)
+    np.testing.assert_array_equal(result.x.data[: coord.size], coord.data)
+    assert result.x.size == result.size == 2048
+    assert (
+        abs(result.x.spacing.magnitude - coord.spacing.magnitude)
+        <= np.spacing(start) / 2047
+    )

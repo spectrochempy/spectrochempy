@@ -69,14 +69,15 @@ def _zf_method(method):
         new._data = data
 
         # Increase the selected coordinate to match the new data size.
-        offset = x.data[0]
-        size = x.size
-        inc = np.ptp(x._data) / (size - 1)
-        x._data = np.arange(offset, offset + new._data.shape[-1] * inc, inc)
-        if not x._rounding:
-            x._remember_uniform_grid()
-        new.meta.td[-1] = x.size
         result_size = new._data.shape[-1]
+        if result_size > x.size:
+            values = x._data
+            step = (values[-1].item() - values[0].item()) / (x.size - 1)
+            extension = values[-1] + np.arange(1, result_size - x.size + 1) * step
+            x._data = np.concatenate((values, extension))
+            if not x._rounding:
+                x._remember_uniform_grid()
+        new.meta.td[-1] = result_size
 
         if swapped:
             new._swapdims_without_history(axis, -1, inplace=True)
