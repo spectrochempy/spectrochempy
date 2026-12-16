@@ -1090,6 +1090,8 @@ class Coord(NDMath, NDArray):
 
         """
         units = self.units if self.units is not None else 1
+        if self.has_units and self.units.dimensionality == "[temperature]":
+            units = (Quantity(1, self.units) - Quantity(0, self.units)).units
         if self.has_data:
             if not self._rounding and self.dtype.kind in "iuf" and self.size > 1:
                 if self.size == 2 or self._has_uniform_grid():
