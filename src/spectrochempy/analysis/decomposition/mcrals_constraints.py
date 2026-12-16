@@ -706,11 +706,8 @@ class Constraint:
 
     Notes
     -----
-    Constraint objects are *declarative*. They store the user intent
-    and validate it; they do not perform any numerical computation. The
-    actual enforcement (projection, regularised least squares, profile
-    generation, ...) is the responsibility of the internal ALS engine
-    and is added in subsequent PRs.
+    Constraint objects store and validate the user's settings.
+    During fitting, the ALS engine applies the constraints it supports.
 
     See Also
     --------
@@ -848,7 +845,8 @@ class Closure(Constraint):
     Parameters
     ----------
     profile : str
-        ``"C"`` (concentrations) or ``"St"`` (spectra).
+        Use ``"C"`` for fitting. The constructor also accepts ``"St"``,
+        but ``MCRALS.fit`` supports this constraint only on concentrations.
     components : list[int], optional
         Component indices included in the closure. ``None`` (default)
         means "all components".
@@ -1021,7 +1019,8 @@ class Monotonic(Constraint):
     Parameters
     ----------
     profile : str
-        ``"C"`` (concentrations) or ``"St"`` (spectra).
+        Use ``"C"`` for fitting. The constructor also accepts ``"St"``,
+        but ``MCRALS.fit`` supports this constraint only on concentrations.
     direction : str
         Either ``"increasing"`` or ``"decreasing"``.
     components : list[int], optional
@@ -1091,6 +1090,9 @@ class ZeroRegion(Constraint):
     be absent before a given observation index or outside a given
     spectral window).
 
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
+
     Parameters
     ----------
     profile : str
@@ -1147,6 +1149,9 @@ class Selectivity(Constraint):
     *unimodality-of-presence* assumption used in many hard-modeling
     workflows (e.g. one species dominates a portion of the elution
     window).
+
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
 
     Parameters
     ----------
@@ -1206,15 +1211,15 @@ class FixedValues(Constraint):
     fixed values (e.g. a measured spectrum known to be noise-free, or a
     known concentration profile on a subset of observations).
 
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
+
     Parameters
     ----------
     profile : str
         ``"C"`` (concentrations) or ``"St"`` (spectra).
     values : array-like
-        The fixed values to impose. The shape must be compatible with
-        the constrained profile subset at enforcement time (validated
-        lazily; the skeleton API does not know the number of components
-        or the data shape).
+        The fixed values for the selected components.
     components : list[int], optional
         Component indices to which the fixed values apply. ``None``
         (default) means "all components".
@@ -1276,9 +1281,10 @@ class ReferenceProfile(Constraint):
 
     States that a selected component profile must remain close to
     a known reference (e.g. a measured kinetic trace for concentrations,
-    or a pure-component spectrum measured independently). The actual
-    enforcement (projection vs. regularised least squares) is chosen by
-    the engine; this object only carries the intent.
+    or a pure-component spectrum measured independently).
+
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
 
     Parameters
     ----------
