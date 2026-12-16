@@ -637,6 +637,9 @@ Additional changes in 1.5.0rc2
 Additional changes in 1.5.0rc3.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- The asymmetric Voigt script template selects the asymmetric profile. The
+  fitting tutorial reports and plots the fitted NNLS model (:pr:`2151`).
+
 - Signed contour plots draw a single zero level with ``start=0``. Overlaying
   2D datasets with ``ax=`` keeps both horizontal ranges visible unless the
   caller supplies ``xlim`` (:pr:`2150`).

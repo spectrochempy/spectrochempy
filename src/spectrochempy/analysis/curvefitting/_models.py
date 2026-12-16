@@ -1130,7 +1130,7 @@ class asymmetricvoigtmodel:
     args = ["ampl", "pos", "width", "ratio", "asym"]
 
     script = """
-        MODEL: line%(id)d\nshape: voigtmodel
+        MODEL: line%(id)d\nshape: asymmetricvoigtmodel
         $ ampl: %(ampl).3f, 0.0, None
         $ width: %(width).3f, 0.0, None
         $ pos: %(pos).3f, %(poslb).3f, %(poshb).3f
