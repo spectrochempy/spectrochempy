@@ -423,11 +423,16 @@ mcr = scp.MCRALS(
 # %% [markdown]
 # #### `Unimodality`
 #
-# In chromatography or kinetics each concentration profile typically has a single maximum.
+# Use unimodality when you expect a component to have a single peak. Starting
+# at the maximum, SpectroChemPy checks neighbouring points on each side. With
+# the default tolerance of 1.1, a tail such as `20, 10, 10.5, 11, 11.5`
+# passes because each rise is within 10% of the preceding value. The MCR-ALS
+# 2.0 toolbox compares with the lowest value reached (10 here), so it corrects
+# 11.5. Use `tolerance=1.0` to correct every outward rise.
 
 # %%
-_ = ct.Unimodal("C", mod="strict")  # strict single maximum (default)
-_ = ct.Unimodal("C", mod="smooth")  # allows a flat-topped region
+_ = ct.Unimodal("C", mod="strict")  # copy the preceding value on a violation (default)
+_ = ct.Unimodal("C", mod="smooth")  # average the two values on a violation
 _ = ct.Unimodal("C", tolerance=1.0)  # no allowance for local violations
 
 # %% [markdown]
@@ -448,11 +453,14 @@ _ = ct.Unimodal("St", components=[1])  # only the second component
 # %% [markdown]
 # #### `Closure`
 #
-# Useful when the total concentration of the mixture is known.
+# Use closure when the total concentration is known. The default method fits
+# one multiplier per component across observations, so individual row sums may
+# differ from the target. For an exact total in each row with a nonzero sum,
+# choose `method="constantSum"`.
 
 # %%
-_ = ct.Closure("C")  # rows sum to 1.0
-_ = ct.Closure("C", target=100.0)  # custom constant sum
+_ = ct.Closure("C")  # least-squares target of 1.0
+_ = ct.Closure("C", method="constantSum", target=100.0)  # row-wise rescaling
 _ = ct.Closure("C", target=[1.0, 0.9, 0.8])  # per-row targets
 
 # %% [markdown]

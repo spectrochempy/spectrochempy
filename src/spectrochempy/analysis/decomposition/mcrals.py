@@ -1073,7 +1073,7 @@ class MCRALS(DecompositionAnalysis):
 Correction is applied only if:
 
 - ``C[i,j] > C[i-1,j] * unimodConcTol`` on the decreasing branch of profile ``#j``,
-- ``C[i,j] < C[i-1,j] * unimodConcTol`` on the increasing branch of profile ``#j``."""
+- ``C[i,j] > C[i+1,j] * unimodConcTol`` on the increasing branch of profile ``#j``."""
         ),
     ).tag(config=True)
 
@@ -1148,15 +1148,11 @@ Correction is applied only if ``C[i,j] < C[i-1,j] * monoIncTol`` along profile `
         help=(
             r"""The method used to enforce :term:`closure` (:cite:t:`omidikia:2018`).
 
-- ``'scaling'`` recompute the concentration profiles using least squares:
-
-  .. math::
-
-     C \leftarrow C \cdot \textrm{diag} \left( C_L^{-1} c_t \right)
-
-  where :math:`c_t` is the vector given by `closureTarget` and :math:`C_L^{-1}`
-  is the left inverse of :math:`C`.
-- ``'constantSum'`` normalize the sum of concentration profiles to `closureTarget`.
+- ``'scaling'`` fits one multiplier per selected concentration profile by
+  least squares across observations. Individual row sums can differ from
+  `closureTarget`.
+- ``'constantSum'`` rescales the selected concentrations in each row with
+  a nonzero sum to match `closureTarget`. A zero sum stays zero.
 """
         ),
     ).tag(config=True)
@@ -1304,7 +1300,7 @@ and `C[:,hardConc]`.
 
 Correction is applied only if the deviating point ``St[j, i]`` is larger than
 ``St[j, i-1] * unimodSpecTol`` on the decreasing branch of profile
-``#j``, or lower than ``St[j, i-1] * unimodSpecTol`` on the increasing branch of
+``#j``, or larger than ``St[j, i+1] * unimodSpecTol`` on the increasing branch of
 profile  ``#j``."""
         ),
     ).tag(config=True)
@@ -4491,7 +4487,7 @@ def _unimodal_2D(a, axis, idxes, tol, mod):
     # tol: float
     #     Tolerance parameter for unimodality. Correction is applied only if:
     #     `a[i] > a[i-1] * tol`  on a decreasing branch of profile,
-    #     `a[i] < a[i-1] * tol`  on an increasing branch of profile.
+    #     `a[i] > a[i+1] * tol`  on an increasing branch of profile.
 
     if axis == 0:
         a_ = a
@@ -4522,7 +4518,7 @@ def _unimodal_1D(a: np.ndarray, tol: float, mod: str) -> np.ndarray:
     # tol: float
     #     Tolerance parameter for unimodality. Correction is applied only if:
     #     `a[i] > a[i-1] * unimodTol`  on a decreasing branch of profile,
-    #     `a[i] < a[i-1] * unimodTol`  on an increasing branch of profile.
+    #     `a[i] > a[i+1] * unimodTol`  on an increasing branch of profile.
 
     # Safety bound on the number of iterations per sweep. The documented
     # regime is `tol >= 1` (default 1.1), where the algorithm terminates in

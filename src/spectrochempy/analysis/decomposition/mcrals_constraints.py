@@ -838,9 +838,8 @@ class Closure(Constraint):
     """
     Closure (constant sum) constraint.
 
-    States that the selected components of a profile must sum to a
-    target value across the constrained axis (typically the
-    concentration rows summing to ``1.0``).
+    Fit the sum of the selected components to a target, typically a total
+    concentration of one per observation.
 
     Parameters
     ----------
@@ -859,11 +858,13 @@ class Closure(Constraint):
         interpretation.
         Default is ``1.0``.
     method : str, optional
-        Closure enforcement method.  Must be ``"scaling"`` (rescale the
-        selected components to sum to the target while preserving their
-        relative proportions) or ``"constantSum"`` (add a constant offset
-        to each selected component so that the sum equals the target).
-        Default is ``"scaling"``.
+        With ``"scaling"`` (default), fit one multiplier per selected component
+        by least squares across observations. Individual row sums can differ
+        from their targets. With ``"constantSum"``, multiply the selected
+        components in each row by the target divided by their sum. For a
+        nonzero sum this enforces the target while preserving the proportions
+        within the row, as in the equality closure of MCR-ALS 2.0. A zero
+        sum stays zero.
 
     Examples
     --------
@@ -940,9 +941,8 @@ class Unimodal(Constraint):
     """
     Unimodality constraint.
 
-    States that each selected component has a single maximum along the
-    constrained axis. Useful for chromatographic / kinetic profiles
-    where one peak is expected per chemical species.
+    Use when a selected concentration or spectral profile is expected to have
+    one peak along the constrained axis.
 
     Parameters
     ----------
@@ -952,14 +952,16 @@ class Unimodal(Constraint):
         Component indices to which the constraint applies. ``None``
         (default) means "all components".
     tolerance : float, optional
-        Admissibility tolerance for the unimodality constraint.
-        Must be ``>= 1.0``.  ``1.0`` makes the constraint strict (every
-        decrease after the global maximum is a violation).  Values above
-        ``1.0`` allow small local reversals before enforcing a strict
-        decrease. Default is ``1.1``.
+        Must be at least ``1.0``. Moving outwards from the maximum on each side,
+        a point is corrected if it exceeds the preceding value times
+        ``tolerance``.
+        With ``1.0``, any outward increase triggers a correction. With the
+        default ``1.1``, successive small increases can accumulate because the
+        comparison uses the preceding point. The MCR-ALS 2.0 toolbox instead
+        compares with the lowest value encountered on that side.
     mod : str, optional
-        Unimodal modality: ``"strict"`` (single maximum, default) or
-        ``"smooth"`` (allow a flat-topped region).
+        How to correct a violation. ``"strict"`` (default) copies the preceding
+        value. ``"smooth"`` averages the two values and revisits the profile.
 
     Examples
     --------

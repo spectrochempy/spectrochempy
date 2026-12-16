@@ -637,6 +637,9 @@ Additional changes in 1.5.0rc2
 Additional changes in 1.5.0rc3.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- The MCR-ALS guide and API describe how closure rescales concentrations and
+  how unimodality tolerance applies to neighbouring points (:pr:`2153`).
+
 - The MCR-ALS API reference and examples show how to import constraints and
   which constraints can be applied during fitting (:pr:`2152`).
 
