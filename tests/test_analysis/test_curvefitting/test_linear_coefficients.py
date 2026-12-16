@@ -45,6 +45,9 @@ def test_nnls_dataset_coefficients_keep_units_and_single_feature_keeps_scalar():
         (None, "V", "V"),
         ("s", None, "1/s"),
         (None, "degC", "delta_degC"),
+        (None, "dBm", "dB"),
+        (None, "dBW", "dB"),
+        ("dBm", None, scp.ur.decibel**-1),
         ("degF", "V", "V/delta_degF"),
     ],
 )

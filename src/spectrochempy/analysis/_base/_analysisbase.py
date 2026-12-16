@@ -33,11 +33,22 @@ from spectrochempy.utils.traits import NDDatasetType
 
 
 def _regression_interval_unit(unit):
-    """Express a change in an affine input as an interval (e.g. delta_degC)."""
+    """Return the unit of a difference in the fitted input scale."""
     if unit is not None and len(unit._units) == 1:
         name, exponent = next(iter(unit._units.items()))
-        if exponent == 1 and isinstance(ur._units[name].converter, OffsetConverter):
+        definition = ur._units[name]
+        converter = definition.converter
+        if exponent == 1 and isinstance(converter, OffsetConverter):
             return (Quantity(1, unit) - Quantity(0, unit)).units
+        if (
+            exponent == 1
+            and converter.is_logarithmic
+            and definition.reference != ur._units["decibel"].reference
+        ):
+            # A difference in dBm or dBW is measured in dB.
+            if converter.logbase == 10 and converter.logfactor == 10:
+                return ur.decibel
+            raise ValueError(f"Unknown logarithmic interval unit for {unit}")
     return unit
 
 
@@ -2124,7 +2135,8 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         is passed, this is a 1D array of length :term:`n_features`.
         A single coefficient is returned as a scalar. For dataset inputs,
         coefficients have units of Y divided by units of X, treating an
-        unspecified unit as dimensionless and using intervals for offset units.
+        unspecified unit as dimensionless. Temperature and decibel-level slopes
+        use interval units (e.g. delta_degC or dB).
         """
         units = None
         if self._is_dataset:
