@@ -255,3 +255,190 @@ def test_unsigned_coordinate_native_roundtrip(tmp_path, dtype, reverse):
         restored = NDDataset.load(filename)
         np.testing.assert_array_equal(restored.x.data, values)
         assert restored.x.units == dataset.x.units
+
+
+@pytest.mark.parametrize("start,stop", [(0.0, 21604.7051), (21604.7051, 0.0)])
+def test_linspace_unrounded_time_axis(start, stop):
+    coord = Coord.linspace(start, stop, 3554, rounding=False, units="s")
+    assert coord.linear
+    np.testing.assert_array_equal(coord.data, np.linspace(start, stop, 3554))
+    assert coord.spacing.magnitude == (stop - start) / 3553
+
+
+def test_coord_rounding_can_override_source_without_changing_it():
+    values = np.array([0.123456789, 1.23456789, 5.67891234])
+    rounded = Coord(values)
+    exact = Coord(rounded, rounding=False)
+    np.testing.assert_array_equal(exact.data, values)
+    np.testing.assert_array_equal(Coord(exact).data, values)
+    np.testing.assert_array_equal(Coord(exact, rounding=True).data, rounded.data)
+    assert not np.array_equal(rounded.data, values)
+
+
+def test_unrounded_spacing_after_item_assignment():
+    coord = Coord.linspace(0, 6, 4, rounding=False, units="s")
+    coord[1] = 0.5
+    np.testing.assert_array_equal(np.sort(coord.spacing.magnitude), [0.5, 2.0, 3.5])
+
+
+def test_unrounded_uniform_spacing_at_a_rounding_boundary():
+    coord = Coord.linspace(0, 9.876, 9, rounding=False)
+    assert coord.linear
+    assert coord.spacing == 9.876 / 8
+
+
+@pytest.mark.parametrize(
+    "selection, sign", [(slice(1, None), 1), (slice(None, None, -1), -1)]
+)
+def test_unrounded_uniform_spacing_after_slicing(selection, sign):
+    coord = Coord.linspace(0, 9.876, 9, rounding=False)[selection]
+    assert coord.spacing == pytest.approx(sign * 9.876 / 8)
+
+
+def test_unrounded_spacing_after_small_assignment_at_large_offset():
+    coord = Coord.linspace(1e15, 1e15 + 6, 4, rounding=False)
+    coord[1] = 1e15 + 2.25
+    np.testing.assert_array_equal(np.sort(coord.spacing), [1.75, 2.0, 2.25])
+
+
+@pytest.mark.parametrize(
+    "selection", [slice(1, None), slice(None, None, 2), [1, 3, 5, 7]]
+)
+@pytest.mark.parametrize("span, size", [(21604.7051, 3554), (0.123456789, 1001)])
+def test_unrounded_time_spacing_after_slicing_at_large_offset(selection, span, size):
+    coord = Coord.linspace(1.7e9, 1.7e9 + span, size, rounding=False)[selection]
+    assert coord.spacing == (coord.data[-1] - coord.data[0]) / (coord.size - 1)
+
+
+def test_unrounded_grid_retains_one_ulp_assignment():
+    coord = Coord.linspace(1e15, 1e15 + 0.75, 4, rounding=False)
+    coord[1] = 1e15 + 0.375
+    np.testing.assert_array_equal(np.sort(coord.spacing), [0.125, 0.25, 0.375])
+
+
+def test_fine_time_grid_spacing_survives_copy_and_detects_direct_edits():
+    start, stop = 1.7e9, 1.7e9 + 0.01
+    coord = Coord.linspace(start, stop, 1001, rounding=False, units="s")
+    for candidate in (coord, coord.copy(), Coord(coord)):
+        assert candidate.spacing.magnitude == (stop - start) / 1000
+    sliced = coord[1::2]
+    copied = sliced.copy()
+    assert copied.spacing == sliced.spacing
+    copied.data[1] = copied.data[0]
+    assert not copied.linear
+    assert not Coord(copied).linear
+    assert 0 in copied.spacing.magnitude
+    assert sliced.spacing.magnitude == (sliced.data[-1] - sliced.data[0]) / 499
+
+
+def test_direct_small_edit_is_preserved_in_unrounded_copy_construction():
+    coord = Coord.linspace(0.0, 3.0, 4, rounding=False)
+    coord.data[1] = np.nextafter(1.0, 2.0)
+    expected = np.unique(np.diff(coord.data))
+    assert expected.size == 3
+    for candidate in (coord, coord.copy(), Coord(coord)):
+        np.testing.assert_array_equal(candidate.spacing, expected)
+
+
+def test_unrounded_grid_spacing_after_scalar_arithmetic():
+    coord = Coord.linspace(0, 9.876, 9, rounding=False, units="s")
+    doubled = coord * 2
+    shifted = coord + 1 * coord.units
+    for transformed in (doubled, shifted, np.negative(shifted), doubled / 3):
+        data = transformed.data
+        assert transformed.spacing.magnitude == (data[-1] - data[0]) / (data.size - 1)
+    shifted *= 1.25
+    data = shifted.data
+    assert shifted.spacing.magnitude == (data[-1] - data[0]) / (data.size - 1)
+
+    reciprocal = 1 / shifted
+    np.testing.assert_array_equal(
+        reciprocal.spacing.magnitude, np.unique(np.diff(reciprocal.data))
+    )
+
+    coord.data[1] = np.nextafter(coord.data[1], np.inf)
+    changed = coord * 2
+    np.testing.assert_array_equal(
+        changed.spacing.magnitude, np.unique(np.diff(changed.data))
+    )
+
+
+def test_single_linspace_sample_from_array_endpoints_keeps_actual_intervals():
+    coord = Coord.linspace([0.0, 1.0, 10.0], [2.0, 3.0, 15.0], num=1, rounding=False)
+    assert not coord.linear
+    np.testing.assert_array_equal(coord.spacing, [1.0, 9.0])
+
+
+def test_sum_of_unrounded_uniform_axes_preserves_spacing():
+    coord = Coord.linspace(0, 1, 11, rounding=False)
+    assert (coord + coord).spacing == (coord * 2).spacing == 0.2
+
+
+@pytest.mark.parametrize("units", ["s", "ms"])
+@pytest.mark.parametrize("inplace", [True, False])
+def test_unrounded_time_grid_unit_conversion(units, inplace):
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, rounding=False, units="s")
+    expected = coord.data * (1000 if units == "ms" else 1)
+    result = coord.to(units, inplace=inplace)
+    result = coord if inplace else result
+    assert result.linear
+    np.testing.assert_array_equal(result.data, expected)
+    assert result.spacing.magnitude == (expected[-1] - expected[0]) / (
+        len(expected) - 1
+    )
+
+
+def test_collapsed_time_samples_after_unit_conversion_are_nonuniform():
+    start = 1.7e9
+    coord = Coord.linspace(
+        start, start + 100 * np.spacing(start), 101, units="s", rounding=False
+    )
+    scaled = coord.to("ms")
+    assert not scaled.linear
+    assert 0 in scaled.spacing.magnitude
+
+
+def test_uniform_unrounded_angles_in_radians():
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, units="degree", rounding=False)
+    radians = coord.to("radian")
+    assert radians.linear
+    assert radians.spacing.magnitude == (radians.data[-1] - radians.data[0]) / 1000
+
+
+def test_irregular_selection_of_uniform_time_grid():
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, units="s", rounding=False)
+    assert not coord[[0, 5, 50]].linear
+
+
+def test_uniform_temperature_grid_after_offset_conversion():
+    coord = Coord.linspace(300, 300 + 1e-8, 1001, units="K", rounding=False)
+    fahrenheit = coord.to("degF")
+    assert fahrenheit.linear
+    assert (
+        fahrenheit.spacing.magnitude
+        == (fahrenheit.data[-1] - fahrenheit.data[0]) / 1000
+    )
+
+
+def test_native_round_trip_preserves_uniform_spacing_and_fft(tmp_path):
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, rounding=False, units="s")
+    source = NDDataset(np.ones(coord.size), coordset=[coord])
+    source.meta.td = [coord.size]
+    restored = NDDataset.load(source.write(tmp_path / "uniform.scp"))
+    np.testing.assert_array_equal(restored.x.data, source.x.data)
+    assert restored.x.linear
+    assert restored.x.spacing == source.x.spacing
+    np.testing.assert_array_equal(restored.fft().x.data, source.fft().x.data)
+
+
+def test_native_round_trip_preserves_edited_grid(tmp_path):
+    coord = Coord.linspace(0, 3, 4, rounding=False)
+    source = NDDataset(np.ones(coord.size), coordset=[coord])
+    source.x.data[1] = np.nextafter(1.0, 2.0)
+    restored = NDDataset.load(source.write(tmp_path / "edited.scp"))
+    assert not restored.x.linear
+    np.testing.assert_array_equal(restored.x.data, source.x.data)
+    np.testing.assert_array_equal(restored.x.spacing, np.unique(np.diff(source.x.data)))
+    restored.x.data[1] = 1.0
+    assert restored.x.linear
+    assert restored.x.spacing == 1.0

@@ -173,6 +173,8 @@ class _from_numpy_method:
                 # separate object keyword from other specific to the function
                 kw = {}
                 keys = klass()._attributes_()
+                if issubclass(klass, Coord):
+                    keys = [*keys, "rounding"]
                 for k in list(kwargs.keys())[:]:
                     if k not in keys:
                         kw[k] = kwargs[k]
@@ -498,7 +500,7 @@ _TITLE_POWER = "power"
 # ``np.true_divide`` and ``np.divide`` share the ufunc name ``divide``;
 # ``np.mod`` and ``np.remainder`` share the ufunc name ``remainder``.
 # In-place operators map to their plain canonical names (``iadd`` -> ``add``).
-_TITLE_CANONICAL_NAME = {
+_CANONICAL_OP_NAME = {
     "add": "add",
     "sub": "subtract",
     "mul": "multiply",
@@ -516,6 +518,41 @@ _TITLE_CANONICAL_NAME = {
     "pos": "positive",
     "abs": "absolute",
 }
+
+
+def _preserves_uniform_coord(coord, fname, operands, data):
+    """Recognize scalar affine operations on an unchanged generated grid."""
+    name = _CANONICAL_OP_NAME.get(fname, fname)
+    if name not in {"negative", "positive"}:
+        if name not in {"add", "subtract", "multiply", "divide"}:
+            return False
+        if operands[0] is coord:
+            other = operands[1]
+        elif name != "divide":
+            other = operands[0]
+        else:
+            return False  # scalar / coordinate is nonlinear
+        magnitude = other.magnitude if isinstance(other, Quantity) else other
+        # Elementwise sums and differences of two uniform axes are affine.
+        if np.ndim(magnitude) != 0 and not (
+            name in {"add", "subtract"}
+            and isinstance(other, type(coord))
+            and other.shape == coord.shape
+            and other._has_uniform_grid()
+        ):
+            return False
+
+    # A shift or scale can exceed the resolution of the output dtype.
+    return (
+        coord._has_uniform_grid()
+        and data.dtype.kind in "iuf"
+        and np.all(np.isfinite(data))
+        and (
+            np.all(data[1:] > data[:-1])
+            or np.all(data[1:] < data[:-1])
+            or np.all(data == data[0])
+        )
+    )
 
 
 class _PreserveTitle:
@@ -630,7 +667,7 @@ def _title_for(fname, operands, reflected=False):
     Operations outside the normed table yield an absent title (``None``):
     nothing is preserved or fabricated silently.
     """
-    fname = _TITLE_CANONICAL_NAME.get(fname, fname)
+    fname = _CANONICAL_OP_NAME.get(fname, fname)
 
     if fname in _TITLE_PRESERVE:
         return _TITLE_PRESERVE_SENTINEL
@@ -2344,7 +2381,25 @@ class NDMath:
             Size of spacing between samples.
 
         """
-        return cls(np.linspace(start, stop, num, endpoint, retstep, dtype), **kwargs)
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+        values = np.linspace(start, stop, num, endpoint, retstep, dtype)
+        result = cls(values, **kwargs)
+        if (
+            isinstance(result, Coord)
+            and not result._rounding
+            and not result.linear
+            and values.dtype.kind == "f"
+            and values.shape[0] == result.size
+            and result.size > 1
+            and np.all(np.isfinite(values))
+            and np.all(values[1:] != values[:-1])
+        ):
+            # Fine time grids at large offsets can have visibly unequal stored
+            # differences even though their samples came directly from linspace.
+            result._remember_uniform_grid()
+            result._linear = True
+        return result
 
     @_from_numpy_method
     def logspace(
@@ -4204,7 +4259,12 @@ class NDMath:
             if returntype != "Coord":
                 title = _title_for(fname, [self, other], reflected)
 
+            uniform = returntype == "Coord" and _preserves_uniform_coord(
+                self, fname, [self, other], data
+            )
             self._apply_inplace_result(data, units, mask, title, history)
+            if uniform:
+                self._remember_uniform_grid()
 
             return self
 
@@ -4265,6 +4325,10 @@ class NDMath:
             new = NDDataset(new)
 
         new._data = cpy.deepcopy(data)
+        if returntype == "Coord" and _preserves_uniform_coord(
+            self, fname, operands, data
+        ):
+            new._remember_uniform_grid()
 
         if geometry is not None:
             new._dims = list(geometry.dims)

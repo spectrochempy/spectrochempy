@@ -31,6 +31,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Uniform coordinates created with ``rounding=False`` retain their endpoints
+  and spacing. Copy construction accepts an explicit rounding override (:pr:`2157`).
+
 - ``LSTSQ`` and ``NNLS`` retain their training inputs after predicting or
   scoring new observations. Dataset predictions use the new observations'
   coordinates and the fitted target units (:pr:`2156`).

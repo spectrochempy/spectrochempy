@@ -428,6 +428,9 @@ class NDIO(tr.HasTraits):
             }
             for key, val in dic.items():
                 try:
+                    if isinstance(obj, Coord) and key == "uniform_grid_reference":
+                        # Restore after the data, regardless of key order in the file.
+                        continue
                     if key in legacy_ignored_fields:
                         continue
 
@@ -512,6 +515,16 @@ class NDIO(tr.HasTraits):
                 except Exception as e:
                     raise TypeError(f"for {key} {e}") from e
 
+            if isinstance(obj, Coord) and "uniform_grid_reference" in dic:
+                reference = dic["uniform_grid_reference"]
+                if reference is True:
+                    obj._remember_uniform_grid()
+                else:
+                    obj._uniform_grid = np.asarray(reference)
+                    obj._uniform_grid.flags.writeable = False
+                # The serialized linear property reflects edits. Its private flag
+                # describes the reference grid when those edits are reverted.
+                obj._linear = True
             if restored_modified is not None:
                 obj._modified = restored_modified
             return obj

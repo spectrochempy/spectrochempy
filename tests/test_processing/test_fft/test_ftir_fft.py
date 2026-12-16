@@ -221,3 +221,16 @@ def test_generic_real_fft_coordinate_matches_shifted_frequency_order():
     assert transformed.shape[-1] == transformed.x.size
     assert np.all(np.diff(x) > 0)
     assert np.allclose(np.sort(peak_frequencies), [-frequency, frequency])
+
+
+def test_unrounded_laser_calibration_preserves_uniform_grid():
+    coord = scp.Coord.linspace(0, 127, 128, rounding=False)
+    coord.set_laser_frequency()
+    assert coord.linear
+    assert np.ndim(coord.spacing.magnitude) == 0
+    coord._use_time_axis = True
+    assert coord.linear
+    assert np.ndim(coord.spacing.magnitude) == 0
+    source = scp.NDDataset(np.ones(128), coordset=[coord])
+    source.meta.td = [128]
+    assert source.zf_size(size=256).size == 256
