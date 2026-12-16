@@ -443,3 +443,16 @@ def test_plot2d_reused_axes_keep_both_x_ranges(method, reverse):
         assert ax.get_xlim() == pytest.approx((1445.0, 1435.0))
     finally:
         plt.close(fig)
+
+
+def test_plot2d_horizontal_reference_line_keeps_dataset_x_range():
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    try:
+        ax.axhline(0)
+        dataset = _wavenumber_spectra(1.0)
+        dataset.plot(method="lines", ax=ax, show=False)
+        assert sorted(ax.get_xlim()) == pytest.approx([1430.0, 1480.0])
+    finally:
+        plt.close(fig)

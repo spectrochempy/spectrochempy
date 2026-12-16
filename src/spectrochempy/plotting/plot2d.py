@@ -1763,7 +1763,11 @@ def plot_2D(dataset, method=None, **kwargs):
 
         if data_only:
             xl = ax.get_xlim()
-        elif method != "surface" and "xlim" not in kwargs and ax.has_data():
+        elif (
+            method != "surface"
+            and "xlim" not in kwargs
+            and np.isfinite(ax.dataLim.intervalx).all()
+        ):
             # The axes may already contain curves or contour collections.
             left, right = sorted(ax.get_xlim())
             xl = [min(left, xl[0]), max(right, xl[1])]
