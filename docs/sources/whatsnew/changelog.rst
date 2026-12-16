@@ -31,6 +31,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- ``LSTSQ`` and ``NNLS`` retain their training inputs after predicting or
+  scoring new observations. Dataset predictions use the new observations'
+  coordinates and the fitted target units.
+
 - Fix dimension labels when reducing a dataset without coordinates with
   ``min`` or ``max``. This also allows ``PCA(scaled=True)`` to fit such datasets (:pr:`2155`).
 
