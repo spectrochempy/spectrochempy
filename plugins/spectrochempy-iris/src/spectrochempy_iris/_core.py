@@ -1135,9 +1135,7 @@ def _Smat(q):
     S[m - 1, m - 2] = -4
     S[m - 1, m - 1] = 6
 
-    step = (q[m - 1] - q[0]) / (m - 1)
-    if np.isrealobj(step):
-        step = abs(step)
+    step = abs((q[m - 1] - q[0]) / (m - 1))
     return step ** (-3) * S
 
 

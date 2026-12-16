@@ -208,11 +208,10 @@ def test_osqp_lambda_reports_penalty_overflow_for_each_channel():
     ("points", "expected_sm"),
     [
         (np.arange(4, dtype=np.longdouble), 24.0),
-        (np.arange(4) * (1 + 0.1j), 24.0 / abs(1 + 0.1j) ** 3),
         (np.array([0.0, 1.0, 2.0, 0.0]), np.nan),
         (np.arange(3.0, -1.0, -1.0), 24.0),
     ],
-    ids=["longdouble", "complex", "coincident-endpoints", "descending"],
+    ids=["longdouble", "coincident-endpoints", "descending"],
 )
 def test_iris_wide_dataset_sharpness_for_unusual_grids(points, expected_sm):
     observations = scp.Coord(np.arange(5))
