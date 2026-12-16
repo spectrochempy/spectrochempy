@@ -382,3 +382,12 @@ def test_padding_rejects_unrepresentable_samples_before_inplace_changes(
         getattr(source, operation)(dim="y", inplace=True, **kwargs)
 
     _assert_snapshot(source, snapshot)
+
+
+def test_zero_fill_unrounded_two_point_axis():
+    coord = scp.Coord.linspace(0, 0.25000001, 2, units="s", rounding=False)
+    source = scp.NDDataset([1.0, 2.0], coordset=[coord])
+    source.meta.td = [2]
+    result = source.zf_size(size=4)
+    assert result.x.linear
+    np.testing.assert_array_equal(result.x.data, np.arange(4) * 0.25000001)

@@ -2391,7 +2391,7 @@ class NDMath:
             and not result.linear
             and values.dtype.kind == "f"
             and values.shape[0] == result.size
-            and result.size > 2
+            and result.size > 1
             and np.all(np.isfinite(values))
             and np.all(values[1:] != values[:-1])
         ):
