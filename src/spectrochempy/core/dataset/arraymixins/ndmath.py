@@ -2127,6 +2127,19 @@ class NDMath:
         array([       0,        1,        4,        9,       16])
 
         """
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+        from spectrochempy.core.dataset.coord import (
+            _require_real_values,  # noqa: PLC0415
+        )
+
+        if issubclass(cls, Coord):
+
+            def checked_items(items):
+                for item in items:
+                    _require_real_values(item)
+                    yield item
+
+            iterable = checked_items(iterable)
         return cls(np.fromiter(iterable, dtype=dtype, count=count), **kwargs)
 
     @_from_numpy_method

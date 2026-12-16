@@ -837,3 +837,11 @@ def test_coord_rejects_object_arrays_containing_complex_values(wrap):
 def test_coord_factory_checks_values_before_numpy_cast(factory):
     with pytest.raises(TypeError, match="Coordinates must be real"):
         factory()
+
+
+def test_coord_fromiter_checks_only_consumed_elements():
+    values = iter([1.0, 2.0, np.complex128(1 + 2j)])
+    coord = Coord.fromiter(values, count=2)
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        Coord.fromiter(values)
