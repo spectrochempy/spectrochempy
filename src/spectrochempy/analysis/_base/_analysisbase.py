@@ -12,11 +12,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import traitlets as tr
+from pint.facets.nonmultiplicative.definitions import OffsetConverter
 from sklearn import linear_model
 
 from spectrochempy.application.application import app
 from spectrochempy.core.dataset.basearrays.ndarray import NDArray
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.core.units import Quantity
+from spectrochempy.core.units import ur
 from spectrochempy.extern.traittypes import Array
 from spectrochempy.utils._estimator import parameter_values_equal
 from spectrochempy.utils.baseconfigurable import BaseConfigurable
@@ -27,6 +30,26 @@ from spectrochempy.utils.exceptions import NotFittedError
 from spectrochempy.utils.exceptions import SpectroChemPyError
 from spectrochempy.utils.meta import Meta
 from spectrochempy.utils.traits import NDDatasetType
+
+
+def _regression_interval_unit(unit):
+    """Return the unit of a difference in the fitted input scale."""
+    if unit is not None and len(unit._units) == 1:
+        name, exponent = next(iter(unit._units.items()))
+        definition = ur._units[name]
+        converter = definition.converter
+        if exponent == 1 and isinstance(converter, OffsetConverter):
+            return (Quantity(1, unit) - Quantity(0, unit)).units
+        if (
+            exponent == 1
+            and converter.is_logarithmic
+            and definition.reference != ur._units["decibel"].reference
+        ):
+            # A difference in dBm or dBW is measured in dB.
+            if converter.logbase == 10 and converter.logfactor == 10:
+                return ur.decibel
+            raise ValueError(f"Unknown logarithmic interval unit for {unit}")
+    return unit
 
 
 def _check_n_components(n_components):
@@ -2110,31 +2133,30 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         If multiple targets are passed during the fit (Y 2D), this is a 2D array of
         shape (:term:`n_targets`, :term:`n_features`), while if only one target
         is passed, this is a 1D array of length :term:`n_features`.
+        A single coefficient is returned as a scalar. For dataset inputs,
+        coefficients have units of Y divided by units of X, treating an
+        unspecified unit as dimensionless. Temperature and decibel-level slopes
+        use interval units (e.g. delta_degC or dB).
         """
+        units = None
+        if self._is_dataset:
+            units = _regression_interval_unit(self._Y.units)
+            predictor_unit = _regression_interval_unit(self._X.units)
+            if predictor_unit is not None:
+                units = predictor_unit**-1 if units is None else units / predictor_unit
+
         if self._linear_regression.coef_.size == 1:
-            # this is the result of the single equation, so only one value
-            # should be returned
-            if self._linear_regression.coef_.ndim == 0:
-                A = float(self._linear_regression.coef_)
-            else:
-                A = float(self._linear_regression.coef_[0])
-            if self._is_dataset and self._Y.has_units and self._X.has_units:
-                A = A * self._Y.units / self._X.units
+            A = float(self._linear_regression.coef_.item())
+            if units is not None:
+                A = Quantity(A, units)
         elif not self._is_dataset:
             A = self._linear_regression.coef_.copy()
         else:
-            unitsX = self._X.units if self._X.units is not None else 1.0
-            unitsY = self._Y.units if self._Y.units is not None else 1.0
-            if unitsX != 1 or unitsY != 1:
-                units = self._Y.units / self._X.units
-            else:
-                units = None
-
             A = type(self._X)(
                 data=self._linear_regression.coef_.copy(),
                 units=units,
                 title=f"{self._Y.title} / {self._X.title}",
-                history="Computed from the LSTSQ model",
+                history=f"Computed from the {type(self).__name__} model",
             )
             feature_dim, feature_coord = self._last_axis_dim_and_coord(self._X)
             if A.ndim == 1:
@@ -2171,7 +2193,7 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
                 data=self._linear_regression.intercept_.copy(),
                 units=self._Y.units,
                 title=f"{self._Y.title} at origin",
-                history="Computed from the LSTSQ model",
+                history=f"Computed from the {type(self).__name__} model",
             )
             target_dim, target_coord = self._last_axis_dim_and_coord(self._Y)
             B.dims = [target_dim]
@@ -2213,7 +2235,7 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
                 dims=self._Y._dims,
                 units=self._Y.units,
                 title=self._Y.title,
-                history="Computed from a LSTSQ model",
+                history=f"Computed from a {type(self).__name__} model",
             )
 
         return predicted

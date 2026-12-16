@@ -209,3 +209,12 @@ def test_mutating_dataset_outputs_does_not_change_fitted_model(model, output):
     assert_allclose(fitted.intercept.data, intercept)
     assert_allclose(fitted.predict().data, prediction)
     assert fitted.score() == pytest.approx(score)
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_dataset_output_history_names_fitted_model(model, pure_and_mixtures):
+    spectra, mixtures = pure_and_mixtures
+    fitted = model(fit_intercept=True).fit(spectra.T, mixtures.T)
+
+    for output in (fitted.coef, fitted.intercept, fitted.predict()):
+        assert any(f"{model.__name__} model" in entry for entry in output.history)
