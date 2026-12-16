@@ -73,6 +73,8 @@ def _zf_method(method):
         size = x.size
         inc = np.ptp(x._data) / (size - 1)
         x._data = np.arange(offset, offset + new._data.shape[-1] * inc, inc)
+        if not x._rounding:
+            x._remember_uniform_grid()
         new.meta.td[-1] = x.size
         result_size = new._data.shape[-1]
 
