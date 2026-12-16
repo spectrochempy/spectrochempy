@@ -619,8 +619,8 @@ class IRIS(DecompositionAnalysis):
                         max_penalty = P0 + 2 * lambdas.max() * S
                     parallel_grid = np.isfinite(max_penalty).all()
             elif solver == "nnls":
-                if any(np.iscomplexobj(array) for array in (X, K, S)):
-                    raise ValueError("Regularized NNLS requires real data and penalty.")
+                if any(np.iscomplexobj(array) for array in (X, K)):
+                    raise ValueError("Regularized NNLS requires real data.")
                 # S = U.T @ U, so stacking sqrt(lambda) * U below K adds
                 # lambda * f.T @ S @ f to the squared residual.
                 try:
