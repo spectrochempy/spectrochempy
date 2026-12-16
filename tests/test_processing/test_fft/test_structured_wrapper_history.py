@@ -360,3 +360,25 @@ def test_zf_preserves_original_time_samples_at_large_offset(descending):
         abs(result.x.spacing.magnitude - coord.spacing.magnitude)
         <= np.spacing(start) / 2047
     )
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("operation", ["zf_size", "zf_double", "fft"])
+def test_padding_rejects_unrepresentable_samples_before_inplace_changes(
+    sign, operation
+):
+    # Crossing |t| = 1 doubles the minimum distance between consecutive floats.
+    coord = scp.Coord.linspace(
+        sign * (1 - 7 * np.spacing(0.5)), sign, 8, rounding=False, units="s"
+    )
+    source = scp.NDDataset(np.ones((8, 3)), coordset=[coord, scp.Coord.arange(3)])
+    source.meta.td = [8, 3]
+    snapshot = _snapshot(source)
+    kwargs = {"n": 1} if operation == "zf_double" else {"size": 16}
+    if operation == "fft":
+        kwargs["sizeff"] = 5
+
+    with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+        getattr(source, operation)(dim="y", inplace=True, **kwargs)
+
+    _assert_snapshot(source, snapshot)

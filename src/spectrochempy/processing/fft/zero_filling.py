@@ -53,28 +53,23 @@ def _zf_method(method):
             return dataset
 
         inplace = kwargs.pop("inplace", False)
-        new = dataset.copy() if not inplace else dataset
+        requested_parameters = _processing_scientific_parameters(method, kwargs)
+        data = method(np.swapaxes(dataset.data, axis, -1), **kwargs)
+        result_size = data.shape[-1]
+        values = _extended_coord_values(validation_coord, result_size)
 
-        swapped = False
-        if axis != -1:
+        new = dataset.copy() if not inplace else dataset
+        swapped = axis != -1
+        if swapped:
             new._swapdims_without_history(axis, -1, inplace=True)
-            swapped = True
 
         x = new.coordset[dim]
         if hasattr(x, "_use_time_axis"):
             x._use_time_axis = True
 
-        requested_parameters = _processing_scientific_parameters(method, kwargs)
-        data = method(new.data, **kwargs)
         new._data = data
-
-        # Increase the selected coordinate to match the new data size.
-        result_size = new._data.shape[-1]
-        if result_size > x.size:
-            values = x._data
-            step = (values[-1].item() - values[0].item()) / (x.size - 1)
-            extension = values[-1] + np.arange(1, result_size - x.size + 1) * step
-            x._data = np.concatenate((values, extension))
+        if values is not None:
+            x._data = values
             if not x._rounding:
                 x._remember_uniform_grid()
         new.meta.td[-1] = result_size
@@ -119,6 +114,27 @@ def _zf_method(method):
 # ======================================================================================
 # Private methods
 # ======================================================================================
+def _extended_coord_values(coord, size):
+    """Extend a uniform coordinate, checking the precision of new samples."""
+    if size <= coord.size:
+        return None
+
+    values = coord._data
+    if coord.size < 2:
+        raise ValueError("Zero filling requires at least two coordinate samples.")
+    step = (values[-1].item() - values[0].item()) / (coord.size - 1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        extension = values[-1] + np.arange(1, size - coord.size + 1) * step
+    result = np.concatenate((values, extension))
+    tail = result[coord.size - 1 :]
+    ordered = np.greater if step > 0 else np.less
+    if not np.all(np.isfinite(tail)) or (
+        step != 0 and not np.all(ordered(tail[1:], tail[:-1]))
+    ):
+        raise ValueError("Cannot represent the coordinate spacing after zero filling.")
+    return result
+
+
 def _zf_pad(data, pad=0, mid=False, **kwargs):
     """
     Zero fill by padding with zeros.
