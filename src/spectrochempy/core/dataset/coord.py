@@ -380,7 +380,12 @@ class Coord(NDMath, NDArray):
         ):
             offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
             values = new._data
-            uniform = np.array_equal(values, self._data * (one - offset) + offset) and (
+            # Temperature scales are affine, including conversions routed via
+            # kelvin whose intermediate rounding differs from this expression.
+            affine = self.units.dimensionality == "[temperature]" or np.array_equal(
+                values, self._data * (one - offset) + offset
+            )
+            uniform = affine and (
                 np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
             )
 
@@ -719,6 +724,7 @@ class Coord(NDMath, NDArray):
                         new._uniform_grid = new._uniform_grid[keys]
                     else:
                         new._uniform_grid = None
+                        new._linear = False
 
         if self.is_labeled:
             # case only of 1D dataset such as Coord

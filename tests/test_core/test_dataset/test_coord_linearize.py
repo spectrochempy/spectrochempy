@@ -401,3 +401,18 @@ def test_uniform_unrounded_angles_in_radians():
     radians = coord.to("radian")
     assert radians.linear
     assert radians.spacing.magnitude == (radians.data[-1] - radians.data[0]) / 1000
+
+
+def test_irregular_selection_of_uniform_time_grid():
+    coord = Coord.linspace(1.7e9, 1.7e9 + 0.01, 1001, units="s", rounding=False)
+    assert not coord[[0, 5, 50]].linear
+
+
+def test_uniform_temperature_grid_after_offset_conversion():
+    coord = Coord.linspace(300, 300 + 1e-8, 1001, units="K", rounding=False)
+    fahrenheit = coord.to("degF")
+    assert fahrenheit.linear
+    assert (
+        fahrenheit.spacing.magnitude
+        == (fahrenheit.data[-1] - fahrenheit.data[0]) / 1000
+    )
