@@ -638,7 +638,7 @@ Additional changes in 1.5.0rc3.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Reading an infrared JCAMP-DX LINK file containing two spectra now keeps
-  each title and acquisition date with its spectrum when sorting or re-exporting.
+  each title and acquisition date with its spectrum when sorting or re-exporting (:pr:`2147`).
 
 - Unknown model configuration keywords now point to ``params()`` and suggest a
   parameter name when there is a single close match (:pr:`2142`).
