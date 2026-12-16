@@ -295,7 +295,9 @@ class IrisKernel(tr.HasTraits):
 
         # weighting coefficients for the numerical quadrature of the Fredholm integral
         w = np.zeros(q.size)
-        span = abs(q.data[-1] - q.data[0])
+        span = q.data[-1] - q.data[0]
+        if np.isrealobj(span):
+            span = abs(span)
         w[0] = 0.5 * span / (q.size - 1)
         w[1:-1] = 2 * w[0]
         w[-1] = w[0]
@@ -619,8 +621,8 @@ class IRIS(DecompositionAnalysis):
                         max_penalty = P0 + 2 * lambdas.max() * S
                     parallel_grid = np.isfinite(max_penalty).all()
             elif solver == "nnls":
-                if any(np.iscomplexobj(array) for array in (X, K)):
-                    raise ValueError("Regularized NNLS requires real data.")
+                if any(np.iscomplexobj(array) for array in (X, K, S)):
+                    raise ValueError("Regularized NNLS requires real data and penalty.")
                 # S = U.T @ U, so stacking sqrt(lambda) * U below K adds
                 # lambda * f.T @ S @ f to the squared residual.
                 try:
@@ -1133,7 +1135,9 @@ def _Smat(q):
     S[m - 1, m - 2] = -4
     S[m - 1, m - 1] = 6
 
-    step = abs((q[m - 1] - q[0]) / (m - 1))
+    step = (q[m - 1] - q[0]) / (m - 1)
+    if np.isrealobj(step):
+        step = abs(step)
     return step ** (-3) * S
 
 
