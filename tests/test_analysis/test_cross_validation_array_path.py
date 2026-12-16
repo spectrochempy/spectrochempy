@@ -506,6 +506,16 @@ def _one_dimensional_target_without_X_coordinates():
     return X, y
 
 
+def _sample_coordinates_that_diverge_after_slicing():
+    X, y = _spectra()
+    X, y = X[:8], y[:8]
+    samples = [0.0001234, 1000, 1005, 2000, 3005, 4000, 5005, 6000]
+    X.y = scp.Coord(samples, rounding=False)
+    y.y = scp.Coord(samples, rounding=True)
+    np.testing.assert_array_equal(X.y.data, y.y.data)
+    return X, y
+
+
 def _offset_target_units():
     X, y = _spectra(n_targets=1, transpose_y=True)
     return X, scp.NDDataset(y.data, dims=y.dims, units="degC")
@@ -529,8 +539,14 @@ def _multiple_target_coordinates():
         # Offset-unit predictions raise or not depending on the pint version.
         (_offset_target_units, None),
         (_multiple_target_coordinates, True),
+        (_sample_coordinates_that_diverge_after_slicing, True),
     ],
-    ids=["1d-y-no-X-coords", "offset-units", "multi-coordinate-target"],
+    ids=[
+        "1d-y-no-X-coords",
+        "offset-units",
+        "multi-coordinate-target",
+        "fold-rounding",
+    ],
 )
 @pytest.mark.parametrize("estimator_name", ["pls", "snv-pls"])
 def test_rejected_prediction_geometries_use_the_dataset_path(

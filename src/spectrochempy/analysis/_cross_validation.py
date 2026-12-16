@@ -1757,7 +1757,7 @@ def _has_standard_prediction_geometry(X, observed, geometry):
     prediction is known to match: coordsets with an entry for every dimension,
     multiplicative target units, single target coordinates that compare equal
     to themselves, an observation coordinate on X for one-dimensional targets,
-    and observation coordinates that need no unit conversion.
+    and observation coordinates that retain matching precision after slicing.
     """
     if observed.has_units and not getattr(
         1.0 * observed.units, "_is_multiplicative", False
@@ -1790,11 +1790,17 @@ def _has_standard_prediction_geometry(X, observed, geometry):
     if observed.ndim == 1 and x_sample_coordinate is None:
         return False
     y_sample_coordinate = target_coordinates[geometry.y_sample_axis]
+    if x_sample_coordinate is None or y_sample_coordinate is None:
+        return True
+    if x_sample_coordinate.units != y_sample_coordinate.units:
+        return False
+    if not x_sample_coordinate.has_data:
+        return True
     return (
-        x_sample_coordinate is None
-        or y_sample_coordinate is None
-        or not (x_sample_coordinate.has_units or y_sample_coordinate.has_units)
-        or x_sample_coordinate.units == y_sample_coordinate.units
+        x_sample_coordinate.dtype == y_sample_coordinate.dtype
+        and x_sample_coordinate._rounding == y_sample_coordinate._rounding
+        and x_sample_coordinate.sigdigits == y_sample_coordinate.sigdigits
+        and x_sample_coordinate.linear == y_sample_coordinate.linear
     )
 
 
