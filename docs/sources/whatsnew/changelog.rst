@@ -19,6 +19,8 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``scp.constraints`` provides direct access to the MCR-ALS profile constraint
+  classes also available from ``spectrochempy.analysis.constraints`` (:pr:`2163`).
 - ``cross_validate`` runs its folds on plain arrays for ``PLSRegression`` and for
   pipelines ending in ``PLSRegression`` whose other steps are pipeline
   preprocessing transformers, including ``SavGolTransformer``,
