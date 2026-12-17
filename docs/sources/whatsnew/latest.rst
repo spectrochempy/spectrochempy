@@ -720,6 +720,9 @@ Additional changes in 1.5.0rc4.dev
   dataset values to the required scale before computing the result. For
   example, the logarithm of 50 percent now gives the same value as the
   logarithm of 0.5 (:pr:`2166`).
+- ``dir(scp)`` lists public lazy exports such as ``PCA``, ``Optimize``, and
+  ``find_peaks``, so they are discoverable through interactive tab completion
+  without importing their modules or discovering plugins (:pr:`2165`).
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
