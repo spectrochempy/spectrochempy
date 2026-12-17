@@ -717,7 +717,7 @@ Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - The root API type stub declares existing lazy exports such as ``PCA``,
-  ``Optimize`` and ``find_peaks`` for editor completion.
+  ``Optimize`` and ``find_peaks`` for editor completion (:pr:`2167`).
 
 - NumPy functions that require dimensionless or angular input now convert
   dataset values to the required scale before computing the result. For
