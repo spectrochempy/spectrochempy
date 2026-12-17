@@ -243,16 +243,23 @@ def test_metadata_overrides_and_skipped_notebooks(workspace, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("enabled", "version_type", "use_artifacts"),
-    [("", "branch", False), ("1", "external", False), ("1", "branch", True)],
+    ("version", "version_type", "use_artifacts"),
+    [
+        ("prerelease", "branch", False),
+        ("stable", "branch", False),
+        ("42", "external", False),
+        ("42", "external", True),
+        ("latest", "branch", False),
+        ("latest", "branch", True),
+    ],
 )
-def test_rtd_commands_select_the_build_mode(enabled, version_type, use_artifacts):
+def test_rtd_commands_select_the_build_mode(version, version_type, use_artifacts):
     root = Path(__file__).resolve().parents[2]
     config = yaml.safe_load((root / ".readthedocs.yaml").read_text())
     commands = config["build"]["jobs"]["build"]["html"]
     env = {
         **os.environ,
-        "SCPY_RTD_DOCS_ARTIFACTS": enabled,
+        "READTHEDOCS_VERSION": version,
         "READTHEDOCS_VERSION_TYPE": version_type,
         "SCPY_RTD_GITHUB_RESULTS": "",
     }
@@ -275,6 +282,11 @@ def test_rtd_commands_select_the_build_mode(enabled, version_type, use_artifacts
         for command in commands
     ]
     selected = [command for command in selected if command]
+    if version_type == "external" or (version == "latest" and not use_artifacts):
+        assert selected == [
+            "-u docs/make.py html --no-exec --warning-is-error --no-data -j auto",
+        ]
+        return
     if use_artifacts:
         assert selected == ["-u -m docs.rtd_build"]
         return

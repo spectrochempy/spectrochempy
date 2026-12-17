@@ -925,6 +925,11 @@ suppress_warnings = [
     "config.cache",
 ]
 
+if noexec:
+    # Tagged output cells have no thumbnail until the notebook is executed.
+    suppress_warnings.append("nbsphinx.thumbnail")
+
+
 # nbsphinx ---------------------------------------------------------------------
 
 # List of arguments to be passed to the kernel that executes the notebooks:

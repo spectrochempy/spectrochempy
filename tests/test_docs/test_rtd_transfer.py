@@ -124,8 +124,10 @@ def responses(monkeypatch, *, check=None, run=None, altered=False):
     monkeypatch.setattr(reader, "_json", get)
 
 
-def test_public_inputs_match_run_commit_and_artifact_digests(monkeypatch):
-    responses(monkeypatch)
+@pytest.mark.parametrize("event", ["push", "schedule"])
+def test_public_inputs_match_run_commit_and_artifact_digests(monkeypatch, event):
+    run_record = dict(source_run(), event=event)
+    responses(monkeypatch, run=run_record)
     run, artifacts = reader.verified_inputs(SHA)
     assert run == 12
     assert set(artifacts) == set(reader.KINDS)
@@ -156,11 +158,13 @@ def test_unexpected_source_run_is_rejected(monkeypatch, field, value):
         reader.verified_inputs(SHA)
 
 
-def test_only_current_master_is_published(monkeypatch):
+@pytest.mark.parametrize("event", ["push", "schedule"])
+def test_only_current_master_is_published(monkeypatch, event):
+    run_record = dict(source_run(), event=event)
     monkeypatch.setattr(driver, "github", lambda *_: {"commit": {"sha": SHA}})
-    assert driver.version_for(source_run(), "test") == "latest"
+    assert driver.version_for(run_record, "test") == "latest"
     monkeypatch.setattr(driver, "github", lambda *_: {"commit": {"sha": "b" * 40}})
-    assert driver.version_for(source_run(), "test") is None
+    assert driver.version_for(run_record, "test") is None
 
 
 def test_fork_preview_requires_open_pr_and_exact_head(monkeypatch):
@@ -292,7 +296,8 @@ def test_ready_hook_runs_after_python_is_available():
     root = Path(__file__).resolve().parents[2]
     jobs = yaml.safe_load((root / ".readthedocs.yaml").read_text())["build"]["jobs"]
     assert all("python" not in command for command in jobs["post_checkout"])
-    assert jobs["pre_install"][0] == "python -m docs.rtd_transfer ready"
+    assert "python -m docs.rtd_transfer ready" in jobs["pre_install"][0]
+    assert "!= external" in jobs["pre_install"][0]
 
 
 def test_ready_renews_only_the_expired_download(tmp_path, monkeypatch):

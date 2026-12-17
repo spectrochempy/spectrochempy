@@ -89,7 +89,10 @@ def version_for(run, token):
             and pr["base"]["repo"]["full_name"] == REPOSITORY
         ]
         return str(matches[0]["number"]) if len(matches) == 1 else None
-    if run["event"] in {"push", "workflow_dispatch"} and run["head_branch"] == "master":
+    if (
+        run["event"] in {"push", "workflow_dispatch", "schedule"}
+        and run["head_branch"] == "master"
+    ):
         branch = github("branches/master", token)
         if branch["commit"]["sha"] == commit:
             return "latest"
