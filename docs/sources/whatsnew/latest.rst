@@ -731,7 +731,7 @@ Additional changes in 1.5.0rc4.dev
 
 - The ``difference`` helper used in the JCAMP-DX guide returns ``NaN`` for the
   relative error when no pair contains two nonzero values. It still reports
-  the maximum absolute error.
+  the maximum absolute error (:pr:`2172`).
 - NumPy functions that require dimensionless or angular input now convert
   dataset values to the required scale before computing the result. For
   example, the logarithm of 50 percent now gives the same value as the
