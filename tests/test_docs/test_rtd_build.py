@@ -183,7 +183,7 @@ def test_selects_both_artifacts_from_one_successful_run(monkeypatch):
         {"id": 1, "head_sha": "b" * 40, "event": "push"},
         {"id": 2, "head_sha": commit, "event": "push"},
         {"id": 3, "head_sha": commit, "event": "push"},
-        {"id": 4, "head_sha": commit, "event": "workflow_dispatch"},
+        {"id": 4, "head_sha": commit, "event": "schedule"},
     ]
     for run in runs:
         run.update(status="completed", conclusion="success")

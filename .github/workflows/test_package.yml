@@ -311,6 +311,8 @@ jobs:
         if: ${{ !(env.ACT && matrix.pythonVersion == '3.14') }}
         env:
           MPLBACKEND: Agg
+          DOCS_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -o pipefail
           start=$SECONDS
@@ -320,7 +322,16 @@ jobs:
           targets="${SCPY_TEST_TARGETS:-${{ matrix.test_targets || 'tests' }}}"
           pytest_extra_args=()
           profile_markers=""
-          if [[ "${{ matrix.docs_examples }}" != "true" ]]; then
+          docs_examples="${{ matrix.docs_examples }}"
+          if [[ "$docs_examples" == "true" ]]; then
+            case "${{ github.event_name }}" in
+              pull_request)
+                docs_examples=$(bash .github/workflows/scripts/docs_execution_scope.sh "$DOCS_PR_BASE" "$DOCS_PR_HEAD") || exit 1
+                ;;
+              push) docs_examples=false ;;
+            esac
+          fi
+          if [[ "$docs_examples" != "true" ]]; then
             pytest_extra_args+=(--ignore=tests/test_docs/test_py_in_docs.py)
             echo "documentation scripts: omitted in this job"
           fi

@@ -2,21 +2,46 @@ name: Documentation artifact prototype
 
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
+  schedule:
+    - cron: "23 2 * * *"
   pull_request:
     branches: [master]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Select documentation build
+    if: github.event.action != 'labeled' || github.event.label.name == 'docs-full'
+    runs-on: ubuntu-24.04
+    outputs:
+      execute: ${{ steps.scope.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          FULL_DOCS: ${{ contains(github.event.pull_request.labels.*.name, 'docs-full') }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          execute=true
+          if [[ "$EVENT" == pull_request && "$FULL_DOCS" != true ]]; then
+            execute=$(bash .github/workflows/scripts/docs_execution_scope.sh "$BASE" "$HEAD")
+          fi
+          echo "execute=$execute" >> "$GITHUB_OUTPUT"
+
   execute:
+    needs: scope
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.repository == 'spectrochempy/spectrochempy' &&
-       (github.event_name == 'pull_request' || vars.RTD_RESULTS_PROJECT != ''))
+       needs.scope.outputs.execute == 'true')
     name: Execute ${{ matrix.kind }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -54,7 +79,7 @@ jobs:
           python -m pip install "spectrochempy-nmr>=0.2,<1" osqp scipy tensorly
           python -c 'from importlib.metadata import version; import spectrochempy as scp; assert callable(scp.nmr.read); print("NMR plugin", version("spectrochempy-nmr"))'
       - name: Prepare private Corn data
-        if: ${{ github.repository == 'spectrochempy/spectrochempy' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
+        if: ${{ github.repository == 'spectrochempy/spectrochempy' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
         uses: ./.github/actions/private-corn-data
         with:
           ssh-key: ${{ secrets.SCPY_CORN_DATA_SSH_KEY }}
@@ -124,3 +149,21 @@ jobs:
           path: ${{ runner.temp }}/docs-output/html
           if-no-files-found: error
           retention-days: 90
+
+  reference:
+    name: Build API reference without executing notebooks or examples
+    needs: scope
+    if: needs.scope.outputs.execute == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - name: Build documentation and check API output
+        env:
+          READTHEDOCS_OUTPUT: ${{ runner.temp }}/docs-output
+        run: |
+          time python -u docs/make.py html --no-exec --no-data --warning-is-error -j auto
+          test -s "$READTHEDOCS_OUTPUT/html/reference/index.html"
+          test -s "$READTHEDOCS_OUTPUT/html/objects.inv"

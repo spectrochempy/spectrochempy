@@ -108,7 +108,8 @@ def verified_inputs(commit):
         or run.get("repository", {}).get("full_name") != REPOSITORY
         or run.get("path") != WORKFLOW
         or run.get("conclusion") != "success"
-        or run.get("event") not in {"push", "pull_request", "workflow_dispatch"}
+        or run.get("event")
+        not in {"push", "pull_request", "workflow_dispatch", "schedule"}
     ):
         raise RuntimeError("The prepared inputs come from an unexpected workflow run")
     artifacts = {

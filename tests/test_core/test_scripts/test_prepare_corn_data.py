@@ -89,6 +89,10 @@ def test_rejects_environment_file_injection(fixture):
         ("spectrochempy/spectrochempy", "release", "refs/heads/master", False),
         ("someone/fork", "release", "refs/tags/v1.4.0", False),
         ("someone/fork", "push", "refs/heads/master", False),
+        ("spectrochempy/spectrochempy", "schedule", "refs/heads/master", True),
+        ("spectrochempy/spectrochempy", "schedule", "refs/heads/feature", False),
+        ("spectrochempy/spectrochempy", "schedule", "refs/tags/v1.4.0", False),
+        ("someone/fork", "schedule", "refs/heads/master", False),
     ],
 )
 def test_private_checkout_requires_trusted_context(repository, event, ref, allowed):
@@ -129,7 +133,9 @@ def test_private_fixture_is_outside_cache_and_artifact_paths(workflow):
         if step.get("uses") == "./.github/actions/private-corn-data"
     )
     assert "github.repository == 'spectrochempy/spectrochempy'" in private["if"]
-    assert "github.event_name == 'push'" in private["if"]
+    trusted_event = "schedule" if workflow == "docs-artifact-prototype.yml" else "push"
+    assert f"github.event_name == '{trusted_event}'" in private["if"]
+    assert "github.event_name == 'pull_request'" not in private["if"]
     assert "github.event_name == 'workflow_dispatch'" in private["if"]
     if workflow == "docs-pages-build.yml":
         assert "github.event_name == 'release'" in private["if"]

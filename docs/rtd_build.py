@@ -52,7 +52,8 @@ def _find_artifacts(commit, token, unavailable):
     runs = [
         run
         for run in runs
-        if run["head_sha"] == commit and run["event"] in ("push", "workflow_dispatch")
+        if run["head_sha"] == commit
+        and run["event"] in ("push", "workflow_dispatch", "schedule")
     ]
     names = {f"docs-{kind}-{commit}": kind for kind in ci_artifacts.KINDS}
     for run in runs:
