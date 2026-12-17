@@ -1,7 +1,8 @@
 # Prepare notebooks and galleries on GitHub, publish on Read the Docs
 
-The documentation can keep Read the Docs hosting, versions, search, subprojects
-and pull request previews while executing its notebooks and galleries on GitHub.
+GitHub Actions executes notebooks and gallery examples for the published
+`latest` documentation. Pull request previews render directly on RTD without
+restoring artifacts or executing notebook cells and gallery scripts.
 RTD installs the documentation dependencies, retrieves the prepared sources for
 its exact commit, verifies them and renders the integrated Sphinx site.
 
@@ -13,16 +14,15 @@ executes fresh sources; this does not introduce a cross-commit execution cache.
 ## Transfer and access
 
 `docs-rtd-transfer.yml` runs trusted code from `master` after a successful source
-workflow. It verifies that the commit is still the current `master` or the head
-of an open PR targeting `master`. It then obtains temporary GitHub storage links
+workflow. It verifies that the commit is still the current `master`. It then
+obtains temporary GitHub storage links
 and publishes them in a GitHub check for that RTD project. It starts the RTD
 build using the existing `SCPY_RTD_API_TOKEN` Actions secret and refreshes the
 links every 20 seconds until the build finishes, for at most 25 minutes.
 
 Automatic transfers are serialized per RTD project, source repository and
-branch. Two forks with the same branch name have independent queues. A queued
-transfer checks the current PR head before starting RTD and skips superseded
-commits.
+branch. A queued transfer checks the current master commit before starting RTD
+and skips superseded commits.
 
 RTD uses the public check and public GitHub metadata to verify the source run,
 commit, artifact IDs and archive digests. The existing source manifests also
@@ -34,12 +34,11 @@ the separate private Corn input. Only documentation outputs are transferred.
 
 ## Enable and verify
 
-1. Merge the workflows with automatic operation disabled: leave the GitHub
-   repository variable `RTD_RESULTS_PROJECT` unset.
+1. Leave the GitHub repository variable `RTD_RESULTS_PROJECT` unset to disable
+   automatic transfer during initial testing. The nightly build still runs.
 2. On the RTD test project `spectrochempy-artifacts-test`, add the **public**
-   environment variable `SCPY_RTD_GITHUB_RESULTS=1`. Public is necessary for
-   external PR previews; the variable contains no credential. Leave the legacy
-   `SCPY_RTD_DOCS_ARTIFACTS` option disabled.
+   environment variable `SCPY_RTD_GITHUB_RESULTS=1` for `latest`. The variable
+   contains no credential. Leave the legacy `SCPY_RTD_DOCS_ARTIFACTS` option disabled.
 3. Dispatch **Documentation artifact prototype** on `master`. After it succeeds,
    dispatch **Publish prepared documentation on RTD** with its run ID and the
    test project. The transfer workflow must succeed, and RTD logs must show
