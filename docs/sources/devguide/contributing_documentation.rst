@@ -344,8 +344,11 @@ either input; real-Corn checksums and scientific reference results are unchanged
 Pull requests validate the Sphinx site and API reference without running the
 tutorial notebooks or gallery scripts. Changes to executable documentation
 trigger the complete validation on GitHub Actions. Add the ``docs-full`` label
-to request the complete validation on any pull request. Read the Docs pull
-request previews render without execution.
+to request the complete validation on any pull request. Use it when a Core or
+plugin change can affect examples or tutorials whose sources are unchanged.
+Check the gallery, tutorial and integrated Sphinx jobs, and record the result
+in the PR checklist. The label also applies to subsequent commits until removed.
+Read the Docs pull request previews render without execution.
 
 The Documentation artifact prototype workflow executes the tutorials and
 gallery nightly on the default branch and on manual dispatch. Read the Docs

@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -80,8 +81,6 @@ def test_scope_detects_unicode_notebook_and_its_rename(tmp_path):
 
 
 def test_static_notebook_render_overrides_execution_metadata(tmp_path):
-    from sphinx.application import Sphinx
-
     source = tmp_path / "source"
     source.mkdir()
     (source / "conf.py").write_text(
@@ -98,17 +97,20 @@ def test_static_notebook_render_overrides_execution_metadata(tmp_path):
     nbformat.write(notebook, source / "index.ipynb")
 
     output = tmp_path / "html"
-    app = Sphinx(
-        str(source),
-        str(source),
-        str(output),
-        str(tmp_path / "doctrees"),
-        "html",
-        warningiserror=True,
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "sphinx",
+            "-W",
+            "-b",
+            "html",
+            str(source),
+            str(output),
+        ],
+        check=True,
     )
-    app.build()
 
-    assert app.statuscode == 0
     assert "must not execute" in (output / "index.html").read_text(encoding="utf-8")
 
 
