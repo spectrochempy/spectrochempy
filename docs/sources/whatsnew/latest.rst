@@ -716,6 +716,9 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- The root API type stub declares existing lazy exports such as ``PCA``,
+  ``Optimize`` and ``find_peaks`` for editor completion.
+
 - NumPy functions that require dimensionless or angular input now convert
   dataset values to the required scale before computing the result. For
   example, the logarithm of 50 percent now gives the same value as the
