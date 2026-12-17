@@ -11,6 +11,9 @@ import runpy
 from pathlib import Path
 
 excluded_packages = ["examples", "ci", "data", "lazyimport"]
+# These optional packages provide their own namespace stubs. Absolute imports
+# keep the aliases out of the runtime lazy loader's list of core submodules.
+_ROOT_PLUGIN_STUBS = {"nmr": "spectrochempy_nmr"}
 
 
 def extract_copyright_header(file_path):
@@ -219,8 +222,9 @@ def generate_init_pyi(package_path):
         "__all__ = [",
     ]
 
+    plugin_stubs = _ROOT_PLUGIN_STUBS if package_path.name == "spectrochempy" else {}
     # Add modules to __all__
-    for module in modules:
+    for module in sorted([*modules, *plugin_stubs]):
         content.append(f'    "{module}",')
 
     content.append("]\n")
@@ -231,6 +235,12 @@ def generate_init_pyi(package_path):
 
     if package_path.name == "spectrochempy":
         content.extend(["", *_root_stub_reexports(package_path)])
+        content.append("")
+        for namespace, package in plugin_stubs.items():
+            content.append(
+                f"from {package} import _namespace as {namespace}"
+                "  # type: ignore[import-not-found]"
+            )
 
     # Write the file
     with open(init_pyi_path, "w") as f:
