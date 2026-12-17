@@ -722,7 +722,7 @@ Additional changes in 1.5.0rc4.dev
   logarithm of 0.5 (:pr:`2166`).
 - ``dir(scp)`` lists public lazy exports such as ``PCA``, ``Optimize``, and
   ``find_peaks``, so they are discoverable through interactive tab completion
-  without importing their modules or discovering plugins.
+  without importing their modules or discovering plugins (:pr:`2165`).
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
