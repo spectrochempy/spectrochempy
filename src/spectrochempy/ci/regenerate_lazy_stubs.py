@@ -120,9 +120,12 @@ def should_skip_package(package_path):
 
 
 def _root_stub_reexports(package_path):
-    """Render importable Core symbols without importing SpectroChemPy."""
+    """Render Core root exports without importing SpectroChemPy."""
     registry = package_path / "lazyimport"
     api = runpy.run_path(str(registry / "api_methods.py"))["_LAZY_IMPORTS"]
+    dataset_methods = runpy.run_path(str(registry / "dataset_methods.py"))[
+        "_LAZY_DATASETS_IMPORTS"
+    ]
     profiles = runpy.run_path(str(registry / "plot_profile.py"))[
         "_PLOT_PROFILE_FUNCTIONS"
     ]
@@ -135,6 +138,11 @@ def _root_stub_reexports(package_path):
             lines.append(prefix + alias)
         else:
             lines.extend([prefix + "(", f"    {alias},", ")"])
+    lines.append("")
+    lines.extend(
+        f"{name} = NDDataset.{name}"
+        for name in sorted(dataset_methods.keys() - api.keys() - profiles.keys())
+    )
     return lines
 
 

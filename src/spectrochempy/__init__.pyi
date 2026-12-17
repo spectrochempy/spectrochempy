@@ -403,3 +403,22 @@ from .utils.objects import ScpObjectList as ScpObjectList
 from .utils.persistence import migrate_legacy_file as migrate_legacy_file
 from .utils.show_versions import show_versions as show_versions
 from .utils.timeutils import timeit as timeit
+
+is_units_compatible = NDDataset.is_units_compatible
+ito = NDDataset.ito
+ito_base_units = NDDataset.ito_base_units
+ito_reduced_units = NDDataset.ito_reduced_units
+remove_masks = NDDataset.remove_masks
+reshape = NDDataset.reshape
+set_complex = NDDataset.set_complex
+sort = NDDataset.sort
+squeeze = NDDataset.squeeze
+swapdims = NDDataset.swapdims
+take = NDDataset.take
+to = NDDataset.to
+to_array = NDDataset.to_array
+to_base_units = NDDataset.to_base_units
+to_netcdf = NDDataset.to_netcdf
+to_reduced_units = NDDataset.to_reduced_units
+to_xarray = NDDataset.to_xarray
+transpose = NDDataset.transpose
