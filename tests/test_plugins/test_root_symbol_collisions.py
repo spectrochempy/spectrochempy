@@ -264,15 +264,10 @@ def test_subprocess_integration_does_not_block_reader():
 # -----------------------------------------------------------------------------
 
 
-def test_dir_does_not_advertise_rejected_namespace(clean_plugin_namespaces):
+def test_dir_lists_core_function_after_rejecting_namespace(clean_plugin_namespaces):
     register_io_namespace("simpson", "nmr.read_simpson", plugin="nmr-test")
-    # `simpson` is a lazy top-level integration function (like `fft`/`smooth`)
-    # and, following the existing convention, is not advertised in ``dir()``.
-    # The essential invariant is that it resolves to the callable integration
-    # function and is never exposed as an ambiguous I/O namespace.
-    ns = getattr(scp, "simpson", None)
-    assert callable(ns)
-    assert not callable(getattr(ns, "read", None))
+    assert "simpson" in dir(scp)
+    assert scp.simpson.__module__ == "spectrochempy.analysis.integration.integrate"
 
 
 def test_dir_read_simpson_present():
