@@ -169,6 +169,8 @@ def transfer(run_id, project, github_token, rtd_token):
     if project not in PROJECTS:
         raise ValueError("Unexpected RTD project")
     run = github(f"actions/runs/{int(run_id)}", github_token)
+    if run["event"] == "pull_request":
+        raise ValueError("PR previews use RTD rendering without artifact transfer")
     version = version_for(run, github_token)
     if version is None:
         print("Skipping an obsolete or unsupported documentation revision")

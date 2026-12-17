@@ -35,6 +35,8 @@ from sphinx.util.osutil import relative_uri
 DOCS_CONFDIR = Path(__file__).parent
 DOCS_PROJECT = DOCS_CONFDIR.parent
 DOCS_SOURCE_ROOT = DOCS_PROJECT / "src"
+if str(DOCS_PROJECT) not in sys.path:
+    sys.path.insert(0, str(DOCS_PROJECT))
 if str(DOCS_SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(DOCS_SOURCE_ROOT))
 if str(DOCS_CONFDIR) not in sys.path:
@@ -974,6 +976,10 @@ nbsphinx_kernel_name = "python3"
 
 # Support for notebook formats other than .ipynb
 nbsphinx_custom_formats = {}
+if noexec:
+    nbsphinx_custom_formats[
+        ".ipynb"
+    ] = "docs.preexecute_notebooks.read_unexecuted_notebook"
 if local_preview == "tutorial":
     import jupytext
 

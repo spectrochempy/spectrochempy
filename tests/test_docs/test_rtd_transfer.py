@@ -232,6 +232,14 @@ def test_fork_lookup_encodes_branch_and_rejects_missing_origin(monkeypatch):
     assert len(paths) == 1
 
 
+def test_transfer_rejects_pr_preview(monkeypatch):
+    monkeypatch.setattr(
+        driver, "github", lambda *_: dict(source_run(), event="pull_request")
+    )
+    with pytest.raises(ValueError, match="PR previews"):
+        driver.transfer(12, PROJECT, "github-test", "rtd-test")
+
+
 def test_transfer_starts_rtd_after_links_and_verifies_published_commit(monkeypatch):
     calls = []
     monkeypatch.setattr(driver, "github", lambda *_: source_run())

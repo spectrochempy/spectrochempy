@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Print whether a PR modifies executable documentation. Include both sides
-# of renames so moves and deletions still trigger the documentation tests.
+# Include both sides of renames so moves and deletions still trigger validation.
 set -euo pipefail
 
-changes=$(git diff --name-only --no-renames "${1:?base SHA}...${2:?head SHA}")
-if grep -Eq '^(src/spectrochempy/examples/|plugins/[^/]+/([^/]+/)*(examples|gallery)/|docs/sources/.*\.(ipynb|py)$)' <<< "$changes"; then
-    echo true
-else
+if git diff --quiet --no-renames "${1:?base SHA}...${2:?head SHA}" -- \
+    'src/spectrochempy/examples/' \
+    ':(glob)plugins/*/**/examples/**' \
+    ':(glob)plugins/*/**/gallery/**' \
+    ':(glob)docs/sources/**/*.ipynb' \
+    ':(glob)docs/sources/**/*.py'; then
     echo false
+else
+    result=$?
+    if [[ "$result" != 1 ]]; then
+        exit "$result"
+    fi
+    echo true
 fi

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +36,80 @@ def _notebook(source="print('executed')", **metadata):
     return nbformat.v4.new_notebook(
         cells=[nbformat.v4.new_code_cell(source)], metadata=metadata
     )
+
+
+def test_scope_detects_unicode_notebook_and_its_rename(tmp_path):
+    bash = shutil.which("bash")
+    git = shutil.which("git")
+    if bash is None or git is None:
+        pytest.skip("This GitHub Actions classifier requires Bash and Git")
+
+    def commit(*args):
+        return subprocess.check_output(
+            [git, "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *args],
+            cwd=tmp_path,
+            text=True,
+        )
+
+    selector = (
+        Path(__file__).resolve().parents[2]
+        / ".github/workflows/scripts/docs_execution_scope.sh"
+    )
+    commit("init", "-q")
+    commit("commit", "--allow-empty", "-qm", "base")
+    path = tmp_path / "docs/sources/notebook-é.ipynb"
+    path.parent.mkdir(parents=True)
+    path.touch()
+    commit("add", ".")
+    commit("commit", "-qm", "notebook")
+    assert (
+        subprocess.check_output(
+            [bash, str(selector), "HEAD^", "HEAD"], cwd=tmp_path, text=True
+        ).strip()
+        == "true"
+    )
+
+    commit("mv", "docs/sources/notebook-é.ipynb", "moved.ipynb")
+    commit("commit", "-qm", "move")
+    assert (
+        subprocess.check_output(
+            [bash, str(selector), "HEAD^", "HEAD"], cwd=tmp_path, text=True
+        ).strip()
+        == "true"
+    )
+
+
+def test_static_notebook_render_overrides_execution_metadata(tmp_path):
+    from sphinx.application import Sphinx
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "conf.py").write_text(
+        'extensions = ["nbsphinx"]\n'
+        'master_doc = "index"\n'
+        'nbsphinx_custom_formats = {".ipynb": '
+        '"docs.preexecute_notebooks.read_unexecuted_notebook"}\n',
+        encoding="utf-8",
+    )
+    notebook = _notebook(
+        "raise AssertionError('must not execute')", nbsphinx={"execute": "always"}
+    )
+    notebook.cells.insert(0, nbformat.v4.new_markdown_cell("# Static notebook"))
+    nbformat.write(notebook, source / "index.ipynb")
+
+    output = tmp_path / "html"
+    app = Sphinx(
+        str(source),
+        str(source),
+        str(output),
+        str(tmp_path / "doctrees"),
+        "html",
+        warningiserror=True,
+    )
+    app.build()
+
+    assert app.statuscode == 0
+    assert "must not execute" in (output / "index.html").read_text(encoding="utf-8")
 
 
 def _write_manifest(sources, notebooks, **settings):
