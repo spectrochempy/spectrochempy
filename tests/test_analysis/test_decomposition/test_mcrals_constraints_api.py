@@ -18,7 +18,10 @@ These tests verify that:
   for equivalent legacy and public configurations.
 """
 
+import subprocess
+import sys
 import warnings
+from textwrap import dedent
 
 import numpy as np
 import pytest
@@ -36,6 +39,64 @@ from spectrochempy.analysis.decomposition.mcrals_constraints import ReferencePro
 from spectrochempy.analysis.decomposition.mcrals_constraints import Selectivity
 from spectrochempy.analysis.decomposition.mcrals_constraints import Unimodal
 from spectrochempy.analysis.decomposition.mcrals_constraints import ZeroRegion
+
+
+@pytest.mark.parametrize("legacy_first", [False, True])
+def test_root_constraints_discovery_in_fresh_process(legacy_first):
+    script = dedent(
+        """
+        import sys
+        import warnings
+        from unittest.mock import patch
+
+        import spectrochempy as scp
+        from spectrochempy.core.io_namespaces import register_io_namespace
+
+        root_name = "spectrochempy.constraints"
+        legacy_name = "spectrochempy.analysis.constraints"
+        assert root_name not in sys.modules
+        assert legacy_name not in sys.modules
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert not register_io_namespace("constraints", "test.read", plugin="test")
+        assert any("reserved public SpectroChemPy symbol" in str(w.message) for w in caught)
+
+        with patch.object(scp.plugin_manager, "discover", side_effect=AssertionError):
+            assert "constraints" in dir(scp)
+            assert root_name not in sys.modules
+            assert legacy_name not in sys.modules
+            if sys.argv[1] == "True":
+                import spectrochempy.analysis.constraints
+                assert root_name not in sys.modules
+            shortcut = scp.constraints
+
+        from spectrochempy import constraints
+        import spectrochempy.constraints as direct
+        import spectrochempy.analysis.constraints as legacy
+        from spectrochempy.analysis.decomposition import mcrals_constraints
+
+        assert shortcut is constraints is direct
+        assert shortcut.__all__ == legacy.__all__
+        for name in legacy.__all__:
+            assert getattr(shortcut, name) is getattr(legacy, name)
+            assert getattr(shortcut, name) is getattr(mcrals_constraints, name)
+
+        estimator = scp.Optimize()
+        assert estimator.validate_constraints({"max_connections": 2}) == []
+        assert estimator.validate_constraints([shortcut.NonNegative("C")])
+
+        data = scp.NDDataset([[2, 4], [3, 6], [4, 8]])
+        initial = scp.NDDataset([[2], [3], [4]])
+        model = scp.MCRALS(
+            constraints=[shortcut.NonNegative("C"), shortcut.NonNegative("St")]
+        )
+        model.fit(data, initial)
+        assert (model.C >= 0).all() and (model.St >= 0).all()
+        """
+    )
+    subprocess.run([sys.executable, "-c", script, str(legacy_first)], check=True)
+
 
 # ---------------------------------------------------------------------------------------
 # Fixtures: deterministic synthetic PR4 dataset

@@ -916,12 +916,12 @@ Multivariate Curve Resolution - Alternating Least Squares
 MCRALS Constraints
 ==================
 
-Pass a list of constraints to :class:`MCRALS` to apply prior knowledge during
+Use ``scp.constraints`` to find the MCR-ALS profile constraint classes.
+Pass a list of instances to :class:`MCRALS` to apply prior knowledge during
 the fit. For example, to require non-negative concentrations and spectra::
 
     import spectrochempy as scp
-    from spectrochempy.analysis import constraints
-
+    constraints = scp.constraints
     model = scp.MCRALS(constraints=[
         constraints.NonNegative("C"),
         constraints.NonNegative("St"),
@@ -931,7 +931,10 @@ the fit. For example, to require non-negative concentrations and spectra::
 (``"C"``) and spectra (``"St"``). ``Closure`` and ``Monotonic`` apply to
 concentrations. For vertically augmented data, ``ComponentPresence`` and
 ``Trilinear`` constrain concentration profiles across blocks.
+The same classes are available from ``spectrochempy.analysis.constraints``.
 See the :doc:`MCR-ALS tutorial </userguide/analysis/mcr_als>` for worked examples.
+For bounds, fixed values and linked parameters in ``Optimize``, see
+the :doc:`Python fitting models guide </userguide/analysis/python_models>`.
 
 .. autosummary::
     :nosignatures:
