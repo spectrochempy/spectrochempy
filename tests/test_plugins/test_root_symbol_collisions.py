@@ -40,7 +40,7 @@ from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
 
 def _fresh_interpreter(code: str) -> str:
     """Run *code* in a clean subprocess and return combined stdout+stderr."""
-    env = {"PYTHONPATH": os.pathsep.join(sys.path)}
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
