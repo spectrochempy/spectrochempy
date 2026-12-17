@@ -10,6 +10,7 @@ __all__ = [
     "analysis",
     "api",
     "application",
+    "constraints",
     "core",
     "extern",
     "ipython",
@@ -24,6 +25,7 @@ __all__ = [
 from . import analysis
 from . import api
 from . import application
+from . import constraints
 from . import core
 from . import extern
 from . import ipython
