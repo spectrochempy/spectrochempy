@@ -21,6 +21,7 @@ Two complementary guarantees are tested:
   access always resolves a public core symbol first.
 """
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -39,7 +40,7 @@ from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
 
 def _fresh_interpreter(code: str) -> str:
     """Run *code* in a clean subprocess and return combined stdout+stderr."""
-    env = {"PYTHONPATH": ":".join(sys.path)}
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
@@ -171,6 +172,34 @@ def test_reserved_set_covers_plot_profiles():
     assert is_reserved_root_symbol("set_plot_profile")
 
 
+def test_dir_lists_lazy_core_symbols_without_loading():
+    code = textwrap.dedent(
+        """
+        import sys
+        import spectrochempy as scp
+        from spectrochempy.lazyimport.root_symbols import reserved_root_symbols
+
+        def reject_discovery(*args, **kwargs):
+            raise AssertionError("dir(scp) triggered plugin discovery")
+
+        scp.plugin_manager.discover = reject_discovery
+        before = set(sys.modules)
+        names = set(dir(scp))
+        assert set(sys.modules) == before
+        assert {"PCA", "Optimize", "find_peaks"} <= names
+        assert reserved_root_symbols() <= names
+        assert "SpectroChemPyMagics" not in names
+        assert "PCA" not in vars(scp)
+        assert callable(scp.PCA)
+        assert callable(scp.Optimize)
+        assert callable(scp.find_peaks)
+        print("B16_OK")
+        """
+    )
+    output = _fresh_interpreter(code)
+    assert "B16_OK" in output, output
+
+
 def test_unrelated_name_not_reserved():
     assert not is_reserved_root_symbol("nmrtestanalysis")
 
@@ -235,15 +264,10 @@ def test_subprocess_integration_does_not_block_reader():
 # -----------------------------------------------------------------------------
 
 
-def test_dir_does_not_advertise_rejected_namespace(clean_plugin_namespaces):
+def test_dir_lists_core_function_after_rejecting_namespace(clean_plugin_namespaces):
     register_io_namespace("simpson", "nmr.read_simpson", plugin="nmr-test")
-    # `simpson` is a lazy top-level integration function (like `fft`/`smooth`)
-    # and, following the existing convention, is not advertised in ``dir()``.
-    # The essential invariant is that it resolves to the callable integration
-    # function and is never exposed as an ambiguous I/O namespace.
-    ns = getattr(scp, "simpson", None)
-    assert callable(ns)
-    assert not callable(getattr(ns, "read", None))
+    assert "simpson" in dir(scp)
+    assert scp.simpson.__module__ == "spectrochempy.analysis.integration.integrate"
 
 
 def test_dir_read_simpson_present():

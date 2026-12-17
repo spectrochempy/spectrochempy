@@ -236,7 +236,6 @@ _LAZY_IMPORTS = {
     "write_jcamp": "spectrochempy.core.writers.write_jcamp",
     "write_matlab": "spectrochempy.core.writers.write_matlab",
     "write_mat": "spectrochempy.core.writers.write_matlab",
-    "SpectroChemPyMagics": "spectrochempy.ipython.magics",
     "align": "spectrochempy.processing.alignment.align",
     "Baseline": "spectrochempy.processing.baselineprocessing.baselineprocessing",
     "get_baseline": "spectrochempy.processing.baselineprocessing.baselineprocessing",

@@ -402,6 +402,46 @@ def test_require_units_dimensionless():
             func(ds)
 
 
+@pytest.mark.parametrize("func", [np.log, np.log10, np.log1p, np.exp, np.sin])
+def test_ufunc_normalizes_scaled_dimensionless_data(func):
+    coord = Coord([1100.0, 1000.0], units="cm^-1")
+    ds = NDDataset([50.0, 25.0], units="percent", mask=[False, True], coordset=[coord])
+
+    result = func(ds)
+    expected = func(ds.values)
+
+    np.testing.assert_allclose(result.data[~result.mask], expected.magnitude[~ds.mask])
+    assert result.units == expected.units
+    assert_array_equal(result.mask, ds.mask)
+    assert_array_equal(result.x.data, coord.data)
+    assert result.x.units == coord.units
+    assert_array_equal(ds.data, [50.0, 25.0])
+    assert ds.units == ur.percent
+
+
+def test_log10_of_reciprocal_transmittance_matches_absorbance():
+    ds = NDDataset([50.0, 25.0], units="transmittance")
+
+    np.testing.assert_allclose(np.log10(1 / ds).data, ds.to("absorbance").data)
+
+
+def test_logaddexp_normalizes_both_operands():
+    left = NDDataset([50.0, 25.0], units="percent")
+    right = NDDataset([500.0, 1000.0], units="ppm")
+
+    result = np.logaddexp(left, right)
+
+    np.testing.assert_allclose(
+        result.data, np.logaddexp(left.values, right.values).magnitude
+    )
+
+
+def test_sin_converts_degrees_to_radians():
+    ds = NDDataset([30.0, 90.0], units="degree")
+
+    np.testing.assert_allclose(np.sin(ds).data, np.sin(ds.values).magnitude)
+
+
 def test_require_units_radian():
     """Trig functions accept dimensionless (incl. radian) but reject dimensioned."""
     ds_m = NDDataset([0.0, 1.0], units="m")
