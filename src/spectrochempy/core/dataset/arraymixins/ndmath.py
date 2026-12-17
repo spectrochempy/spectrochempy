@@ -3574,8 +3574,8 @@ class NDMath:
             last_axis_expanded=expanded_axes[-1] if expanded_axes else False,
         )
 
-    @staticmethod
     def _prepare_operation_quantities(
+        self,
         obj,
         other,
         d,
@@ -3588,7 +3588,7 @@ class NDMath:
         broadcast_geometry=None,
     ):
         """
-        Build probe quantities *q*, *otherqs* and operand *args* list.
+        Prepare operand magnitudes and matching probe quantities.
 
         Parameters
         ----------
@@ -3613,6 +3613,8 @@ class NDMath:
 
         Returns
         -------
+        d : np.ndarray
+            First operand magnitudes in the units required by the operation.
         q : Quantity or scalar
             Probe quantity for unit calculation.
         otherqs : list
@@ -3629,17 +3631,38 @@ class NDMath:
                 "NDDataset for correction vectors or signal-like operands."
             )
 
-        def reduce_(magnitude):
+        required_units = self.__require_units.get(fname)
+
+        def prepare_operand(data, units):
+            if required_units is not None and units is not None:
+                if not units.dimensionless:
+                    requirement = (
+                        "DIMENSIONLESS input"
+                        if required_units == DIMENSIONLESS
+                        else f"`{required_units}` units"
+                    )
+                    raise DimensionalityError(
+                        units,
+                        required_units,
+                        extra_msg=f"\nFunction `{fname}` requires {requirement}",
+                    )
+                if units != required_units:
+                    data = Quantity(data, units).to(required_units).magnitude
+                    units = required_units
+
+            magnitude = data
             if hasattr(magnitude, "dtype"):
                 if magnitude.dtype in TYPE_COMPLEX:
                     magnitude = magnitude.real
                 magnitude = magnitude.max()
-            return magnitude
+            if units is not None:
+                magnitude = Quantity(magnitude, units)
+                magnitude = (
+                    magnitude.values if hasattr(magnitude, "values") else magnitude
+                )
+            return data, magnitude
 
-        q = reduce_(d)
-        if hasattr(obj, "units") and obj.units is not None:
-            q = Quantity(q, obj.units)
-            q = q.values if hasattr(q, "values") else q
+        d, q = prepare_operand(d, getattr(obj, "units", None))
 
         args: list = []
         otherqs: list = []
@@ -3670,15 +3693,11 @@ class NDMath:
             else:
                 arg = other.m if isinstance(other, Quantity) else other
 
+            arg, otherq = prepare_operand(arg, getattr(other, "units", None))
             args.append(arg)
-
-            otherq = reduce_(arg)
-            if hasattr(other, "units") and other.units is not None:
-                otherq = Quantity(otherq, other.units)
-                otherq = otherq.values if hasattr(otherq, "values") else otherq
             otherqs.append(otherq)
 
-        return q, otherqs, args
+        return d, q, otherqs, args
 
     # ------------------------------------------------------------------
     # Helper: coordinate compatibility check
@@ -3791,8 +3810,8 @@ class NDMath:
     # Helper: resolve operation units
     # ------------------------------------------------------------------
 
+    @staticmethod
     def _resolve_operation_units(
-        self,
         fname: str,
         f: Callable,
         q,
@@ -3825,36 +3844,13 @@ class NDMath:
             Resolved unit string, or UNITLESS (None) if units are stripped.
         """
 
-        def check_require_units(fname, _units):
-            if fname in self.__require_units:
-                requnits = self.__require_units[fname]
-                if (
-                    requnits in (DIMENSIONLESS, "radian", "degree")
-                    and _units.dimensionless
-                ):
-                    _units = DIMENSIONLESS
-                else:
-                    if requnits == DIMENSIONLESS:
-                        s = "DIMENSIONLESS input"
-                    else:
-                        s = f"`{requnits}` units"
-                    raise DimensionalityError(
-                        _units,
-                        requnits,
-                        extra_msg=f"\nFunction `{fname}` requires {s}",
-                    )
-            return _units
-
         units = UNITLESS
 
         if not remove_units:
-            if hasattr(q, "units"):
-                q = q.to(check_require_units(fname, q.units))
-
             for i, otherq in enumerate(otherqs[:]):
                 if hasattr(otherq, "units"):
                     otherqm = otherq.m.data if np.ma.isMaskedArray(otherq) else otherq.m
-                    otherqs[i] = otherqm * check_require_units(fname, otherq.units)
+                    otherqs[i] = otherqm * otherq.units
                 elif fname in [
                     "add",
                     "sub",
@@ -4106,7 +4102,7 @@ class NDMath:
         d = obj.data
 
         # Prepare probe quantities and operand data
-        q, otherqs, args = self._prepare_operation_quantities(
+        d, q, otherqs, args = self._prepare_operation_quantities(
             obj,
             other,
             d,
