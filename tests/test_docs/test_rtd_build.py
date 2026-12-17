@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib
+import threading
 from contextlib import redirect_stderr
 from io import BytesIO
 from io import StringIO
@@ -389,26 +390,29 @@ def test_gallery_failure_traceback_escapes_captured_stderr(
     assert captured.getvalue() == ""
 
 
-def test_watchdog_is_cancelled_after_failure(monkeypatch):
+def test_watchdog_reports_and_stops_after_failure(monkeypatch, capfd):
     from docs import build_diagnostics as diagnostics
 
-    calls = []
-    monkeypatch.setattr(
-        diagnostics.faulthandler,
-        "dump_traceback_later",
-        lambda delay, **kwargs: calls.append((delay, kwargs)),
-    )
-    monkeypatch.setattr(
-        diagnostics.faulthandler,
-        "cancel_dump_traceback_later",
-        lambda: calls.append("cancel"),
-    )
-    with pytest.raises(RuntimeError), diagnostics._diagnostics():
-        raise RuntimeError("test")
-    assert calls == [
-        (120, {"repeat": True, "file": diagnostics.sys.__stderr__}),
-        "cancel",
-    ]
+    reported = threading.Event()
+    workers = []
+
+    def dump(*, file, all_threads):
+        workers.append((threading.current_thread(), file, all_threads))
+        reported.set()
+
+    monkeypatch.setattr(diagnostics.faulthandler, "dump_traceback", dump)
+    with (
+        pytest.raises(RuntimeError, match="sentinel"),
+        diagnostics._diagnostics(interval=0.01),
+    ):
+        assert reported.wait(5)
+        raise RuntimeError("sentinel")
+
+    assert "Still running" in capfd.readouterr().err
+    for worker, stream, all_threads in workers:
+        assert stream is diagnostics.sys.__stderr__
+        assert all_threads
+        assert not worker.is_alive()
 
 
 def test_public_mode_does_not_require_or_retain_github_credentials(monkeypatch):
