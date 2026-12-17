@@ -719,7 +719,7 @@ Additional changes in 1.5.0rc4.dev
 - NumPy functions that require dimensionless or angular input now convert
   dataset values to the required scale before computing the result. For
   example, the logarithm of 50 percent now gives the same value as the
-  logarithm of 0.5.
+  logarithm of 0.5 (:pr:`2166`).
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
