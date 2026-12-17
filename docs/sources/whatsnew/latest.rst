@@ -6,15 +6,15 @@
 
 :orphan:
 
-What's New in Revision 1.5.0rc3
+What's New in Revision 1.5.0rc4.dev
 ---------------------------------------------------------------------------------------
 
-These are the changes in SpectroChemPy-1.5.0rc3.
+These are the changes in SpectroChemPy-1.5.0rc4.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
 
 .. cumulative-release-notes: 1.5.0
 
-This release candidate consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``) and any changes made after the last candidate.
+This development version consolidates the changes published during the release-candidate cycle (``1.5.0rc1``, ``1.5.0rc2``, ``1.5.0rc3``) and any changes made after the last candidate.
 
 New Features
 ~~~~~~~~~~~~
@@ -288,6 +288,19 @@ Additional changes in 1.5.0rc3
   origin of the demodulation phase at the onset of the stimulation (time from
   the stimulation to the first spectrum, and start, center or end of each
   acquisition window). Defaults keep the former behaviour (:pr:`2127`).
+
+Additional changes in 1.5.0rc4.dev
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``cross_validate`` runs its folds on plain arrays for ``PLSRegression`` and for
+  pipelines ending in ``PLSRegression`` whose other steps are pipeline
+  preprocessing transformers, including ``SavGolTransformer``,
+  ``SpectralWindowTransformer``, ``LogTransformer``, ``NormalizeTransformer`` and
+  the scaling transformers in their common configurations. On unmasked data a
+  call is several times faster, about ten times for common pipelines. Leading
+  steps that learn nothing from other spectra are applied once. Results are
+  unchanged up to floating-point rounding; masked data, ``return_estimators=True`` and other configurations
+  keep the dataset-based execution (:pr:`2140`).
 
 Bug Fixes
 ~~~~~~~~~

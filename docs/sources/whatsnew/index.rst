@@ -20,7 +20,7 @@ Version 1.5
 .. toctree::
     :maxdepth: 1
 
-    v1.5.0rc3
+    latest
 
 Version 1.4
 --------------

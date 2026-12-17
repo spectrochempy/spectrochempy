@@ -6,6 +6,7 @@
 """Internal dataset preparation helpers for supervised cross-validation."""
 
 import copy
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import fields
@@ -21,6 +22,8 @@ from sklearn.model_selection import LeaveOneOut as _SklearnLeaveOneOut
 from spectrochempy.analysis.model_selection import GroupKFold
 from spectrochempy.analysis.model_selection import KFold
 from spectrochempy.analysis.model_selection import LeaveOneOut
+from spectrochempy.analysis.pipeline import Pipeline
+from spectrochempy.application.application import info_
 from spectrochempy.core.dataset.coordset import CoordSet
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.utils._estimator import clone_unfitted
@@ -962,12 +965,51 @@ def _compute_regression_metrics(
     predicted_masked = np.ma.asarray(converted_prediction.masked_data)
     predicted_values = np.asarray(np.ma.getdata(predicted_masked))
     predicted_mask = np.ma.getmaskarray(predicted_masked)
+
+    metric_arrays = _regression_metric_arrays(
+        observed_values,
+        predicted_values,
+        predicted_mask,
+        sample_axis=sample_axis,
+        metric_names=metric_names,
+    )
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        residual_values = np.asarray(observed_values, dtype=float) - np.asarray(
+            predicted_values, dtype=float
+        )
+        residual_values = np.asarray(residual_values, dtype=float)
+    residuals = observed.copy()
+    residuals.data = np.ma.array(residual_values, mask=predicted_mask, copy=True)
+
+    metric_outputs, n_valid = _regression_metric_outputs(
+        metric_arrays,
+        observed,
+        sample_axis=sample_axis,
+        metric_names=metric_names,
+    )
+    return _RegressionMetricResult(
+        residuals=residuals,
+        n_valid=n_valid,
+        metrics=metric_outputs,
+    )
+
+
+def _regression_metric_arrays(
+    observed_values,
+    predicted_values,
+    predicted_mask,
+    *,
+    sample_axis,
+    metric_names,
+):
+    """Evaluate per-target metric values, validity and counts on plain arrays."""
     prediction_valid = ~predicted_mask & np.isfinite(predicted_values)
 
     observed_rows = np.moveaxis(observed_values, sample_axis, 0)
     predicted_rows = np.moveaxis(predicted_values, sample_axis, 0)
     prediction_valid_rows = np.moveaxis(prediction_valid, sample_axis, 0)
-    if observed.ndim == 1:
+    if observed_values.ndim == 1:
         observed_rows = observed_rows[:, np.newaxis]
         predicted_rows = predicted_rows[:, np.newaxis]
         prediction_valid_rows = prediction_valid_rows[:, np.newaxis]
@@ -991,15 +1033,12 @@ def _compute_regression_metrics(
             metric_values[name][target] = values[name]
             metric_defined[name].append(defined[name])
             metric_reasons[name].append(reasons[name])
+    return valid_counts, metric_values, metric_defined, metric_reasons
 
-    with np.errstate(over="ignore", invalid="ignore"):
-        residual_values = np.asarray(observed_values, dtype=float) - np.asarray(
-            predicted_values, dtype=float
-        )
-        residual_values = np.asarray(residual_values, dtype=float)
-    residuals = observed.copy()
-    residuals.data = np.ma.array(residual_values, mask=predicted_mask, copy=True)
 
+def _regression_metric_outputs(metric_arrays, observed, *, sample_axis, metric_names):
+    """Wrap metric arrays as target-indexed outputs shaped like *observed*."""
+    valid_counts, metric_values, metric_defined, metric_reasons = metric_arrays
     outputs = []
     for name in metric_names:
         units = None if name == "r2" else observed.units
@@ -1017,18 +1056,14 @@ def _compute_regression_metrics(
                 reasons=tuple(metric_reasons[name]),
             )
         )
-
-    return _RegressionMetricResult(
-        residuals=residuals,
-        n_valid=_target_output(
-            valid_counts,
-            observed,
-            sample_axis=sample_axis,
-            units=None,
-            title="n_valid",
-        ),
-        metrics=tuple(outputs),
+    n_valid = _target_output(
+        valid_counts,
+        observed,
+        sample_axis=sample_axis,
+        units=None,
+        title="n_valid",
     )
+    return tuple(outputs), n_valid
 
 
 def _qualified_class_name(value):
@@ -1561,27 +1596,34 @@ def _assemble_cross_validation_result(
 
     fold_results = []
     undefined_metrics = _undefined_metric_records(global_metrics, scope="global")
+    sample_axis = geometry.y_sample_axis
+    observed_values = np.asarray(
+        np.ma.getdata(np.ma.asarray(observed_snapshot.masked_data))
+    )
+    predicted_masked = np.ma.asarray(prediction_snapshot.masked_data)
+    predicted_values = np.asarray(np.ma.getdata(predicted_masked))
+    predicted_mask = np.ma.getmaskarray(predicted_masked)
     for fold_index, (train, validation) in enumerate(plan.folds):
-        fold_observed = _slice_along_axis(
-            observed_snapshot, validation, geometry.y_sample_axis
+        fold_metric_arrays = _regression_metric_arrays(
+            np.take(observed_values, validation, axis=sample_axis),
+            np.take(predicted_values, validation, axis=sample_axis),
+            np.take(predicted_mask, validation, axis=sample_axis),
+            sample_axis=sample_axis,
+            metric_names=metric_names,
         )
-        fold_prediction = _slice_along_axis(
-            prediction_snapshot, validation, geometry.y_sample_axis
+        fold_metrics, fold_n_valid = _regression_metric_outputs(
+            fold_metric_arrays,
+            observed_snapshot,
+            sample_axis=sample_axis,
+            metric_names=metric_names,
         )
-        fold_metric_result = _compute_regression_metrics(
-            fold_observed,
-            fold_prediction,
-            sample_dim=sample_dim,
-            metrics=metric_names,
-        )
-        fold_metrics = fold_metric_result.metrics
         fold_results.append(
             CrossValidationFoldResult(
                 fold_index=fold_index,
                 train_positions=_readonly_positions(train),
                 validation_positions=_readonly_positions(validation),
                 metrics=fold_metrics,
-                n_valid=fold_metric_result.n_valid,
+                n_valid=fold_n_valid,
             )
         )
         undefined_metrics.extend(
@@ -1690,6 +1732,419 @@ def _build_cross_validation_result(
     )
 
 
+_PLS_REGRESSION_CLASS = "spectrochempy.analysis.crossdecomposition.pls.PLSRegression"
+_PIPELINE_CLASS = "spectrochempy.analysis.pipeline.Pipeline"
+
+
+@dataclass(frozen=True)
+class _ArrayPathPlan:
+    """Private execution plan of the array path."""
+
+    X: NDDataset
+    steps: tuple
+    final_step: object
+    final_name: str | None
+    final_position: int | None
+
+
+def _has_standard_prediction_geometry(X, observed, geometry):
+    """
+    Return whether every fold prediction passes the dataset-path geometry checks.
+
+    The dataset path validates each PLS prediction against the validation
+    target (dimensions, coordinates and units). The array path skips that
+    per-fold validation, so it only accepts target layouts for which the PLS
+    prediction is known to match: coordsets with an entry for every dimension,
+    multiplicative target units, single target coordinates that compare equal
+    to themselves, an observation coordinate on X for one-dimensional targets,
+    and observation coordinates that retain matching precision after slicing.
+    """
+    if observed.has_units and not getattr(
+        1.0 * observed.units, "_is_multiplicative", False
+    ):
+        return False
+    for dataset in (X, observed):
+        if dataset.coordset is not None and not set(dataset.dims) <= set(
+            dataset.coordset.names
+        ):
+            return False
+    sample_dim = geometry.sample_dim
+    try:
+        target_coordinates = [
+            _coordinate_for_dimension(observed, dim) for dim in observed.dims
+        ]
+        x_sample_coordinate = _coordinate_for_dimension(X, sample_dim)
+    except Exception:
+        return False
+    if X.coordset is not None and x_sample_coordinate is None:
+        return False
+    for coordinate in target_coordinates:
+        if coordinate is None:
+            continue
+        try:
+            _validate_coordinate_alignment(
+                coordinate, coordinate.copy(), context="Target"
+            )
+        except Exception:
+            return False
+    if observed.ndim == 1 and x_sample_coordinate is None:
+        return False
+    y_sample_coordinate = target_coordinates[geometry.y_sample_axis]
+    if x_sample_coordinate is None or y_sample_coordinate is None:
+        return True
+    if x_sample_coordinate.units != y_sample_coordinate.units:
+        return False
+    if not x_sample_coordinate.has_data:
+        return True
+    return (
+        x_sample_coordinate.dtype == y_sample_coordinate.dtype
+        and x_sample_coordinate._rounding == y_sample_coordinate._rounding
+        and x_sample_coordinate.sigdigits == y_sample_coordinate.sigdigits
+        and x_sample_coordinate.linear == y_sample_coordinate.linear
+    )
+
+
+def _has_comparable_feature_coordinate(X, geometry):
+    """
+    Return whether the transformers' fit-compatibility checks accept X's features.
+
+    Fitted preprocessing transformers compare the feature coordinate of the
+    transformed dataset with the one seen during fit. Those checks always pass
+    for subsets of one X when its feature coordinate is absent or holds finite
+    real numbers; other coordinates keep the dataset path.
+    """
+    feature_dim = X.dims[1 - geometry.x_sample_axis]
+    try:
+        coordinate = X.coord(feature_dim)
+    except Exception:
+        return False
+    data = None if coordinate is None else getattr(coordinate, "data", None)
+    if data is None:
+        return True
+    values = np.asarray(data)
+    return (
+        np.issubdtype(values.dtype, np.number)
+        and not np.issubdtype(values.dtype, np.complexfloating)
+        and bool(np.all(np.isfinite(values)))
+    )
+
+
+def _has_valid_backend_parameters(pls):
+    """
+    Return whether the PLS backend accepts its parameters.
+
+    The dataset path reports invalid backend parameters through
+    ``AnalysisConfigurable.fit``; such configurations, and boolean numeric
+    parameters that the backend rejects only while fitting, keep that path.
+    """
+    if any(
+        isinstance(getattr(pls, name), bool | np.bool_)
+        for name in ("n_components", "max_iter", "tol")
+    ):
+        return False
+    try:
+        pls._reset_backend_estimator()
+        pls._plsregression._validate_params()
+    except Exception:
+        return False
+    return True
+
+
+def _step_dimension_is_usable(step):
+    """Return whether a step selects its dimension by name or has none."""
+    dim = getattr(step, "dim", None)
+    return dim is None or isinstance(dim, str)
+
+
+def _step_array_axis(step, dataset, sample_dim):
+    """Return the row-oriented axis of a step's dimension, or raise."""
+    if step.dim is None:
+        return None
+    _, dim_name = dataset.get_axis(step.dim)
+    return 0 if str(dim_name) == sample_dim else 1
+
+
+def _apply_leading_steps(steps, X):
+    """
+    Fit and apply observation-local steps once with their public methods.
+
+    Return `None` when a step raises or warns: the dataset path then reports the
+    error, or emits the warnings, exactly as it would without this shortcut.
+    """
+    current = X
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            for _, step in steps:
+                step.fit(current)
+                current = step.transform(current)
+        except Exception:
+            return None
+    if caught:
+        return None
+    return current
+
+
+def _report_dataset_path_step(name, step):
+    """Log the step that keeps cross-validation on the dataset path."""
+    info_(
+        f"cross_validate: step '{name}' ({step.__class__.__name__}) cannot run "
+        "on arrays in this configuration; folds run on NDDataset subsets."
+    )
+
+
+def _array_path_plan(estimator, X, observed, geometry, *, return_estimators):
+    """
+    Return the private plan of the array path, or `None` for the dataset path.
+
+    The array path is restricted to inputs and configurations for which it
+    reproduces the dataset path (structure, coordinates, errors and warnings
+    exactly, values up to floating-point rounding): unmasked float64 data, no
+    retained estimators, and a direct PLSRegression or a Pipeline ending in
+    PLSRegression. Leading Pipeline steps whose transformed observations depend
+    only on their own values are fitted and applied once to a row-oriented,
+    C-contiguous ``X``, whose per-row reductions then round as on fold subsets.
+    Every remaining intermediate step must provide array kernels for its
+    configuration.
+    """
+    if return_estimators or X.is_masked:
+        return None
+    if X.dtype != np.float64 or observed.dtype != np.float64:
+        return None
+    if not _has_standard_prediction_geometry(X, observed, geometry):
+        return None
+    try:
+        probe = clone_unfitted(estimator)
+    except Exception:
+        return None
+    estimator_class = _qualified_class_name(probe)
+    if estimator_class == _PLS_REGRESSION_CLASS:
+        if not _has_valid_backend_parameters(probe):
+            return None
+        return _ArrayPathPlan(X, (), probe, None, None)
+    if estimator_class != _PIPELINE_CLASS:
+        return None
+    steps = probe.steps
+    final_name, final_step = steps[-1]
+    if _qualified_class_name(final_step) != _PLS_REGRESSION_CLASS:
+        return None
+    if not _has_valid_backend_parameters(final_step):
+        return None
+
+    intermediate = steps[:-1]
+    sample_dim = geometry.sample_dim
+    n_leading = 0
+    hoistable = geometry.x_sample_axis == 0 and X.data.flags.c_contiguous
+    for _, step in intermediate if hoistable else ():
+        learns = getattr(step, "_learns_from_data", None)
+        if (
+            learns is None
+            or not _step_dimension_is_usable(step)
+            or learns(X, sample_dim)
+        ):
+            break
+        n_leading += 1
+
+    current = X
+    if n_leading:
+        current = _apply_leading_steps(intermediate[:n_leading], X)
+        if (
+            current is None
+            or current.dims != X.dims
+            or current.is_masked
+            or current.dtype != np.float64
+        ):
+            return None
+    if len(intermediate) > n_leading and not _has_comparable_feature_coordinate(
+        current, geometry
+    ):
+        return None
+
+    prepared = []
+    step_geometry = current
+    for position in range(n_leading, len(intermediate)):
+        name, step = intermediate[position]
+        prepare = getattr(step, "_prepare_array", None)
+        if (
+            prepare is None
+            or not hasattr(step, "_fit_array")
+            or not hasattr(step, "_transform_array")
+            or not _step_dimension_is_usable(step)
+        ):
+            _report_dataset_path_step(name, step)
+            return None
+        try:
+            axis = _step_array_axis(step, step_geometry, sample_dim)
+            step_geometry = prepare(step_geometry, axis)
+        except Exception:
+            step_geometry = None
+        if step_geometry is None:
+            _report_dataset_path_step(name, step)
+            return None
+        prepared.append((position, name, step, axis))
+    return _ArrayPathPlan(
+        current, tuple(prepared), final_step, final_name, len(intermediate)
+    )
+
+
+def _rows(values, positions, sample_axis):
+    """Return C-ordered fold rows, as NDDataset slicing and orientation produce."""
+    subset = np.take(values, positions, axis=sample_axis)
+    return np.ascontiguousarray(np.moveaxis(subset, sample_axis, 0))
+
+
+def _fit_predict_array_fold(
+    fold_steps, final_step, plan, X_train, y_train, X_validation, *, fold_index
+):
+    """Fit one fold-local copy of the plan on row arrays and predict its rows."""
+    final_name, final_position = plan.final_name, plan.final_position
+    try:
+        current = X_train
+        for position, name, step, axis in fold_steps:
+            try:
+                step._fit_array(current, axis)
+            except Exception as exc:
+                raise Pipeline._step_error("fit", name, position, step, exc) from exc
+            try:
+                current = np.asarray(step._transform_array(current, axis))
+            except Exception as exc:
+                raise Pipeline._step_error(
+                    "transform", name, position, step, exc
+                ) from exc
+        try:
+            final_step._fit_backend(current, y_train)
+        except Exception as exc:
+            if final_position is None:
+                raise
+            raise Pipeline._step_error(
+                "fit", final_name, final_position, final_step, exc
+            ) from exc
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} failed during fit."
+        ) from exc
+
+    try:
+        current = X_validation
+        for position, name, step, axis in fold_steps:
+            try:
+                current = np.asarray(step._transform_array(current, axis))
+            except Exception as exc:
+                raise Pipeline._step_error(
+                    "predict", name, position, step, exc
+                ) from exc
+        try:
+            return final_step._predict(current)
+        except Exception as exc:
+            if final_position is None:
+                raise
+            raise Pipeline._step_error(
+                "predict", final_name, final_position, final_step, exc
+            ) from exc
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} failed during predict."
+        ) from exc
+
+
+def _execute_array_folds(observed, plan, array_plan, oof_values):
+    """Run every fold on row-oriented arrays and fill the OOF prediction array."""
+    geometry = plan.geometry
+    X_values = np.asarray(array_plan.X.data)
+    y_values = np.asarray(observed.data)
+    for fold_index, (train, validation) in enumerate(plan.folds):
+        X_train = _rows(X_values, train, geometry.x_sample_axis)
+        X_validation = _rows(X_values, validation, geometry.x_sample_axis)
+        y_train = _rows(y_values, train, geometry.y_sample_axis)
+        try:
+            final_step = clone_unfitted(array_plan.final_step)
+            fold_steps = tuple(
+                (position, name, copy.copy(step), axis)
+                for position, name, step, axis in array_plan.steps
+            )
+        except Exception as exc:
+            raise SpectroChemPyError(
+                f"Cross-validation fold {fold_index} failed during estimator cloning."
+            ) from exc
+        prediction = _fit_predict_array_fold(
+            fold_steps,
+            final_step,
+            array_plan,
+            X_train,
+            y_train,
+            X_validation,
+            fold_index=fold_index,
+        )
+        expected_shape = (validation.size, *y_train.shape[1:])
+        if not isinstance(prediction, np.ndarray) or prediction.shape != expected_shape:
+            raise SpectroChemPyError(
+                f"Cross-validation fold {fold_index} returned an invalid prediction."
+            ) from SpectroChemPyError(
+                "Prediction shape does not match the validation target geometry."
+            )
+        index = [slice(None)] * observed.ndim
+        index[geometry.y_sample_axis] = validation
+        oof_values[tuple(index)] = np.moveaxis(prediction, 0, geometry.y_sample_axis)
+    return oof_values
+
+
+def _execute_dataset_folds(
+    estimator, X, observed, plan, oof_values, retained_estimators
+):
+    """Run every fold on NDDataset subsets and fill the OOF prediction array."""
+    for fold_index, (train, validation) in enumerate(plan.folds):
+        fold_estimator = _execute_dataset_fold(
+            estimator, X, observed, plan, fold_index, train, validation, oof_values
+        )
+        if retained_estimators is not None:
+            retained_estimators.append(fold_estimator)
+
+
+def _execute_dataset_fold(
+    estimator, X, observed, plan, fold_index, train, validation, oof_values
+):
+    """Fit and predict one fold on NDDataset subsets and store its predictions."""
+    fold = _prepare_validated_fold_subsets(
+        X,
+        observed,
+        train,
+        validation,
+        plan.geometry,
+    )
+    try:
+        fold_estimator = clone_unfitted(estimator)
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} failed during estimator cloning."
+        ) from exc
+    try:
+        fold_estimator.fit(fold.X_train, fold.y_train)
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} failed during fit."
+        ) from exc
+    try:
+        row_prediction = fold_estimator.predict(fold.X_validation)
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} failed during predict."
+        ) from exc
+    try:
+        prediction = _restore_prediction_geometry(
+            row_prediction,
+            fold.target_geometry,
+        )
+    except Exception as exc:
+        raise SpectroChemPyError(
+            f"Cross-validation fold {fold_index} returned an invalid prediction."
+        ) from exc
+
+    index = [slice(None)] * observed.ndim
+    index[plan.geometry.y_sample_axis] = validation
+    oof_values[tuple(index)] = prediction.masked_data
+    return fold_estimator
+
+
 def _execute_cross_validation(
     estimator,
     X,
@@ -1719,47 +2174,19 @@ def _execute_cross_validation(
     oof_values = np.ma.masked_all(observed.shape, dtype=output_dtype)
     retained_estimators = [] if return_estimators else None
 
-    for fold_index, (train, validation) in enumerate(plan.folds):
-        fold = _prepare_validated_fold_subsets(
-            X,
-            observed,
-            train,
-            validation,
-            plan.geometry,
+    array_plan = _array_path_plan(
+        estimator,
+        X,
+        observed,
+        plan.geometry,
+        return_estimators=return_estimators,
+    )
+    if array_plan is not None:
+        _execute_array_folds(observed, plan, array_plan, oof_values)
+    else:
+        _execute_dataset_folds(
+            estimator, X, observed, plan, oof_values, retained_estimators
         )
-        try:
-            fold_estimator = clone_unfitted(estimator)
-        except Exception as exc:
-            raise SpectroChemPyError(
-                f"Cross-validation fold {fold_index} failed during estimator cloning."
-            ) from exc
-        try:
-            fold_estimator.fit(fold.X_train, fold.y_train)
-        except Exception as exc:
-            raise SpectroChemPyError(
-                f"Cross-validation fold {fold_index} failed during fit."
-            ) from exc
-        try:
-            row_prediction = fold_estimator.predict(fold.X_validation)
-        except Exception as exc:
-            raise SpectroChemPyError(
-                f"Cross-validation fold {fold_index} failed during predict."
-            ) from exc
-        try:
-            prediction = _restore_prediction_geometry(
-                row_prediction,
-                fold.target_geometry,
-            )
-        except Exception as exc:
-            raise SpectroChemPyError(
-                f"Cross-validation fold {fold_index} returned an invalid prediction."
-            ) from exc
-
-        index = [slice(None)] * observed.ndim
-        index[plan.geometry.y_sample_axis] = validation
-        oof_values[tuple(index)] = prediction.masked_data
-        if retained_estimators is not None:
-            retained_estimators.append(fold_estimator)
 
     oof_predictions = observed.copy()
     oof_predictions.data = oof_values
@@ -1897,6 +2324,19 @@ def cross_validate(
     This function evaluates one fixed estimator configuration. It performs no
     hyperparameter search, nested cross-validation, final full-data fit,
     persistence, replay, or automatic provenance capture.
+
+    For unmasked data and ``return_estimators=False``, folds run on plain
+    arrays when ``estimator`` is a `PLSRegression`, or a `Pipeline` ending in
+    `PLSRegression` whose other steps are `CenterTransformer`,
+    `AutoscaleTransformer`, `ParetoScaleTransformer`, `RangeScaleTransformer`
+    or `RobustScaleTransformer` along the observation dimension,
+    `SNVTransformer`, `NormalizeTransformer`, `MSCTransformer`,
+    `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`.
+    Leading steps whose transformed spectra depend only on themselves are
+    fitted and applied once. Results are identical to the dataset-based
+    execution, which other configurations use, up to floating-point
+    rounding. When a step cannot run on
+    arrays in its configuration, an information message names that step.
 
     Examples
     --------

@@ -181,6 +181,11 @@ class PLSRegression(CrossDecompositionAnalysis):
         # Predict targets of given samples.
         return self._plsregression.predict(X)
 
+    def _fit_backend(self, X, Y):
+        """Fit a fresh backend on arrays without storing NDDataset fit state."""
+        self._reset_backend_estimator()
+        self._plsregression.fit(X, Y)
+
     def _score(self, X, Y, sample_weight=None):
         # this method is called by the abstract class score.
         # Input X, Y, sample_weights are np.ndarray

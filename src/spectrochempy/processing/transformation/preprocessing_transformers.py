@@ -439,6 +439,37 @@ class BasePreprocessor:
             f"{owner} {action} dataset is incompatible with fit(): {reason}."
         )
 
+    def _learns_from_data(self, dataset, sample_dim):
+        r"""
+        Return whether a transformed observation can depend on other observations.
+
+        ``False`` means that fitting learns no population statistics and that each
+        observation is transformed from its own values only. Applying such a step
+        once to every observation then gives the same rows as fitting and applying
+        it again on any subset.
+        """
+        return True
+
+    def _prepare_array(self, dataset, axis):
+        r"""
+        Prepare the private array kernels for the geometry of *dataset*.
+
+        *axis* is 0 when the step's dimension is the observation dimension of
+        row-oriented arrays, 1 when it is the feature dimension, and `None` for a
+        step without dimension. Return the dataset geometry seen by the next step,
+        or `None` when ``_fit_array`` and ``_transform_array`` cannot reproduce
+        ``fit`` and ``transform`` for this configuration.
+        """
+
+    @staticmethod
+    def _resolved_dim_name(dataset, dim):
+        r"""Return the dimension name that *dim* selects on *dataset*, or `None`."""
+        try:
+            _, dim_name = dataset.get_axis(dim)
+        except Exception:
+            return None
+        return str(dim_name)
+
     def _fit(self, dataset):
         raise NotImplementedError("Subclasses must implement _fit().")
 
@@ -485,15 +516,24 @@ class CenterTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        self.mean_ = np.ma.mean(dataset.masked_data, axis=axis, keepdims=True)
+        self._fit_array(dataset.masked_data, axis)
+
+    def _fit_array(self, data, axis):
+        self.mean_ = np.ma.mean(data, axis=axis, keepdims=True)
 
     def _transform(self, dataset):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        self._set_data(new, dataset.masked_data - self.mean_)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"CenterTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return data - self.mean_
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 0 else None
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -542,7 +582,9 @@ class AutoscaleTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        data = dataset.masked_data
+        self._fit_array(dataset.masked_data, axis)
+
+    def _fit_array(self, data, axis):
         self.mean_ = np.ma.mean(data, axis=axis, keepdims=True)
         self.std_ = np.ma.std(data, axis=axis, keepdims=True)
 
@@ -550,11 +592,16 @@ class AutoscaleTransformer(BasePreprocessor):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        data = dataset.masked_data
-        std_safe = np.where(self.std_ == 0, 1, self.std_)
-        self._set_data(new, (data - self.mean_) / std_safe)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"AutoscaleTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        std_safe = np.where(self.std_ == 0, 1, self.std_)
+        return (data - self.mean_) / std_safe
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 0 else None
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -603,6 +650,9 @@ class SNVTransformer(AutoscaleTransformer):
         _, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
 
+    def _fit_array(self, data, axis):
+        pass
+
     def _transform(self, dataset):
         new = dataset.copy()
         axis, dim_name = dataset.get_axis(self.dim)
@@ -611,13 +661,22 @@ class SNVTransformer(AutoscaleTransformer):
                 "SNVTransformer transform dimension is incompatible with fit(). "
                 "Refit the transformer after changing dimensions."
             )
-        data = dataset.masked_data
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
+        new.history = "SNVTransformer applied"
+        return new
+
+    def _transform_array(self, data, axis):
         mean = np.ma.mean(data, axis=axis, keepdims=True)
         std = np.ma.std(data, axis=axis, keepdims=True)
         std_safe = np.where(std == 0, 1, std)
-        self._set_data(new, (data - mean) / std_safe)
-        new.history = "SNVTransformer applied"
-        return new
+        return (data - mean) / std_safe
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 1 else None
+
+    def _learns_from_data(self, dataset, sample_dim):
+        dim_name = self._resolved_dim_name(dataset, self.dim)
+        return dim_name is None or dim_name == str(sample_dim)
 
     def _inverse_transform(self, dataset):
         raise SpectroChemPyError(
@@ -702,6 +761,11 @@ class NormalizeTransformer(BasePreprocessor):
             return
 
         self._record_fit_compatibility(dataset, axis, self._dim_name)
+        self._fit_array(data, axis)
+
+    def _fit_array(self, data, axis):
+        if self._sample_local_:
+            return
         params = self._normalization_parameters(data, axis)
         for name, value in params.items():
             setattr(self, name, value)
@@ -740,26 +804,46 @@ class NormalizeTransformer(BasePreprocessor):
                     "NormalizeTransformer transform dimension is incompatible with "
                     "fit(). Refit the transformer after changing dimensions."
                 )
-            params = self._normalization_parameters(data, axis)
-            norm = params.get("norm_")
-            dmin = params.get("dmin_")
-            drange = params.get("range_")
         else:
             self._check_fit_compatibility(dataset, axis, "transform")
-            norm = getattr(self, "norm_", None)
-            dmin = getattr(self, "dmin_", None)
-            drange = getattr(self, "range_", None)
 
-        if self.method in ("max", "sum", "vector"):
-            self._set_data(new, data / norm)
-        elif self.method == "minmax":
-            self._set_data(new, (data - dmin) / drange)
+        if self.method in ("max", "sum", "vector", "minmax"):
+            self._set_data(new, self._transform_array(data, axis))
 
         new.history = (
             f"NormalizeTransformer ({self.method}) applied on dimension "
             f"{self._dim_name}"
         )
         return new
+
+    def _transform_array(self, data, axis):
+        if self._sample_local_:
+            params = self._normalization_parameters(data, axis)
+            norm = params.get("norm_")
+            dmin = params.get("dmin_")
+            drange = params.get("range_")
+        else:
+            norm = getattr(self, "norm_", None)
+            dmin = getattr(self, "dmin_", None)
+            drange = getattr(self, "range_", None)
+        if self.method == "minmax":
+            return (data - dmin) / drange
+        return data / norm
+
+    def _prepare_array(self, dataset, axis):
+        if self.method not in ("max", "sum", "vector", "minmax"):
+            return None
+        dim_name = self._resolved_dim_name(dataset, self.dim)
+        if dim_name is None:
+            return None
+        self._sample_local_ = dim_name == "x"
+        if axis != (1 if self._sample_local_ else 0):
+            return None
+        return dataset
+
+    def _learns_from_data(self, dataset, sample_dim):
+        dim_name = self._resolved_dim_name(dataset, self.dim)
+        return dim_name != "x" or dim_name == str(sample_dim)
 
     def _inverse_transform(self, dataset):
         if self._sample_local_:
@@ -868,24 +952,54 @@ class MSCTransformer(BasePreprocessor):
         self._spectral_size_ = data.shape[spectral_axis]
         self._spectral_coord_ = self._coord_signature(dataset, self._spectral_dim_name_)
 
-        if self.reference is None:
-            ref = np.ma.mean(data, axis=axis)
-        else:
-            if hasattr(self.reference, "masked_data"):
-                ref = self.reference.masked_data
-                self._check_reference_coord_compatibility(dataset, self.reference)
-            else:
-                ref = np.ma.masked_invalid(np.ma.asarray(self.reference))
-            if ref.ndim != 1:
-                raise SpectroChemPyError("MSC reference must be a 1-D spectrum.")
-            if ref.size != data.shape[spectral_axis]:
-                raise SpectroChemPyError(
-                    f"MSC reference size ({ref.size}) does not match "
-                    f"dataset spectral size ({data.shape[spectral_axis]})."
-                )
+        if self.reference is not None:
+            self.reference_ = self._validated_reference(
+                dataset, data.shape[spectral_axis]
+            )
+        self._fit_array(data, axis)
 
-        self.reference_ = np.ma.array(ref, copy=True)
+    def _validated_reference(self, dataset, spectral_size):
+        if hasattr(self.reference, "masked_data"):
+            ref = self.reference.masked_data
+            self._check_reference_coord_compatibility(dataset, self.reference)
+        else:
+            ref = np.ma.masked_invalid(np.ma.asarray(self.reference))
+        if ref.ndim != 1:
+            raise SpectroChemPyError("MSC reference must be a 1-D spectrum.")
+        if ref.size != spectral_size:
+            raise SpectroChemPyError(
+                f"MSC reference size ({ref.size}) does not match "
+                f"dataset spectral size ({spectral_size})."
+            )
+        return np.ma.array(ref, copy=True)
+
+    def _fit_array(self, data, axis):
+        spectral_axis = 1 if axis == 0 else 0
+        if self.reference is None:
+            self.reference_ = np.ma.array(np.ma.mean(data, axis=axis), copy=True)
         self.a_, self.b_ = self._msc_coefficients(data, self.reference_, spectral_axis)
+
+    def _prepare_array(self, dataset, axis):
+        if axis != 0 or dataset.ndim != 2:
+            return None
+        if self.reference is None:
+            return dataset
+        try:
+            dataset_axis, _ = dataset.get_axis(self.dim)
+            spectral_axis = 1 - dataset_axis
+            self._spectral_dim_name_ = str(dataset.dims[spectral_axis])
+            self.reference_ = self._validated_reference(
+                dataset, dataset.shape[spectral_axis]
+            )
+        except Exception:
+            return None
+        return dataset
+
+    def _learns_from_data(self, dataset, sample_dim):
+        if self.reference is None:
+            return True
+        dim_name = self._resolved_dim_name(dataset, self.dim)
+        return dim_name != str(sample_dim)
 
     @staticmethod
     def _coord_signature(dataset, dim_name):
@@ -1027,12 +1141,16 @@ class MSCTransformer(BasePreprocessor):
             )
 
         spectral_axis = self._check_spectral_compatibility(dataset)
-
-        ref = self.reference_
-        a, b = self._msc_coefficients(data, ref, spectral_axis)
-        self._set_data(new, (data - a) / b)
+        self._set_data(new, self._transform_spectra(data, spectral_axis))
         new.history = f"MSCTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return self._transform_spectra(data, 1 if axis == 0 else 0)
+
+    def _transform_spectra(self, data, spectral_axis):
+        a, b = self._msc_coefficients(data, self.reference_, spectral_axis)
+        return (data - a) / b
 
     def _inverse_transform(self, dataset):
         raise SpectroChemPyError(
@@ -1082,7 +1200,9 @@ class ParetoScaleTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        data = dataset.masked_data
+        self._fit_array(dataset.masked_data, axis)
+
+    def _fit_array(self, data, axis):
         self.mean_ = np.ma.mean(data, axis=axis, keepdims=True)
         self.std_ = np.ma.std(data, axis=axis, keepdims=True)
 
@@ -1090,12 +1210,16 @@ class ParetoScaleTransformer(BasePreprocessor):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        data = dataset.masked_data
-
-        std_safe = np.where(self.std_ == 0, 1, self.std_)
-        self._set_data(new, (data - self.mean_) / np.sqrt(std_safe))
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"ParetoScaleTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        std_safe = np.where(self.std_ == 0, 1, self.std_)
+        return (data - self.mean_) / np.sqrt(std_safe)
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 0 else None
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -1106,7 +1230,7 @@ class ParetoScaleTransformer(BasePreprocessor):
         std_safe = np.where(self.std_ == 0, 1, self.std_)
         self._set_data(new, data * np.sqrt(std_safe) + self.mean_)
         new.history = (
-            f"ParetoScaleTransformer inverse applied on dimension " f"{self._dim_name}"
+            f"ParetoScaleTransformer inverse applied on dimension {self._dim_name}"
         )
         return new
 
@@ -1153,8 +1277,9 @@ class RangeScaleTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        data = dataset.masked_data
+        self._fit_array(dataset.masked_data, axis)
 
+    def _fit_array(self, data, axis):
         self.dmin_ = np.ma.min(data, axis=axis, keepdims=True)
         self.dmax_ = np.ma.max(data, axis=axis, keepdims=True)
         self.range_ = self.dmax_ - self.dmin_
@@ -1164,11 +1289,15 @@ class RangeScaleTransformer(BasePreprocessor):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        data = dataset.masked_data
-
-        self._set_data(new, data / self.range_)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"RangeScaleTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return data / self.range_
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 0 else None
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -1178,7 +1307,7 @@ class RangeScaleTransformer(BasePreprocessor):
 
         self._set_data(new, data * self.range_)
         new.history = (
-            f"RangeScaleTransformer inverse applied on dimension " f"{self._dim_name}"
+            f"RangeScaleTransformer inverse applied on dimension {self._dim_name}"
         )
         return new
 
@@ -1224,8 +1353,9 @@ class RobustScaleTransformer(BasePreprocessor):
         axis, self._dim_name = dataset.get_axis(self.dim)
         self._dim_name = str(self._dim_name)
         self._record_fit_compatibility(dataset, axis, self._dim_name)
-        data = dataset.masked_data
+        self._fit_array(dataset.masked_data, axis)
 
+    def _fit_array(self, data, axis):
         self.median_ = np.ma.median(data, axis=axis, keepdims=True)
         mad = np.ma.median(np.ma.abs(data - self.median_), axis=axis, keepdims=True)
         self.mad_ = mad * 1.4826
@@ -1235,11 +1365,15 @@ class RobustScaleTransformer(BasePreprocessor):
         new = dataset.copy()
         axis, _ = dataset.get_axis(self.dim)
         self._check_fit_compatibility(dataset, axis, "transform")
-        data = dataset.masked_data
-
-        self._set_data(new, (data - self.median_) / self.mad_)
+        self._set_data(new, self._transform_array(dataset.masked_data, axis))
         new.history = f"RobustScaleTransformer applied on dimension {self._dim_name}"
         return new
+
+    def _transform_array(self, data, axis):
+        return (data - self.median_) / self.mad_
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if axis == 0 else None
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
@@ -1249,7 +1383,7 @@ class RobustScaleTransformer(BasePreprocessor):
 
         self._set_data(new, data * self.mad_ + self.median_)
         new.history = (
-            f"RobustScaleTransformer inverse applied on dimension " f"{self._dim_name}"
+            f"RobustScaleTransformer inverse applied on dimension {self._dim_name}"
         )
         return new
 
@@ -1302,22 +1436,30 @@ class LogTransformer(BasePreprocessor):
 
     def _transform(self, dataset):
         new = dataset.copy()
-        data = dataset.masked_data
-
-        if self.method == "log1p":
-            self._set_data(new, np.log1p(data))
-            new.history = "LogTransformer (log1p) applied"
-        elif self.method == "log":
-            if np.any(data <= 0):
-                data = data + self.eps
-            self._set_data(new, np.log(data))
-            new.history = "LogTransformer (log) applied"
-        else:
+        if self.method not in ("log1p", "log"):
             raise SpectroChemPyError(
                 f"Unknown LogTransformer method '{self.method}'. "
                 f"Choose from 'log1p' or 'log'."
             )
+        self._set_data(new, self._transform_array(dataset.masked_data, None))
+        new.history = f"LogTransformer ({self.method}) applied"
         return new
+
+    def _fit_array(self, data, axis):
+        pass
+
+    def _transform_array(self, data, axis):
+        if self.method == "log1p":
+            return np.log1p(data)
+        if np.any(data <= 0):
+            data = data + self.eps
+        return np.log(data)
+
+    def _prepare_array(self, dataset, axis):
+        return dataset if self.method in ("log1p", "log") else None
+
+    def _learns_from_data(self, dataset, sample_dim):
+        return self.method != "log1p"
 
     def _inverse_transform(self, dataset):
         new = dataset.copy()
