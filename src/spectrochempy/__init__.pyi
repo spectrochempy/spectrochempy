@@ -15,12 +15,14 @@ __all__ = [
     "core",
     "extern",
     "ipython",
+    "iris",
     "nmr",
     "perkinelmer",
     "plotting",
     "plugins",
     "processing",
     "reporting",
+    "tensor",
     "testing",
     "utils",
 ]
@@ -427,5 +429,7 @@ to_xarray = NDDataset.to_xarray
 transpose = NDDataset.transpose
 
 from spectrochempy_carroucell import _namespace as carroucell  # type: ignore[import-not-found]
+from spectrochempy_iris import _namespace as iris  # type: ignore[import-not-found]
 from spectrochempy_nmr import _namespace as nmr  # type: ignore[import-not-found]
 from spectrochempy_perkinelmer import _namespace as perkinelmer  # type: ignore[import-not-found]
+from spectrochempy_tensor import _namespace as tensor  # type: ignore[import-not-found]

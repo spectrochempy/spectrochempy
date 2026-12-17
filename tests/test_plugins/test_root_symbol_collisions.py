@@ -189,7 +189,9 @@ def test_root_stub_reexports_match_importable_core_exports():
     assert reexports == _LAZY_IMPORTS | _PLOT_PROFILE_FUNCTIONS
 
 
-@pytest.mark.parametrize("namespace", ["carroucell", "nmr", "perkinelmer"])
+@pytest.mark.parametrize(
+    "namespace", ["carroucell", "iris", "nmr", "perkinelmer", "tensor"]
+)
 def test_root_stub_exposes_optional_namespace_without_reserving_it(namespace):
     stub = Path(scp.__file__).with_suffix(".pyi")
     declarations = ast.parse(stub.read_text(encoding="utf-8")).body
