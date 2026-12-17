@@ -13,7 +13,11 @@ from pathlib import Path
 excluded_packages = ["examples", "ci", "data", "lazyimport"]
 # These optional packages provide their own namespace stubs. Absolute imports
 # keep the aliases out of the runtime lazy loader's list of core submodules.
-_ROOT_PLUGIN_STUBS = {"nmr": "spectrochempy_nmr"}
+_ROOT_PLUGIN_STUBS = {
+    "carroucell": "spectrochempy_carroucell",
+    "nmr": "spectrochempy_nmr",
+    "perkinelmer": "spectrochempy_perkinelmer",
+}
 
 
 def extract_copyright_header(file_path):

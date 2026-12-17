@@ -10,11 +10,13 @@ __all__ = [
     "analysis",
     "api",
     "application",
+    "carroucell",
     "constraints",
     "core",
     "extern",
     "ipython",
     "nmr",
+    "perkinelmer",
     "plotting",
     "plugins",
     "processing",
@@ -424,4 +426,6 @@ to_reduced_units = NDDataset.to_reduced_units
 to_xarray = NDDataset.to_xarray
 transpose = NDDataset.transpose
 
+from spectrochempy_carroucell import _namespace as carroucell  # type: ignore[import-not-found]
 from spectrochempy_nmr import _namespace as nmr  # type: ignore[import-not-found]
+from spectrochempy_perkinelmer import _namespace as perkinelmer  # type: ignore[import-not-found]

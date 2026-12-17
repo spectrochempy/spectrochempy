@@ -38,6 +38,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Editors can complete ``scp.carroucell.read`` and ``scp.perkinelmer.read``
+  when the corresponding installed reader plugins provide type declarations
+  (:pr:`2170`).
 - Editors can complete ``scp.nmr`` when the installed NMR plugin supplies
   type declarations for that namespace (:pr:`2169`).
 - The root API type stub declares existing lazy exports such as ``PCA``,
