@@ -79,15 +79,22 @@ newS0
 # of absorbance and wavenumbers:
 
 # %% [markdown]
-# The writer preserves the numeric values it writes. It does not silently convert
-# wavelength to wavenumber or transmittance to absorbance. Current export support
-# is therefore limited to exact-scale JCAMP mappings:
+# The writer preserves the numeric scale. The precision of the file format
+# can change the last digits of the values. The writer does not silently
+# convert wavelength to wavenumber or transmittance to absorbance. Current
+# export support is limited to exact-scale JCAMP mappings:
 #
 # - x: `cm^-1`, `um`, `nm`, or no unit (`ARBITRARY UNITS`);
 # - y: `absorbance`, `transmittance`, or no unit (`ARBITRARY UNITS`).
 #
 # Other merely convertible or named arbitrary units are rejected until you
 # convert them explicitly before export.
+#
+# The comparison below expects finite values in the same units and pairs
+# them by sample position. The wavenumber comparison measures differences
+# in the coordinate values themselves. The helper ignores masks. The relative
+# difference excludes points where either value is zero and reports `nan` if no
+# other points are available. The absolute difference still includes those points.
 
 
 # %%
