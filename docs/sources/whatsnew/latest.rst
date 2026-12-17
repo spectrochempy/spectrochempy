@@ -719,7 +719,8 @@ Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Editors can complete ``scp.iris`` and ``scp.tensor`` with the corresponding
-  typed plugins installed. The IRIS short analysis names also resolve on first use\n  (:pr:`2171`).
+  typed plugins installed. The IRIS short analysis names also resolve on first use
+  (:pr:`2171`).
 - Editors can complete ``scp.carroucell.read`` and ``scp.perkinelmer.read``
   when the corresponding installed reader plugins provide type declarations
   (:pr:`2170`).
