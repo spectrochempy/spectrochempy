@@ -74,6 +74,31 @@ def test_workflow_exit_status(tmp_path, body, event, expected, windows_newlines)
             "CI_TIMING_FILE": str(tmp_path / "timings"),
         }
     )
+    if event == "pull_request":
+        git = shutil.which("git")
+        if git is None:
+            pytest.skip("The PR test step needs Git to classify changes")
+        selector = Path(".github/workflows/scripts/docs_execution_scope.sh")
+        (tmp_path / selector).parent.mkdir(parents=True)
+        shutil.copyfile(root / selector, tmp_path / selector)
+        subprocess.run([git, "init", "-q"], cwd=tmp_path, check=True)
+        subprocess.run(
+            [
+                git,
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=ci@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "synthetic PR",
+            ],
+            cwd=tmp_path,
+            check=True,
+        )
+        env.update(DOCS_PR_BASE="HEAD", DOCS_PR_HEAD="HEAD")
+
     result = subprocess.run(
         [bash, "-c", script],
         cwd=tmp_path,
