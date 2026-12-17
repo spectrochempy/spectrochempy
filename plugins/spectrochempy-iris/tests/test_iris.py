@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import warnings
+from importlib.metadata import EntryPoint
 from importlib.metadata import version
 
 import numpy as np
@@ -20,6 +21,10 @@ from spectrochempy.analysis._base._result import AnalysisResult
 from spectrochempy.api.plugins import PluginCapability
 from spectrochempy.api.plugins import PluginState
 from spectrochempy.api.plugins import check_plugin_compatibility
+from spectrochempy.plugins.manager import ENTRY_POINT_GROUP
+from spectrochempy.plugins.manager import PluginManager
+from spectrochempy.plugins.namespace import PluginNamespaceModule
+from spectrochempy.plugins.registry import PluginRegistry
 from spectrochempy.testing.plugins import PluginTestHarness
 from spectrochempy.utils.exceptions import NotFittedError
 
@@ -138,6 +143,25 @@ def test_package_namespace_uses_isolated_plugin_manager(monkeypatch):
     assert scp.iris.batch_iris is batch_iris_analysis
     assert scp.iris.compare_kernels is compare_kernel_models
     assert scp.iris.iris_report is iris_analysis_report
+
+
+@pytest.mark.parametrize("list_members", [False, True])
+def test_iris_namespace_short_names_on_first_use(monkeypatch, list_members):
+    entry_point = EntryPoint(
+        name="iris", value="spectrochempy_iris:IrisPlugin", group=ENTRY_POINT_GROUP
+    )
+    monkeypatch.setattr(
+        "importlib.metadata.entry_points",
+        lambda group=None: [entry_point] if group == ENTRY_POINT_GROUP else [],
+    )
+    registry = PluginRegistry()
+    manager = PluginManager(registry=registry)
+    iris = PluginNamespaceModule("iris", manager, registry)
+
+    if list_members:
+        assert {"batch_iris", "compare_kernels", "iris_report"} <= set(dir(iris))
+    else:
+        assert iris.batch_iris is batch_iris_analysis
 
 
 def test_iris_namespace_does_not_shadow_load_iris(monkeypatch):

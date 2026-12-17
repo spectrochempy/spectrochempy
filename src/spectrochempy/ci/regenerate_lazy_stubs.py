@@ -15,8 +15,10 @@ excluded_packages = ["examples", "ci", "data", "lazyimport"]
 # keep the aliases out of the runtime lazy loader's list of core submodules.
 _ROOT_PLUGIN_STUBS = {
     "carroucell": "spectrochempy_carroucell",
+    "iris": "spectrochempy_iris",
     "nmr": "spectrochempy_nmr",
     "perkinelmer": "spectrochempy_perkinelmer",
+    "tensor": "spectrochempy_tensor",
 }
 
 
