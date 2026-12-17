@@ -4,6 +4,7 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 import numpy as np
+import pytest
 
 from spectrochempy import NDDataset
 from spectrochempy.utils.compare import dict_compare
@@ -78,6 +79,18 @@ class TestDictCompare:
 
 
 class TestDifference:
+    @pytest.mark.parametrize(
+        "x, y, expected_absolute",
+        [([0.0, 0.0], [0.0, 0.0], 0.0), ([1.0, 0.0], [0.0, 2.0], 2.0)],
+    )
+    def test_relative_error_is_undefined_without_two_nonzero_values(
+        self, x, y, expected_absolute
+    ):
+        max_abs_error, max_rel_error = difference(NDDataset(x), NDDataset(y))
+
+        assert max_abs_error == expected_absolute
+        assert np.isnan(max_rel_error)
+
     def test_difference_calculations(self):
         # Create sample NDDatasets
         x = NDDataset([1.0, 2.0, 3.0, 4.0])

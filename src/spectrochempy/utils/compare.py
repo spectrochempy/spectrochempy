@@ -71,23 +71,31 @@ def dict_compare(d1, d2, check_equal_only=True):
 
 def difference(x, y):
     """
-    Calculate absolute and relative differences between two datasets.
+    Calculate the maximum absolute and relative difference of ``.data`` values.
+
+    Pair numeric values by array position. This helper does not convert
+    units, align coordinates or apply dataset masks.
 
     Parameters
     ----------
-    x, y : NDDataset
-        Datasets to compare
+    x, y : NDDataset or Coord
+        Objects with corresponding, nonempty arrays of finite values in the
+        same shape and units.
 
     Returns
     -------
     tuple
-        Maximum absolute error and maximum relative error
+        Maximum absolute error and maximum relative error. The relative error
+        is the larger of the two ratios to the absolute operand values at each
+        point where both operands are nonzero. It is NaN if no such points exist.
     """
     from numpy import abs
     from numpy import max
 
     nonzero = (x.data != 0) & (y.data != 0)
     error = abs(x.data - y.data)
+    if not nonzero.any():
+        return max(error), np.nan
     ax = abs(x.data)[nonzero]
     ay = abs(y.data)[nonzero]
     max_relative_error = max((error[nonzero] / ax, error[nonzero] / ay))
