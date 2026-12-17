@@ -50,6 +50,15 @@ Breaking Changes
 ~~~~~~~~~~~~~~~~
 .. Add here new breaking changes (do not delete this comment)
 
+- ``Coord`` rejects complex values with a ``TypeError`` when it is created,
+  assigned or produced by an operation. Complex coordinates were accepted
+  silently, although ``Coord.is_complex`` always reports ``False`` and several
+  functions rejected them later. Use their real or imaginary part instead.
+  When loading a native file, coordinates stored with a complex dtype are
+  converted to real if every imaginary part is exactly zero. For other complex
+  coordinates, open the file in 1.5.0rc3, choose the appropriate component,
+  and save a new file. Complex dataset values are preserved (:pr:`2160`).
+
 
 .. section
 

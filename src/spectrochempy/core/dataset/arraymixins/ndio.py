@@ -414,6 +414,19 @@ class NDIO(tr.HasTraits):
             coordset._references = val.get("references", {})
             return coordset
 
+        def restore_coord_values(value, name):
+            if np.iscomplexobj(value):
+                values = np.asarray(value)
+                if np.any(values.imag != 0):
+                    raise ValueError(
+                        f"Saved coordinate {name!r} contains nonzero or undefined "
+                        "imaginary values. Open the file with SpectroChemPy 1.5.0rc3 "
+                        "and explicitly select the appropriate coordinate component "
+                        "before saving a new file."
+                    )
+                return values.real.copy()
+            return value
+
         def item_to_attr(obj: Any, dic: dict[str, Any]) -> Any:
             restored_modified = None
             legacy_ignored_fields = {
@@ -444,6 +457,9 @@ class NDIO(tr.HasTraits):
 
                     if val is None:
                         pass
+
+                    elif isinstance(obj, Coord) and key == "_data":
+                        obj._data = restore_coord_values(val, dic.get("name"))
 
                     elif key == "_created" and isinstance(obj, NDDataset):
                         obj._created = val if val.tzinfo else val.replace(tzinfo=UTC)
@@ -520,7 +536,9 @@ class NDIO(tr.HasTraits):
                 if reference is True:
                     obj._remember_uniform_grid()
                 else:
-                    obj._uniform_grid = np.asarray(reference)
+                    obj._uniform_grid = np.asarray(
+                        restore_coord_values(reference, dic.get("name"))
+                    )
                     obj._uniform_grid.flags.writeable = False
                 # The serialized linear property reflects edits. Its private flag
                 # describes the reference grid when those edits are reverted.

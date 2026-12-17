@@ -13,6 +13,7 @@ from pint import Context
 
 from spectrochempy.application.application import debug_
 from spectrochempy.core.dataset.coord import Coord
+from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity, ur
 import spectrochempy.plugins.manager as manager_module
 from spectrochempy.plugins.manager import ENTRY_POINT_GROUP
@@ -736,3 +737,120 @@ def test_linear_construction_does_not_round_values_individually(monkeypatch):
     coord = Coord(values)
     assert coord.linear
     np.testing.assert_allclose(coord.data, np.around(values, 3))
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: Coord(np.arange(3.0) + 1j),
+        lambda: Coord(np.arange(3.0).astype(complex)),
+        lambda: Coord([1j, 2.0, 3.0]),
+        lambda: Coord([complex(0.0, np.nan), complex(1.0, np.nan)]),
+        lambda: Coord((np.arange(3.0) + 1j) * ur.s),
+        lambda: Coord(np.ma.array(np.arange(3.0) + 1j)),
+        lambda: Coord(NDDataset(np.arange(3.0) + 1j)),
+        lambda: Coord([1.0, 2.0, 5.0], dtype=complex),
+        lambda: Coord([1.0, 2.0], dtype=complex),
+        lambda: Coord([1.0, 2.0, 5.0]).astype(complex),
+        lambda: Coord(np.arange(3.0) + 1j, dtype=float),
+        lambda: Coord.linspace(0, 1j, 5),
+        lambda: Coord(size=3, increment=1j),
+        lambda: Coord([1.0, 2.0, 3.0]) * 1j,
+        lambda: np.sqrt(-Coord([1.0, 2.0, 3.0])),
+    ],
+    ids=[
+        "array",
+        "zero-imaginary",
+        "list",
+        "imaginary-nan",
+        "quantity",
+        "masked",
+        "dataset",
+        "complex-dtype",
+        "complex-dtype-two-points",
+        "astype",
+        "float-dtype",
+        "linspace",
+        "linear",
+        "operation",
+        "ufunc",
+    ],
+)
+def test_coord_rejects_complex_values(make):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        make()
+
+
+def test_coord_complex_assignment_keeps_previous_state():
+    coord = Coord([1.0, 2.0, 3.0], units="s", title="time")
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord.data = [1j, 2.0, 3.0]
+    assert_array_equal(coord.data, [1.0, 2.0, 3.0])
+    assert coord.units == ur.s
+    assert coord.title == "time"
+    assert not coord.is_complex
+
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord.data = (np.arange(3.0) + 1j) * ur.m
+    assert_array_equal(coord.data, [1.0, 2.0, 3.0])
+    assert coord.units == ur.s
+
+
+def test_dataset_complex_coordinate_assignment_keeps_previous_coordinate():
+    dataset = NDDataset(np.ones(3), coordset=[Coord([1.0, 2.0, 3.0], units="s")])
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        dataset.x = np.arange(3.0) + 1j
+    assert_array_equal(dataset.x.data, [1.0, 2.0, 3.0])
+    assert dataset.x.units == ur.s
+
+
+@pytest.mark.parametrize(
+    "index, value",
+    [
+        (0, np.complex128(1j)),
+        (slice(None), np.array([3 + 1j, 5 + 2j])),
+        (slice(None), np.array([3 + 0j, 5 + 0j], dtype=object) * ur.s),
+    ],
+)
+def test_coord_rejects_complex_indexed_assignment(index, value):
+    coord = Coord([1.0, 2.0], units="s")
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        coord[index] = value
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+
+
+@pytest.mark.parametrize("alias", ["m", "magnitude"])
+def test_coord_magnitude_alias_rejects_complex_before_cast(alias):
+    coord = Coord([1.0, 2.0], rounding=False)
+    values = np.array([np.complex128(8 + 9j), 2.0], dtype=object)
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        setattr(coord, alias, values)
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+
+
+@pytest.mark.parametrize("wrap", [np.asarray, np.ma.array, lambda x: x * ur.s])
+def test_coord_rejects_object_arrays_containing_complex_values(wrap):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        Coord(wrap(np.array([np.complex128(1j), 2.0], dtype=object)))
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Coord.linspace(1 + 2j, 3 + 4j, 3, dtype=float),
+        lambda: Coord.geomspace(1 + 2j, 3 + 4j, 3, dtype=float),
+        lambda: Coord.logspace(0, 3, 5, base=1j, dtype=float),
+        lambda: Coord.arange(0, 3, step=np.complex128(1 + 1j), dtype=float),
+    ],
+)
+def test_coord_factory_checks_values_before_numpy_cast(factory):
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        factory()
+
+
+def test_coord_fromiter_checks_only_consumed_elements():
+    values = iter([1.0, 2.0, np.complex128(1 + 2j)])
+    coord = Coord.fromiter(values, count=2)
+    np.testing.assert_array_equal(coord.data, [1.0, 2.0])
+    with pytest.raises(TypeError, match="Coordinates must be real"):
+        Coord.fromiter(values)

@@ -33,6 +33,25 @@ from spectrochempy.utils.typeutils import is_iterable
 from spectrochempy.utils.typeutils import is_number
 
 
+def _require_real_values(value):
+    """Check before NumPy can cast a complex value into a real buffer."""
+    if isinstance(value, Quantity):
+        value = value.magnitude
+    elif isinstance(value, NDArray):
+        value = value._data
+    if isinstance(value, (tuple, list)):
+        for item in value:
+            _require_real_values(item)
+    elif isinstance(value, np.ndarray) and value.dtype.kind == "O":
+        for item in np.asarray(value).flat:
+            _require_real_values(item)
+    elif np.iscomplexobj(value):
+        raise TypeError(
+            "Coordinates must be real: got complex values. "
+            "Use their real or imaginary part."
+        )
+
+
 # ======================================================================================
 # Coord
 # ======================================================================================
@@ -114,6 +133,12 @@ class Coord(NDMath, NDArray):
     size : `int` instance, optional
         The size of the axis. This is used to generate an evenly values spaced axis
         together with `offset` and `increment`.
+
+    Raises
+    ------
+    TypeError
+        If numeric coordinate values are provided and either the values or the
+        requested `dtype` are complex.
 
     See Also
     --------
@@ -279,9 +304,12 @@ class Coord(NDMath, NDArray):
                 ).reshape(data.shape)
         return data
 
+    def _set_data(self, data):
+        _require_real_values(data)
+        super()._set_data(data)
+
     @data.setter
     def data(self, data):
-        # set the data
         self._set_data(data)
         self._uniform_grid = None
         if (
@@ -310,6 +338,17 @@ class Coord(NDMath, NDArray):
             self.linearize(self._sigdigits)
             if self._linear:
                 return
+
+    @tr.validate("_data")
+    def _data_validate(self, proposal):
+        _require_real_values(proposal["value"])
+        data = super()._data_validate(proposal)
+        _require_real_values(data)
+        return data
+
+    def __setitem__(self, items, value):
+        _require_real_values(value)
+        return super().__setitem__(items, value)
 
     @property
     def default(self):

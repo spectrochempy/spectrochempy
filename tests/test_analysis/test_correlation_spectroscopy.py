@@ -4,7 +4,6 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 
-import warnings
 
 import numpy as np
 import pytest
@@ -376,24 +375,3 @@ def test_correlation_spectroscopy_uneven_spacing_approaches_dense_sampling():
     index_only_error = relative_error(index_only[1], dense.asynchronous.data)
     assert uneven_error < 0.2
     assert uneven_error < index_only_error / 3
-
-
-@pytest.mark.parametrize(
-    "perturbation",
-    [
-        [0.0 + 1.0j, 1.0 + 2.0j, 2.0 + 3.0j],
-        [complex(0.0, np.nan), complex(1.0, np.nan)],
-    ],
-    ids=["finite-complex", "imaginary-nan"],
-)
-def test_correlation_spectroscopy_rejects_complex_perturbation(perturbation):
-    dataset = NDDataset(np.arange(2 * len(perturbation)).reshape(-1, 2))
-    dataset.set_coordset(
-        y=Coord(perturbation, dtype="complex128", rounding=False),
-        x=Coord([1000.0, 1100.0]),
-    )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        with pytest.raises(ValueError, match="perturbation coordinate must be real"):
-            correlation_spectroscopy(dataset)

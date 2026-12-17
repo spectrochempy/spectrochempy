@@ -466,10 +466,6 @@ def test_coordinate_extent_ignores_non_finite_values():
             "first True; last False",
         ),
         (
-            scp.Coord([1 + 2j, 2 + 3j, 3 + 4j], rounding=False),
-            "first (1+2j); last (3+4j)",
-        ),
-        (
             scp.Coord(
                 np.array(
                     ["2025-01-01", "2025-02-01", "2025-03-01"], dtype="datetime64[D]"

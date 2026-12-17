@@ -108,6 +108,7 @@ class _from_numpy_method:
             # Delayed import to avoid circular reference
             from spectrochempy.core.dataset.basearrays.ndarray import NDArray
             from spectrochempy.core.dataset.coord import Coord
+            from spectrochempy.core.dataset.coord import _require_real_values
             from spectrochempy.core.dataset.nddataset import NDDataset
 
             method = self.method.__name__
@@ -159,9 +160,16 @@ class _from_numpy_method:
                     continue
                 if par.name == "dim" and par.default is None:
                     dim_pos = len(argpos)
-                argpos.append(
-                    args.pop(0) if args else kwargs.pop(par.name, par.default),
-                )
+                value = args.pop(0) if args else kwargs.pop(par.name, par.default)
+                if issubclass(klass, Coord) and par.name in {
+                    "start",
+                    "stop",
+                    "step",
+                    "base",
+                }:
+                    # NumPy factories may cast these values before building the Coord.
+                    _require_real_values(value)
+                argpos.append(value)
 
             # in principle args should be void at this point
             assert not args  # noqa: S101
@@ -2119,6 +2127,19 @@ class NDMath:
         array([       0,        1,        4,        9,       16])
 
         """
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+        from spectrochempy.core.dataset.coord import (
+            _require_real_values,  # noqa: PLC0415
+        )
+
+        if issubclass(cls, Coord):
+
+            def checked_items(items):
+                for item in items:
+                    _require_real_values(item)
+                    yield item
+
+            iterable = checked_items(iterable)
         return cls(np.fromiter(iterable, dtype=dtype, count=count), **kwargs)
 
     @_from_numpy_method
