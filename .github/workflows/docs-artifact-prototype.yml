@@ -6,7 +6,7 @@ on:
     - cron: "23 2 * * *"
   pull_request:
     branches: [master]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
@@ -14,6 +14,7 @@ permissions:
 jobs:
   scope:
     name: Select documentation build
+    if: github.event.action != 'labeled' || github.event.label.name == 'docs-full'
     runs-on: ubuntu-24.04
     outputs:
       execute: ${{ steps.scope.outputs.execute }}
@@ -24,12 +25,13 @@ jobs:
           persist-credentials: false
       - id: scope
         env:
+          FULL_DOCS: ${{ contains(github.event.pull_request.labels.*.name, 'docs-full') }}
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           execute=true
-          if [[ "$EVENT" == pull_request ]]; then
+          if [[ "$EVENT" == pull_request && "$FULL_DOCS" != true ]]; then
             execute=$(bash .github/workflows/scripts/docs_execution_scope.sh "$BASE" "$HEAD")
           fi
           echo "execute=$execute" >> "$GITHUB_OUTPUT"
