@@ -9,8 +9,12 @@ from numbers import Integral
 from numbers import Real
 
 import numpy as np
+import scipy.signal
 
+from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.processing.filter.filter import Filter
+from spectrochempy.processing.filter.filter import _detect_uniform_spacing
 from spectrochempy.processing.filter.filter import savgol
 from spectrochempy.processing.transformation.preprocessing_transformers import (
     BasePreprocessor,
@@ -64,6 +68,12 @@ class _SpectralPreprocessor(BasePreprocessor):
 
     def _inverse_transform(self, dataset):
         raise NotImplementedError("Spectral preprocessing has no inverse transform.")
+
+    def _learns_from_data(self, dataset, sample_dim):
+        return self.dim == str(sample_dim)
+
+    def _fit_array(self, data, axis):
+        pass
 
 
 class SpectralWindowTransformer(_SpectralPreprocessor):
@@ -142,6 +152,32 @@ class SpectralWindowTransformer(_SpectralPreprocessor):
 
     def _transform(self, dataset):
         return self._select(dataset, self._check_grid(dataset))
+
+    def _prepare_array(self, dataset, axis):
+        if axis != 1:
+            return None
+        try:
+            self._fit(dataset)
+            dataset_axis = dataset.dims.index(self.dim)
+            selected = self._select(dataset, dataset_axis)
+        except Exception:
+            return None
+        size = dataset.shape[dataset_axis]
+        other = "x" if self.dim == "y" else "y"
+        positions = NDDataset(
+            np.arange(size, dtype=float)[np.newaxis], dims=[other, self.dim]
+        )
+        positions.set_coordset(
+            {other: Coord([0.0]), self.dim: dataset.coord(self.dim).copy()}
+        )
+        kept = self._select(positions, 1).data[0].astype(int)
+        if not np.array_equal(kept, np.arange(kept[0], kept[0] + kept.size)):
+            return None
+        self._array_window_ = slice(int(kept[0]), int(kept[0]) + kept.size)
+        return selected
+
+    def _transform_array(self, data, axis):
+        return data[:, self._array_window_]
 
 
 class SavGolTransformer(_SpectralPreprocessor):
@@ -261,3 +297,75 @@ class SavGolTransformer(_SpectralPreprocessor):
             cval=self.cval,
             mask_policy=self.mask_policy,
         )
+
+    def _learns_from_data(self, dataset, sample_dim):
+        # Interpolated edges are fitted jointly for all spectra by one
+        # least-squares solve, whose rounding depends on the other spectra.
+        return self.mode == "interp" or super()._learns_from_data(dataset, sample_dim)
+
+    def _prepare_array(self, dataset, axis):
+        if axis != 1 or (self.mode == "interp" and self.mask_policy == "split"):
+            return None
+        try:
+            self._fit(dataset)
+            Filter(
+                method="savgol",
+                size=self.size,
+                order=self.order,
+                deriv=self.deriv,
+                delta=self.delta,
+                mode=self.mode,
+                cval=self.cval,
+                mask_policy=self.mask_policy,
+            )
+        except Exception:
+            return None
+        if self.delta is not None:
+            self._array_delta_ = self.delta
+        elif not self.deriv:
+            self._array_delta_ = 1.0
+        else:
+            delta, _ = _detect_uniform_spacing(dataset, dataset.dims.index(self.dim))
+            if delta is None:
+                return None
+            self._array_delta_ = delta
+        self._array_dimension_ = dataset.get_axis(self.dim, negative_axis=True)[1]
+        return dataset
+
+    def _transform_array(self, data, axis):
+        if self.mask_policy == "split":
+            return self._transform_rows(data)
+        return scipy.signal.savgol_filter(
+            data,
+            self.size,
+            self.order,
+            axis=axis,
+            deriv=self.deriv,
+            delta=self._array_delta_,
+            mode=self.mode,
+            cval=self.cval,
+        )
+
+    def _transform_rows(self, data):
+        output = np.empty_like(data)
+        size = data.shape[1]
+        for row in range(data.shape[0]):
+            try:
+                if not np.isfinite(data[row]).all():
+                    raise ValueError("requires finite data")
+                output[row] = scipy.signal.savgol_filter(
+                    data[row],
+                    self.size,
+                    self.order,
+                    axis=-1,
+                    deriv=self.deriv,
+                    delta=self._array_delta_,
+                    mode=self.mode,
+                    cval=self.cval,
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"savgol filter on dimension {self._array_dimension_!r}, "
+                    f"spectrum {(row,)}, segment [0:{size}): {exc}"
+                ) from exc
+        return output
