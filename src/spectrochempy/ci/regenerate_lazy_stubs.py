@@ -7,6 +7,7 @@
 
 import argparse
 import os
+import runpy
 from pathlib import Path
 
 excluded_packages = ["examples", "ci", "data", "lazyimport"]
@@ -49,8 +50,10 @@ def check_and_update_init_py(package_path):
     with open(init_py_path) as f:
         content = f.read()
 
-    # Check if lazy_loader is already imported and attach_stub is used
-    if "import lazy_loader" in content and "attach_stub" in content:
+    # Keep packages that already configure their lazy loader.
+    if "import lazy_loader" in content and (
+        "attach_stub(" in content or "_lazy_loader.attach(" in content
+    ):
         return False  # Already using lazy loading, no update needed
 
     # Extract existing copyright header
@@ -114,6 +117,25 @@ def should_skip_package(package_path):
         return True
 
     return False
+
+
+def _root_stub_reexports(package_path):
+    """Render importable Core symbols without importing SpectroChemPy."""
+    registry = package_path / "lazyimport"
+    api = runpy.run_path(str(registry / "api_methods.py"))["_LAZY_IMPORTS"]
+    profiles = runpy.run_path(str(registry / "plot_profile.py"))[
+        "_PLOT_PROFILE_FUNCTIONS"
+    ]
+    exports = sorted((api | profiles).items(), key=lambda item: (item[1], item[0]))
+    lines = []
+    for name, path in exports:
+        prefix = f"from .{path.removeprefix('spectrochempy.')} import "
+        alias = f"{name} as {name}"
+        if len(prefix + alias) <= 88:
+            lines.append(prefix + alias)
+        else:
+            lines.extend([prefix + "(", f"    {alias},", ")"])
+    return lines
 
 
 def generate_init_pyi(package_path):
@@ -198,6 +220,9 @@ def generate_init_pyi(package_path):
     # Add import statements
     for module in modules:
         content.append(f"from . import {module}")
+
+    if package_path.name == "spectrochempy":
+        content.extend(["", *_root_stub_reexports(package_path)])
 
     # Write the file
     with open(init_pyi_path, "w") as f:

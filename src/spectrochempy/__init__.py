@@ -53,11 +53,15 @@ This module serves as the main entry point for the SpectroChemPy package, provid
 
 import lazy_loader as _lazy_loader
 
+from spectrochempy.lazyimport.root_symbols import _submodule_names
+
 # --------------------------------------------------------------------------------------
 # Lazy loading of sub-packages
 # --------------------------------------------------------------------------------------
 # Store the original __getattr__ and __dir__ from lazy_loader
-original_getattr, original_dir, *_ = _lazy_loader.attach_stub(__name__, __file__)
+original_getattr, original_dir, *_ = _lazy_loader.attach(
+    __name__, submodules=_submodule_names()
+)
 
 # Dictionary mapping top-level objects to their module paths
 

@@ -21,11 +21,13 @@ Two complementary guarantees are tested:
   access always resolves a public core symbol first.
 """
 
+import ast
 import os
 import subprocess
 import sys
 import textwrap
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -35,6 +37,8 @@ from spectrochempy.core.io_namespaces import _CORE_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import _PLUGIN_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import _REJECTED_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import register_io_namespace
+from spectrochempy.lazyimport.api_methods import _LAZY_IMPORTS
+from spectrochempy.lazyimport.plot_profile import _PLOT_PROFILE_FUNCTIONS
 from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
 
 
@@ -172,12 +176,31 @@ def test_reserved_set_covers_plot_profiles():
     assert is_reserved_root_symbol("set_plot_profile")
 
 
+def test_root_stub_reexports_match_importable_core_exports():
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    reexports = {}
+    for node in ast.parse(stub.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                assert alias.name == alias.asname
+                assert alias.name not in reexports
+                reexports[alias.name] = f"spectrochempy.{node.module}"
+    assert reexports == _LAZY_IMPORTS | _PLOT_PROFILE_FUNCTIONS
+
+
 def test_dir_lists_lazy_core_symbols_without_loading():
     code = textwrap.dedent(
         """
         import sys
         import spectrochempy as scp
         from spectrochempy.lazyimport.root_symbols import reserved_root_symbols
+
+        lazy_modules = {
+            "spectrochempy.analysis.decomposition.pca",
+            "spectrochempy.analysis.curvefitting.optimize",
+            "spectrochempy.analysis.peakfinding.peakfinding",
+        }
+        assert lazy_modules.isdisjoint(sys.modules)
 
         def reject_discovery(*args, **kwargs):
             raise AssertionError("dir(scp) triggered plugin discovery")

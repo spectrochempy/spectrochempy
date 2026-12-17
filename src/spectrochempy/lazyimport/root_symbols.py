@@ -36,8 +36,7 @@ Sources of truth used:
   (``spectrochempy.lazyimport.plot_profile``) — plotting profile API;
 - ``_CORE_IO_NAMESPACES`` (``spectrochempy.core.io_namespaces``) — core I/O
   namespace names;
-- the public submodules declared in ``spectrochempy/__init__.pyi`` (the same
-  source that ``lazy_loader.attach_stub`` parses at import time).
+- the public submodules declared in ``spectrochempy/__init__.pyi``.
 """
 
 from __future__ import annotations
@@ -52,12 +51,13 @@ from spectrochempy.lazyimport.plot_profile import _PLOT_PROFILE_FUNCTIONS
 _ROOT_STUB = Path(__file__).resolve().parent.parent / "__init__.pyi"
 
 
+@functools.lru_cache(maxsize=1)
 def _submodule_names() -> frozenset[str]:
     """
     Return the public submodule names declared in the root stub.
 
-    The stub is the same source that ``lazy_loader.attach_stub`` uses at
-    import time, so the result never diverges from the runtime module list.
+    The root lazy loader uses these names to resolve submodules. Re-exports
+    of individual objects in the stub describe the separate root registry.
     """
     import ast
 
