@@ -14,6 +14,7 @@ __all__ = [
     "core",
     "extern",
     "ipython",
+    "nmr",
     "plotting",
     "plugins",
     "processing",
@@ -422,3 +423,5 @@ to_netcdf = NDDataset.to_netcdf
 to_reduced_units = NDDataset.to_reduced_units
 to_xarray = NDDataset.to_xarray
 transpose = NDDataset.transpose
+
+from spectrochempy_nmr import _namespace as nmr  # type: ignore[import-not-found]

@@ -189,6 +189,21 @@ def test_root_stub_reexports_match_importable_core_exports():
     assert reexports == _LAZY_IMPORTS | _PLOT_PROFILE_FUNCTIONS
 
 
+def test_root_stub_exposes_nmr_without_reserving_its_namespace():
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    declarations = ast.parse(stub.read_text(encoding="utf-8")).body
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module == "spectrochempy_nmr"
+        and any(
+            alias.name == "_namespace" and alias.asname == "nmr" for alias in node.names
+        )
+        for node in declarations
+    )
+    assert not is_reserved_root_symbol("nmr")
+
+
 def test_root_stub_aliases_match_dataset_method_exports():
     stub = Path(scp.__file__).with_suffix(".pyi")
     methods = {}

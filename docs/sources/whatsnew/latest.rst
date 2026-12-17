@@ -718,6 +718,8 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Editors can complete ``scp.nmr`` when the installed NMR plugin supplies
+  type declarations for that namespace.
 - The root API type stub declares existing lazy exports such as ``PCA``,
   ``Optimize`` and ``find_peaks`` for editor completion (:pr:`2167`).
 - Root exports backed by ``NDDataset`` methods, such as ``scp.sort`` and
