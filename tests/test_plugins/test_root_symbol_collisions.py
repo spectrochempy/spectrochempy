@@ -38,6 +38,7 @@ from spectrochempy.core.io_namespaces import _PLUGIN_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import _REJECTED_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import register_io_namespace
 from spectrochempy.lazyimport.api_methods import _LAZY_IMPORTS
+from spectrochempy.lazyimport.dataset_methods import _LAZY_DATASETS_IMPORTS
 from spectrochempy.lazyimport.plot_profile import _PLOT_PROFILE_FUNCTIONS
 from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
 
@@ -186,6 +187,30 @@ def test_root_stub_reexports_match_importable_core_exports():
                 assert alias.name not in reexports
                 reexports[alias.name] = f"spectrochempy.{node.module}"
     assert reexports == _LAZY_IMPORTS | _PLOT_PROFILE_FUNCTIONS
+
+
+def test_root_stub_aliases_match_dataset_method_exports():
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    methods = {}
+    for node in ast.parse(stub.read_text(encoding="utf-8")).body:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "NDDataset"
+        ):
+            (target,) = node.targets
+            assert isinstance(target, ast.Name)
+            assert target.id not in methods
+            methods[target.id] = node.value.attr
+    expected = (
+        _LAZY_DATASETS_IMPORTS.keys()
+        - _LAZY_IMPORTS.keys()
+        - _PLOT_PROFILE_FUNCTIONS.keys()
+    )
+    assert methods == {name: name for name in expected}
+    for name in methods:
+        assert getattr(scp, name) is getattr(scp.NDDataset, name)
 
 
 def test_dir_lists_lazy_core_symbols_without_loading():

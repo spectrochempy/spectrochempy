@@ -40,6 +40,8 @@ Bug Fixes
 
 - The root API type stub declares existing lazy exports such as ``PCA``,
   ``Optimize`` and ``find_peaks`` for editor completion (:pr:`2167`).
+- Root exports backed by ``NDDataset`` methods, such as ``scp.sort`` and
+  ``scp.to_xarray``, now appear in editor completion with their method signatures.
 
 - NumPy functions that require dimensionless or angular input now convert
   dataset values to the required scale before computing the result. For
