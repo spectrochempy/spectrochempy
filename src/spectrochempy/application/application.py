@@ -295,7 +295,7 @@ class SpectroChemPy(Application):
             context = get_context() if get_context is not None else None
             recorder = getattr(context, "log", None)
             if recorder is not None:
-                recorder(
+                recorder.append(
                     warnings.WarningMessage(
                         message, category, filename, lineno, file, line
                     )
