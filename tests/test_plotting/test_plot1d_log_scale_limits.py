@@ -1,6 +1,9 @@
 """Tests for automatic ordinate limits on logarithmic 1D plots."""
 
+import os
 import pickle
+import subprocess
+import sys
 import warnings
 
 import numpy as np
@@ -58,6 +61,7 @@ def test_log_scatter_limits_stay_finite_for_float64_extremes(values, clean_figur
         [1e-3, 1e308],
         [9.99e307, 9.999e307],
         [1.7e308, 1.71e308],
+        [1.7e308, 1.70000000000001e308],
     ],
 )
 def test_log_scatter_limits_render_for_wide_float_ranges(values, clean_figures):
@@ -82,8 +86,15 @@ def test_log_plot_figure_remains_pickleable(clean_figures):
         yscale="log", ylim=(0.1, 100.0), show=False
     )
 
-    # Round-trip only the figure created in this test.
-    pickle.loads(pickle.dumps(ax.figure))  # noqa: S301
+    process = subprocess.run(
+        [sys.executable, "-c", "import pickle, sys; pickle.load(sys.stdin.buffer)"],
+        input=pickle.dumps(ax.figure),
+        capture_output=True,
+        env=os.environ.copy(),
+        check=False,
+    )
+
+    assert process.returncode == 0, process.stderr.decode()
 
 
 def test_log_plot_keeps_padding_near_float64_max(clean_figures):
@@ -102,6 +113,24 @@ def test_log_scatter_single_point_uses_positive_finite_limits(clean_figures):
     assert 0 < lower < value < upper
     assert np.isfinite(upper)
     ax.figure.canvas.draw()
+
+
+def test_log_scatter_smallest_positive_single_point_has_distinct_limits(clean_figures):
+    value = np.finfo(float).smallest_subnormal
+    ax = scp.NDDataset([value]).plot_scatter(yscale="log", show=False)
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower <= value < upper
+    ax.figure.canvas.draw()
+
+
+def test_log_plot_multiple_keeps_single_point_series_visible(clean_figures):
+    datasets = [scp.NDDataset([1.0, 1.0]), scp.NDDataset([100.0])]
+    ax = scp.plot_multiple(datasets, method="scatter", yscale="log", show=False)
+
+    lower, upper = ax.get_ylim()
+    assert lower < 1.0
+    assert upper > 100.0
 
 
 def test_plot_scatter_accepts_iterator_for_ylim(clean_figures):

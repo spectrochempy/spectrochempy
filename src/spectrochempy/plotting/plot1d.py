@@ -123,24 +123,10 @@ def _plot_histogram(
 
 def _use_finite_log_locators(ax):
     """Avoid passing non-finite log ticks to Matplotlib formatters."""
-    from matplotlib.ticker import LogLocator
+    from spectrochempy.plotting._log_locator import FiniteLogLocator
 
-    locator_class = globals().get("_FiniteLogLocator")
-    if locator_class is None:
-
-        class FiniteLogLocator(LogLocator):
-            def tick_values(self, vmin, vmax):
-                with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                    locations = super().tick_values(vmin, vmax)
-                return locations[np.isfinite(locations)]
-
-        FiniteLogLocator.__name__ = "_FiniteLogLocator"
-        FiniteLogLocator.__qualname__ = "_FiniteLogLocator"
-        globals()["_FiniteLogLocator"] = FiniteLogLocator
-        locator_class = FiniteLogLocator
-
-    ax.yaxis.set_major_locator(locator_class())
-    ax.yaxis.set_minor_locator(locator_class(subs=np.arange(2.0, 10.0)))
+    ax.yaxis.set_major_locator(FiniteLogLocator())
+    ax.yaxis.set_minor_locator(FiniteLogLocator(subs=np.arange(2.0, 10.0)))
 
 
 def _automatic_log_limits(data):
@@ -162,6 +148,11 @@ def _automatic_log_limits(data):
     limits = np.clip(limits, smallest_positive, float_limits.max)
     limits[0] = min(limits[0], values.min())
     limits[1] = max(limits[1], values.max())
+    if limits[0] == limits[1]:
+        if limits[1] < float_limits.max:
+            limits[1] = limits[1] * 2.0
+        else:
+            limits[0] = limits[0] / 2.0
     return limits
 
 
@@ -605,15 +596,21 @@ def plot_1D(dataset, method=None, **kwargs):
                 zl[-1] = max(zlim[-1], zl[-1])
                 zl[0] = min(zlim[0], zl[0])
 
-        if (
-            len(xdata) == 1
-            and not data_only
-            and explicit_zlim is None
-            and yscale == "log"
-        ):
-            zl = _automatic_log_limits(z.masked_data)
-            if zl is not None:
-                ax.set_ylim(zl)
+        if len(xdata) == 1:
+            if explicit_zlim is not None:
+                zl = list(explicit_zlim)
+            elif not data_only and yscale == "log":
+                zl = _automatic_log_limits(z.masked_data)
+                if zl is None:
+                    zl = list(ax.get_ylim())
+            else:
+                zl = list(ax.get_ylim())
+
+            multiplelines = 2 if kwargs.get("show_zero", False) else 1
+            if len(ax.lines) > multiplelines and not show_complex:
+                existing_zlim = ax.get_ylim()
+                zl[0] = min(existing_zlim[0], zl[0])
+                zl[1] = max(existing_zlim[1], zl[1])
 
         if data_only or len(xdata) == 1:
             xl = ax.get_xlim()
@@ -626,7 +623,7 @@ def plot_1D(dataset, method=None, **kwargs):
         if kwargs.get("x_reverse", kwargs.get("reverse", x.reversed if x else False)):
             xlim.reverse()
 
-        if data_only or len(xdata) == 1:
+        if data_only:
             zl = ax.get_ylim()
 
         zlim = list(explicit_zlim if explicit_zlim is not None else zl)
@@ -635,13 +632,16 @@ def plot_1D(dataset, method=None, **kwargs):
         zlim.sort()
 
         # set the limits
+        if yscale == "log":
+            ax.set_autoscaley_on(False)
+        ax.set_ylim(zlim)
+
         if not is_twinx:
             # when twin axes, we keep the setting of the first ax plotted
             ax.set_xlim(xlim)
         else:
             ax.tick_params("y", colors=color)
 
-        ax.set_ylim(zlim)
         if yscale == "log" and zlim[-1] > np.finfo(float).max / 10:
             from matplotlib.ticker import NullLocator
 
