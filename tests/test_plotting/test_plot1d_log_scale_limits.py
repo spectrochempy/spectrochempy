@@ -211,6 +211,19 @@ def test_log_plot_ignores_axes_relative_guide_data(clean_figures):
     assert upper < 1e-6
 
 
+def test_log_plot_ignores_external_axes_relative_guide_data(clean_figures):
+    _, ax = plt.subplots()
+    ax.axvline(0.5)
+    ax.axvspan(0.6, 0.7)
+    values = np.asarray([1e-8, 2e-8])
+    ax = scp.NDDataset(values).plot_scatter(ax=ax, yscale="log", show=False)
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < values.min()
+    assert upper > values.max()
+    assert upper < 1e-6
+
+
 def test_log_plot_on_external_axis_with_negative_data_has_no_warning(clean_figures):
     _, ax = plt.subplots()
     ax.plot([0.0, 1.0], [-2.0, -1.0])
@@ -222,6 +235,43 @@ def test_log_plot_on_external_axis_with_negative_data_has_no_warning(clean_figur
     lower, upper = ax.get_ylim()
     assert 0 < lower < 1e-8
     assert upper > 2e-8
+
+
+@pytest.mark.parametrize("artist", ["scatter", "bar", "horizontal_line"])
+def test_log_data_only_preserves_external_artists(clean_figures, artist):
+    _, ax = plt.subplots()
+    if artist == "scatter":
+        ax.scatter([0, 1], [100.0, 200.0])
+    elif artist == "bar":
+        ax.bar([0, 1], [1e-8, -2.0])
+    else:
+        ax.plot([0, 1], [-2.0, -1.0])
+        ax.axhline(1e-8)
+
+    ax = scp.NDDataset([100.0, 200.0]).plot_scatter(
+        ax=ax, yscale="log", data_only=True, show=False
+    )
+
+    lower, upper = ax.get_ylim()
+    assert lower < 100.0
+    assert upper > 200.0
+    if artist != "scatter":
+        assert lower < 1e-7
+
+
+def test_log_overlay_on_external_float64_extreme_axis_has_no_warning(clean_figures):
+    _, ax = plt.subplots()
+    ax.plot([0.0, 1.0], [10.0, np.finfo(float).max])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        ax = scp.NDDataset([100.0, 200.0]).plot_scatter(ax=ax, yscale="log", show=False)
+        ax.figure.canvas.draw()
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < 100.0
+    assert np.isfinite(upper)
+    assert upper >= np.finfo(float).max / 2
 
 
 def test_log_plot_preserves_positive_limits_from_existing_axis(clean_figures):

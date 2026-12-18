@@ -161,28 +161,12 @@ def _positive_log_plot_data(ax, data=None):
     values = []
     if data is not None:
         values.append(np.ma.asarray(data).compressed())
-    for line in ax.lines:
-        if line.get_transform() is not ax.transData:
-            continue
-        try:
-            data = np.ma.asarray(line.get_ydata(orig=True)).compressed()
-            data = np.asarray(data, dtype=float)
-        except (TypeError, ValueError):
-            continue
-        data = data[np.isfinite(data) & (data > 0)]
-        if data.size:
-            values.append(data)
-    for patch in ax.patches:
-        if (
-            patch.get_transform() is ax.transData
-            and hasattr(patch, "get_y")
-            and hasattr(patch, "get_height")
-        ):
-            values.append(
-                np.asarray(
-                    [patch.get_y(), patch.get_y() + patch.get_height()], dtype=float
-                )
-            )
+    data_min = ax.dataLim.minposy
+    data_max = ax.dataLim.ymax
+    if np.isfinite(data_min) and data_min > 0:
+        values.append(np.asarray([data_min]))
+    if np.isfinite(data_max) and data_max > 0:
+        values.append(np.asarray([data_max]))
     return np.concatenate(values) if values else np.asarray([])
 
 
@@ -464,8 +448,7 @@ def plot_1D(dataset, method=None, **kwargs):
                 ax = fig.add_subplot(1, 1, 1)
                 ax.name = "main"
 
-        has_previous_artists = bool(ax.lines or ax.patches)
-        previous_zlim = list(ax.get_ylim()) if has_previous_artists else None
+        previous_zlim = list(ax.get_ylim()) if not ax.get_autoscaley_on() else None
 
         # Other ax properties that can be passed as arguments
         # ------------------------------------------------------------------------
