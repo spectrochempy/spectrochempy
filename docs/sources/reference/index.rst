@@ -478,6 +478,7 @@ Scientific reporting
     :toctree: generated/
 
     reporting.FigureReference
+    reporting.as_markdown
     reporting.render_dataset_markdown
 
 
