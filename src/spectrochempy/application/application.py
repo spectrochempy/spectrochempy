@@ -52,8 +52,7 @@ def _install_warning_message_context():
                 not recording
                 and default_hook is not None
                 and warnings.showwarning is default_hook
-                and warnings.formatwarning
-                is getattr(warnings, "_formatwarning_orig", warnings.formatwarning)
+                and not _has_custom_warning_formatter()
             ):
                 method = _matplotlib_warning_method()
                 if method is not None:
@@ -85,6 +84,14 @@ def _current_warning_message(message, category, filename, lineno, file, line):
     ):
         return warning_message
     return warnings.WarningMessage(message, category, filename, lineno, file, line)
+
+
+def _has_custom_warning_formatter():
+    default_formatter = getattr(warnings, "_formatwarning_orig", None)
+    return (
+        default_formatter is not None
+        and warnings.formatwarning is not default_formatter
+    )
 
 
 __all__ = [
@@ -362,7 +369,7 @@ class SpectroChemPy(Application):
                         message, category, filename, lineno, file, line
                     )
                 )
-                return
+                return None
         else:
             context_recorder = getattr(recorder, "__self__", None)
             if isinstance(context_recorder, list):
@@ -371,7 +378,12 @@ class SpectroChemPy(Application):
                         message, category, filename, lineno, file, line
                     )
                 )
-                return
+                return None
+
+        if _has_custom_warning_formatter():
+            default_hook = getattr(warnings, "_showwarning_orig", None)
+            if default_hook is not None:
+                return default_hook(message, category, filename, lineno, file, line)
 
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 
@@ -413,6 +425,7 @@ class SpectroChemPy(Application):
         with self._fmtcontext():
             self._formatter(message)
             self.log.warning(log_message, extra=extra)
+        return None
 
     def _formatter(self, *args):
         # do not format if not DEBUG mod
@@ -540,7 +553,11 @@ class SpectroChemPy(Application):
             get_context = getattr(warnings, "_get_context", None)
             if get_context is not None:
                 recording = getattr(get_context(), "log", None) is not None
-        if warnings.showwarning is default_hook and not recording:
+        if (
+            warnings.showwarning is default_hook
+            and not recording
+            and not _has_custom_warning_formatter()
+        ):
             warnings.showwarning = self._custom_warning
 
     # ----------------------------------------------------------------------------------

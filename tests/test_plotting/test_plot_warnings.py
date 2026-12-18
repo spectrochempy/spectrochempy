@@ -99,13 +99,18 @@ def test_plot_preserves_restored_stdlib_warning_hook(warning_output, monkeypatch
     display.assert_called_once()
 
 
-def test_plot_preserves_host_warning_formatter(warning_output, monkeypatch):
-    default_hook = warnings._showwarning_orig
+@pytest.mark.parametrize("restore_stdlib_hook", [False, True])
+def test_plot_preserves_host_warning_formatter(
+    warning_output, monkeypatch, restore_stdlib_hook
+):
+    hook = warnings._showwarning_orig if restore_stdlib_hook else app._custom_warning
     host_formatter = Mock(return_value="host warning formatting\n")
     stderr = io.StringIO()
-    monkeypatch.setattr(warnings, "showwarning", default_hook)
+    monkeypatch.setattr(warnings, "showwarning", hook)
     monkeypatch.setattr(warnings, "formatwarning", host_formatter)
     monkeypatch.setattr(sys, "stderr", stderr)
+    app._ensure_warning_hook()
+    assert warnings.showwarning is hook
 
     _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 
