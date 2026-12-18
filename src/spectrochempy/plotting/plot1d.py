@@ -528,11 +528,23 @@ def plot_1D(dataset, method=None, **kwargs):
                 xl = [xl[0] - inc, xl[1] + inc]
 
             # ordinates limits?
-            amp = np.ma.ptp(z.masked_data) / 50.0
-            zl = [
-                np.ma.min(z.masked_data) - amp,
-                np.ma.max(z.masked_data) + amp,
-            ]
+            if yscale == "log":
+                values = np.ma.asarray(z.masked_data).compressed()
+                values = values[np.isfinite(values) & (values > 0)]
+                if values.size:
+                    log_limits = np.log10([values.min(), values.max()])
+                    padding = max(np.ptp(log_limits) / 50.0, 0.02)
+                    zl = np.power(
+                        10.0, [log_limits[0] - padding, log_limits[1] + padding]
+                    )
+                else:
+                    zl = ax.get_ylim()
+            else:
+                amp = np.ma.ptp(z.masked_data) / 50.0
+                zl = [
+                    np.ma.min(z.masked_data) - amp,
+                    np.ma.max(z.masked_data) + amp,
+                ]
 
             # check if some data are not already present on the graph
             # and take care of their limits

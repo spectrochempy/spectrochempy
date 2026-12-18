@@ -68,11 +68,11 @@ rather than in the generated class summary. For example, ``dataset.savgol(...)``
 operation documented under :func:`savgol`; consult that function's reference
 for its parameters.
 
-Formatting dataset values
--------------------------
+Formatting array values
+-----------------------
 
-Use :meth:`NDDataset.to_string` to print values with a Python format
-specification. For example, after fitting an SVD model::
+Use :meth:`NDDataset.to_string` or :meth:`Coord.to_string` to print values
+with a Python format specification. For example, after fitting an SVD model::
 
     print("Explained variance:", svd.ev_ratio[:6].to_string(".3f"))
     print("Cumulated:", svd.ev_cum[:6].to_string(".3f"))
@@ -80,7 +80,13 @@ specification. For example, after fitting an SVD model::
 The ``.3f`` specification displays three decimal places, so small nonzero
 values can appear as ``0.000``. Use ``.3g`` for up to three significant digits
 or ``.3e`` for scientific notation with three decimal places. The method
-returns text and leaves the dataset unchanged.
+returns text and leaves the array unchanged. For example, format detected peak
+positions directly from their coordinate::
+
+    peak_positions = scp.Coord(
+        [2222.567, 2191.912], units="cm^-1", rounding=False
+    )
+    print("Peak positions / cm-1:", peak_positions.to_string(".1f"))
 
 To display the same formatted values as rich output in a notebook,
 embed the text in Markdown and pass it to :func:`reporting.as_markdown`::
@@ -97,6 +103,7 @@ report with dataset dimensions, coordinates and history, use
     :toctree: generated/
 
     NDDataset.to_string
+    Coord.to_string
 
 
 Coordinates-related objects
@@ -105,6 +112,9 @@ Coordinates-related objects
 `NDDataset` in `SpectroChemPy` in contrast to numpy nd-arrays can have coordinates for each dimension.
 The individual coordinates are represented by a specific object: `Coord`.
 All coordinates of a `NDDataset` are grouped in a particular object: `CoordSet`.
+
+Use :meth:`Coord.to_string` to format numeric coordinate values while
+preserving their units.
 
 .. autosummary::
     :nosignatures:
