@@ -53,14 +53,18 @@ def _plot_warning_context_is_suppressed():
 
 def _set_plot_warning_figure(figure):
     """Associate finalization warnings with the figure hierarchy being rendered."""
-    if isinstance(figure, dict):
-        figure = figure.get("fig")
-    elif hasattr(figure, "figure"):
-        figure = figure.figure
     figures = []
-    while figure is not None and not any(parent is figure for parent in figures):
-        figures.append(figure)
-        figure = getattr(figure, "_parent", None)
+    candidates = figure if isinstance(figure, (list, tuple, set)) else (figure,)
+    for candidate in candidates:
+        if isinstance(candidate, dict):
+            candidate = candidate.get("fig")
+        elif hasattr(candidate, "figure"):
+            candidate = candidate.figure
+        while candidate is not None and not any(
+            parent is candidate for parent in figures
+        ):
+            figures.append(candidate)
+            candidate = getattr(candidate, "_parent", None)
     _plot_figure.set(tuple(figures))
 
 

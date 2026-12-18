@@ -158,6 +158,15 @@ def plot_dataset_impl(
             # Register a supplied axes before rendering: shared-axis updates can
             # synchronously redraw other figures while the renderer is active.
             _set_plot_warning_figure(kwargs["ax"])
+        elif not kwargs.get("clear", True):
+            # The core renderer reuses pyplot's current figure for clear=False.
+            import matplotlib.pyplot as plt
+
+            if plt.get_fignums():
+                figure = plt.gcf()
+                # Axes may belong to a nested SubFigure; include each axes'
+                # figure hierarchy as well as the root pyplot figure.
+                _set_plot_warning_figure([figure, *figure.get_axes()])
         if render_method is None:
             ax = plot_func(dataset, **kwargs)
         else:

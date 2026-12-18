@@ -152,16 +152,25 @@ def test_axisartist_export_warning_keeps_plot_context(warning_output, tmp_path):
     display.assert_called_once()
 
 
+@pytest.mark.parametrize("explicit_ax", [False, True])
+@pytest.mark.parametrize("nested_figure", [False, True])
 def test_shared_axis_redraw_warning_keeps_original_figure_attribution(
-    warning_output,
+    warning_output, explicit_ax, nested_figure
 ):
     display, _, journal = warning_output
-    old_figure, old_axes = plt.subplots()
-    _, plot_axes = plt.subplots()
+    _, old_axes = plt.subplots()
+    plot_figure = plt.figure()
+    if nested_figure:
+        plot_axes = plot_figure.subfigures(1, 1).subplots()
+    else:
+        plot_axes = plot_figure.subplots()
     plot_axes.sharex(old_axes)
     old_axes.set_title("\U0010ffff")
 
-    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(ax=plot_axes, clear=False, show=False)
+    kwargs = {"clear": False, "show": False}
+    if explicit_ax:
+        kwargs["ax"] = plot_axes
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(**kwargs)
 
     assert "Glyph 1114111" in journal.getvalue()
     assert "SpectroChemPy · Plot (scatter)" not in journal.getvalue()
