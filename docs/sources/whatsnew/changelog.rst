@@ -20,7 +20,7 @@ New Features
 .. Add here new public features (do not delete this comment)
 
 - Added ``NDDataset.to_string()`` to display dataset values with a Python
-  format specification while preserving their stored precision.
+  format specification while preserving their stored precision (:pr:`2178`).
 - Added ``integrate`` to integrate spectra at exact physical bounds while
   retaining dimensions such as pressure or time, including repeated
   coordinates. Its result exposes the area dataset, per-profile validity
