@@ -1966,6 +1966,65 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
                 "https://en.wikipedia.org/wiki/tr.List_of_tz_database_time_zones ",
             ) from e
 
+    def to_string(self, format_spec: str = "") -> str:
+        """
+        Format the dataset values as plain text for display.
+
+        Parameters
+        ----------
+        format_spec : str, optional
+            Python format specification applied to each unmasked value.
+            Use ``.3f`` for three decimal places, ``.3g`` for up to three
+            significant digits, or ``.3e`` for scientific notation with three
+            decimal places. The empty specification uses each value's default
+            format.
+
+        Returns
+        -------
+        str
+            All values in a bracketed array layout, or a single value for a
+            scalar dataset. Masked values appear as ``--`` and units appear once
+            as a suffix when they have a symbol. A dataset without data is
+            displayed as ``[]``.
+
+        See Also
+        --------
+        reporting.as_markdown : Display existing Markdown text in a notebook.
+        to_markdown_report : Render a scientific Markdown report on the dataset.
+
+        Notes
+        -----
+        Formatting leaves the dataset unchanged. Fixed-point formatting can
+        display very small nonzero values as ``0.000``. NaN and infinity follow
+        Python's formatting rules. The format specification must be supported
+        by the dtype of the displayed values.
+
+        Examples
+        --------
+        >>> dataset = scp.NDDataset([12.34567, 0.000012345], units="percent")
+        >>> print(dataset.to_string(".3f"))
+        [12.346 0.000] %
+        """
+        data = self.masked_data
+        if data is None:
+            data = np.empty(0)
+
+        def format_value(value):
+            return "--" if value is np.ma.masked else format(value, format_spec)
+
+        if data.ndim == 0:
+            values = format_value(data[()])
+        else:
+            values = np.array2string(
+                data,
+                formatter={"all": format_value},
+                threshold=data.size,
+                max_line_width=150,
+                legacy=False,
+            )
+        units = f"{self.units:~P}" if self.has_units else ""
+        return f"{values} {units}" if units else values
+
     def to_markdown_report(self, *, title, metadata=(), figures=()):
         """
         Render this dataset as a deterministic scientific Markdown report.

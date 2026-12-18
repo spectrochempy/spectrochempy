@@ -68,6 +68,36 @@ rather than in the generated class summary. For example, ``dataset.savgol(...)``
 operation documented under :func:`savgol`; consult that function's reference
 for its parameters.
 
+Formatting dataset values
+-------------------------
+
+Use :meth:`NDDataset.to_string` to print values with a Python format
+specification. For example, after fitting an SVD model::
+
+    print("Explained variance:", svd.ev_ratio[:6].to_string(".3f"))
+    print("Cumulated:", svd.ev_cum[:6].to_string(".3f"))
+
+The ``.3f`` specification displays three decimal places, so small nonzero
+values can appear as ``0.000``. Use ``.3g`` for up to three significant digits
+or ``.3e`` for scientific notation with three decimal places. The method
+returns text and leaves the dataset unchanged.
+
+To display the same formatted values as rich output in a notebook,
+embed the text in Markdown and pass it to :func:`reporting.as_markdown`::
+
+    values = svd.ev_ratio[:6].to_string(".3f")
+    scp.reporting.as_markdown(f"**Explained variance:** `{values}`")
+
+``as_markdown()`` displays the Markdown supplied to it. For a scientific
+report with dataset dimensions, coordinates and history, use
+:meth:`NDDataset.to_markdown_report`.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    NDDataset.to_string
+
 
 Coordinates-related objects
 ===========================
