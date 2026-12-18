@@ -10,11 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 _plot_method = ContextVar("spectrochempy_plot_method", default=None)
-_warning_modules = (
-    "warnings",
-    "_py_warnings",
-    "spectrochempy.application.application",
-)
+_warning_modules = ("warnings", "_py_warnings")
 
 
 @contextmanager
@@ -51,7 +47,14 @@ def _matplotlib_warning_method():
         return None
 
     frame = sys._getframe(2)
-    while frame is not None and frame.f_globals.get("__name__") in _warning_modules:
+    while frame is not None:
+        module = frame.f_globals.get("__name__")
+        is_context_wrapper = (
+            module == "spectrochempy.application.application"
+            and frame.f_code.co_name == "show_warning_message"
+        )
+        if module not in _warning_modules and not is_context_wrapper:
+            break
         frame = frame.f_back
     if frame is None:
         return None
