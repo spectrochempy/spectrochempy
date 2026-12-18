@@ -21,7 +21,7 @@ New Features
 
 - Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
   method and show a contextual warning in Jupyter. The original warning
-  remains available to Python warnings filters and capture.
+  remains available to Python warnings filters and capture (:pr:`2177`).
 - Jupyter displays a single warning with the data origin and reason when an
   import keeps incompatible datasets separate. The warning also includes a
   plain-text representation (:pr:`2175`).
