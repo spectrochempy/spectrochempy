@@ -553,6 +553,9 @@ def plot_1D(dataset, method=None, **kwargs):
         # axis
         # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
+        if yscale == "log":
+            ax.set_autoscaley_on(False)
+
         explicit_zlim = kwargs.get("zlim")
         if explicit_zlim is None:
             explicit_zlim = kwargs.get("ylim")
@@ -632,8 +635,6 @@ def plot_1D(dataset, method=None, **kwargs):
         zlim.sort()
 
         # set the limits
-        if yscale == "log":
-            ax.set_autoscaley_on(False)
         ax.set_ylim(zlim)
 
         if not is_twinx:

@@ -105,14 +105,16 @@ def test_log_plot_keeps_padding_near_float64_max(clean_figures):
     ax.figure.canvas.draw()
 
 
-def test_log_scatter_single_point_uses_positive_finite_limits(clean_figures):
-    value = 1.7e308
-    ax = scp.NDDataset([value]).plot_scatter(yscale="log", show=False)
+@pytest.mark.parametrize("value", [1.7e308, np.finfo(float).max])
+def test_log_scatter_single_point_uses_positive_finite_limits(value, clean_figures):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        ax = scp.NDDataset([value]).plot_scatter(yscale="log", show=False)
+        ax.figure.canvas.draw()
 
     lower, upper = ax.get_ylim()
-    assert 0 < lower < value < upper
+    assert 0 < lower < value <= upper
     assert np.isfinite(upper)
-    ax.figure.canvas.draw()
 
 
 def test_log_scatter_smallest_positive_single_point_has_distinct_limits(clean_figures):
