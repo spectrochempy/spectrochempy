@@ -27,7 +27,6 @@ from spectrochempy.plotting.profile import ensure_plot_profile_loaded
 from spectrochempy.utils._plot_warnings import _plot_warning_context
 from spectrochempy.utils._plot_warnings import _set_plot_warning_figure
 from spectrochempy.utils.mplutils import _finalize_plot
-from spectrochempy.utils.mplutils import _resolve_save_figure
 
 # Track which aliases we've warned about (warn once per session)
 _WARNED_ALIASES = set()
@@ -148,8 +147,13 @@ def plot_dataset_impl(
             ax = plot_func(dataset, **kwargs)
         else:
             ax = plot_func(dataset, method=render_method, **kwargs)
-        _set_plot_warning_figure(_resolve_save_figure(ax))
+        _set_plot_warning_figure(ax)
         # Save and/or display the completed figure while preserving the plot context.
-        _finalize_plot(ax, show=show, output=output)
+        _finalize_plot(
+            ax,
+            show=show,
+            output=output,
+            preserve_warning_errors=True,
+        )
 
     return ax

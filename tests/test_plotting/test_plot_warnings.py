@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 
 import spectrochempy as scp
 from spectrochempy.application.application import app
+from spectrochempy.utils._plot_warnings import _plot_warning_context
 
 _LOG_LIMIT = "Attempt to set non-positive ylim on a log-scaled axis will be ignored."
 
@@ -147,6 +148,18 @@ def test_plot_map_return_dict_keeps_warning_context(warning_output, tmp_path):
     display.assert_called_once()
 
 
+def test_plot_map_return_dict_in_subfigure(warning_output):
+    figure = plt.figure()
+    axes = figure.subfigures(1, 1).subplots()
+
+    result = scp.NDDataset([[1.0, 2.0], [3.0, 4.0]]).plot_map(
+        ax=axes, return_dict=True, show=False
+    )
+
+    assert isinstance(result, dict)
+    assert result["fig"] is axes.figure
+
+
 def test_inline_show_warning_keeps_plot_context(tmp_path):
     script = r"""
 import matplotlib
@@ -218,6 +231,7 @@ assert stream.getvalue().count("SpectroChemPy · Plot (scatter) · Matplotlib") 
             "TMPDIR": str(tmp_path),
             "MPLCONFIGDIR": str(tmp_path / "mpl"),
             "SCP_CONFIG_HOME": str(tmp_path / "config"),
+            "DISPLAY": ":1",
         },
     )
 
@@ -346,7 +360,9 @@ def test_save_preserves_promoted_warning(composite, monkeypatch, tmp_path):
         warnings.filterwarnings("error", message=str(warning), category=UserWarning)
         destination = tmp_path / "figure.png"
         if composite:
-            with pytest.raises(OSError, match="Could not save the figure") as caught:
+            with _plot_warning_context("scatter"), pytest.raises(
+                OSError, match="Could not save the figure"
+            ) as caught:
                 _ = scp.plot_scree([60.0, 40.0], output=destination, show=False)
             assert isinstance(caught.value.__cause__, UserWarning)
             assert caught.value.__cause__ is warning

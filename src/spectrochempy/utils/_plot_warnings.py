@@ -28,15 +28,15 @@ def _plot_warning_context(method):
 
 def _set_plot_warning_figure(figure):
     """Associate finalization warnings with the figure hierarchy being rendered."""
+    if isinstance(figure, dict):
+        figure = figure.get("fig")
+    elif hasattr(figure, "figure"):
+        figure = figure.figure
     figures = []
     while figure is not None and not any(parent is figure for parent in figures):
         figures.append(figure)
         figure = getattr(figure, "_parent", None)
     _plot_figure.set(tuple(figures))
-
-
-def _plot_warning_context_active():
-    return _plot_method.get() is not None
 
 
 def _is_matplotlib_module(module):
