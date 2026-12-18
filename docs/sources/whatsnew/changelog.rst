@@ -20,7 +20,7 @@ New Features
 .. Add here new public features (do not delete this comment)
 
 - Added ``Coord.to_string()`` to format coordinate values with a Python format
-  specification while preserving their units.
+  specification while preserving their units (:pr:`2179`).
 - Added ``NDDataset.to_string()`` to display dataset values with a Python
   format specification while preserving their stored precision (:pr:`2178`).
 - Added ``integrate`` to integrate spectra at exact physical bounds while
@@ -54,7 +54,7 @@ Bug Fixes
 
 - Automatic vertical limits on logarithmic 1D plots now use positive finite
   values and multiplicative padding, avoiding non-positive limits for data
-  spanning several orders of magnitude.
+  spanning several orders of magnitude (:pr:`2179`).
 - Importing datasets now propagates merge warnings that Python warning filters
   turn into exceptions, including when reading a list of files or directories
   (:pr:`2174`).
