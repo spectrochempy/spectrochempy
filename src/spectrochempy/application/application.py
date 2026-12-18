@@ -52,6 +52,8 @@ def _install_warning_message_context():
                 not recording
                 and default_hook is not None
                 and warnings.showwarning is default_hook
+                and warnings.formatwarning
+                is getattr(warnings, "_formatwarning_orig", warnings.formatwarning)
             ):
                 method = _matplotlib_warning_method()
                 if method is not None:

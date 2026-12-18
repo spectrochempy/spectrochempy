@@ -25,6 +25,7 @@ from spectrochempy.plotting._methods import normalize_backend_method
 from spectrochempy.plotting.plot_setup import lazy_ensure_mpl_config
 from spectrochempy.plotting.profile import ensure_plot_profile_loaded
 from spectrochempy.utils._plot_warnings import _plot_warning_context
+from spectrochempy.utils._plot_warnings import _set_plot_warning_figure
 from spectrochempy.utils.mplutils import _finalize_plot
 
 # Track which aliases we've warned about (warn once per session)
@@ -146,6 +147,7 @@ def plot_dataset_impl(
             ax = plot_func(dataset, **kwargs)
         else:
             ax = plot_func(dataset, method=render_method, **kwargs)
+        _set_plot_warning_figure(ax.figure)
         # Save and/or display the completed figure while preserving the plot context.
         _finalize_plot(ax, show=show, output=output)
 

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 _plot_method = ContextVar("spectrochempy_plot_method", default=None)
+_plot_figure = ContextVar("spectrochempy_plot_figure", default=None)
 _warning_modules = ("warnings", "_py_warnings")
 
 
@@ -17,10 +18,17 @@ _warning_modules = ("warnings", "_py_warnings")
 def _plot_warning_context(method):
     """Keep the effective plotting method through synchronous finalization."""
     token = _plot_method.set(method)
+    figure_token = _plot_figure.set(None)
     try:
         yield
     finally:
+        _plot_figure.reset(figure_token)
         _plot_method.reset(token)
+
+
+def _set_plot_warning_figure(figure):
+    """Associate finalization warnings with the figure being rendered."""
+    _plot_figure.set(figure)
 
 
 def _is_matplotlib_module(module):
@@ -40,6 +48,8 @@ def _matplotlib_warning_method():
     method = _plot_method.get()
     if method is None:
         return None
+    plot_figure = _plot_figure.get()
+    inline_figure_verified = False
 
     frame = sys._getframe(2)
     while frame is not None:
@@ -61,7 +71,30 @@ def _matplotlib_warning_method():
         module = frame.f_globals.get("__name__")
         if not isinstance(module, str):
             break
-        if not (module.startswith("spectrochempy.") or _is_matplotlib_module(module)):
+        if (
+            plot_figure is not None
+            and module == "matplotlib.figure"
+            and frame.f_code.co_name == "draw"
+        ):
+            if frame.f_locals.get("self") is not plot_figure:
+                return None
+            inline_figure_verified = True
+        if (
+            plot_figure is not None
+            and module == "IPython.core.pylabtools"
+            and frame.f_code.co_name == "print_figure"
+        ):
+            if frame.f_locals.get("fig") is not plot_figure:
+                return None
+            inline_figure_verified = True
+        is_inline_module = module == "matplotlib_inline" or module.startswith(
+            ("matplotlib_inline.", "IPython.")
+        )
+        if not (
+            module.startswith("spectrochempy.")
+            or _is_matplotlib_module(module)
+            or (is_inline_module and inline_figure_verified)
+        ):
             break
         if (
             module == "spectrochempy.plotting.backends.matplotlib_backend"

@@ -99,6 +99,20 @@ def test_plot_preserves_restored_stdlib_warning_hook(warning_output, monkeypatch
     display.assert_called_once()
 
 
+def test_plot_preserves_host_warning_formatter(warning_output, monkeypatch):
+    default_hook = warnings._showwarning_orig
+    host_formatter = Mock(return_value="host warning formatting\n")
+    stderr = io.StringIO()
+    monkeypatch.setattr(warnings, "showwarning", default_hook)
+    monkeypatch.setattr(warnings, "formatwarning", host_formatter)
+    monkeypatch.setattr(sys, "stderr", stderr)
+
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+
+    host_formatter.assert_called_once()
+    assert "host warning formatting" in stderr.getvalue()
+
+
 def test_plot_export_warning_keeps_plot_context(warning_output, tmp_path):
     display, _, journal = warning_output
     output = tmp_path / "missing-glyph.png"
@@ -111,6 +125,35 @@ def test_plot_export_warning_keeps_plot_context(warning_output, tmp_path):
     assert "Glyph 1114111" in journal.getvalue()
     assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
     display.assert_called_once()
+
+
+def test_inline_show_warning_keeps_plot_context(tmp_path):
+    script = r"""
+import matplotlib
+matplotlib.interactive(False)
+from IPython.core.interactiveshell import InteractiveShell
+shell = InteractiveShell.instance()
+import spectrochempy as scp
+from spectrochempy.application.application import app
+app.get_ipython = lambda: None
+stream = next(h for h in app.log.handlers if h.name == "string").stream
+_ = scp.NDDataset([1.0, 2.0]).plot_scatter(title="\U0010ffff", show=True)
+assert "SpectroChemPy · Plot (scatter) · Matplotlib" in stream.getvalue()
+assert stream.getvalue().count("SpectroChemPy · Plot (scatter) · Matplotlib") == 1
+assert stream.getvalue().count("Glyph 1114111") >= 1
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        check=True,
+        env={
+            **os.environ,
+            "TMPDIR": str(tmp_path),
+            "MPLCONFIGDIR": str(tmp_path / "mpl"),
+            "MPLBACKEND": "module://matplotlib_inline.backend_inline",
+            "IPYTHONDIR": str(tmp_path / "ipython"),
+            "SCP_CONFIG_HOME": str(tmp_path / "config"),
+        },
+    )
 
 
 def test_plain_warning_debug_origin_is_preserved(warning_output):
