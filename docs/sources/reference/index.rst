@@ -769,6 +769,8 @@ Integration
     :nosignatures:
     :toctree: generated/
 
+    integrate
+    IntegrationResult
     trapezoid
     simpson
     integrate_region

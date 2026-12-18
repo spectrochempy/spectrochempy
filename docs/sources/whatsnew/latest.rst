@@ -292,6 +292,11 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Added ``integrate`` to integrate spectra at exact physical bounds while
+  retaining dimensions such as pressure or time, including repeated
+  coordinates. Its result exposes the area dataset, per-profile validity
+  and optional standard uncertainty from a supplied noise level or a
+  disjoint background.
 - Jupyter displays a single warning with the data origin and reason when an
   import keeps incompatible datasets separate. The warning also includes a
   plain-text representation (:pr:`2175`).

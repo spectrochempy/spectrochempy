@@ -7,11 +7,13 @@
 # ruff: noqa
 
 __all__ = [
+    "exact",
     "integrate",
     "region",
     "regions",
 ]
 
+from . import exact
 from . import integrate
 from . import region
 from . import regions
