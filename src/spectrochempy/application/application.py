@@ -113,6 +113,23 @@ def get_log_dir():
 # ======================================================================================
 # Application
 # ======================================================================================
+class _ConsoleHandler(logging.StreamHandler):
+    """Render import warnings after the console's level and filters have run."""
+
+    def emit(self, record):
+        message = getattr(record, "scp_import_warning", None)
+        if message is not None and getattr(get_ipython(), "kernel", None) is not None:
+            from spectrochempy.application.jupyter import _display_import_warning
+
+            try:
+                _display_import_warning(message)
+            except Exception:
+                # A disconnected frontend must not interrupt a successful read.
+                super().emit(record)
+            return
+        super().emit(record)
+
+
 class SpectroChemPy(Application):
     """
     SpectroChemPy is the main class, containing most of the setup.
@@ -168,6 +185,9 @@ class SpectroChemPy(Application):
     logging_config = tr.Dict(
         {
             "handlers": {
+                "console": {
+                    "class": "spectrochempy.application.application._ConsoleHandler",
+                },
                 "string": {
                     "class": "logging.StreamHandler",
                     "formatter": "console",
@@ -269,9 +289,14 @@ class SpectroChemPy(Application):
         file=None,
         line=None,
     ):
+        from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
+
+        extra = {}
+        if isinstance(message, SpectroChemPyImportWarning) and file is None:
+            extra["scp_import_warning"] = message
         with self._fmtcontext():
             self._formatter(message)
-            self.log.warning(f"({category.__name__}) {message}")
+            self.log.warning(f"({category.__name__}) {message}", extra=extra)
 
     def _formatter(self, *args):
         # do not format if not DEBUG mod
@@ -373,7 +398,13 @@ class SpectroChemPy(Application):
         # Initialize the API applications.
         # warning handler
         # ----------------
-        warnings.showwarning = self._custom_warning
+        # Lazy startup can happen inside catch_warnings(record=True).
+        # On CPython it restores the default hook but records via list.append.
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
+        default_hook = getattr(warnings, "_showwarning_orig", None)
+        recording = isinstance(getattr(recorder, "__self__", None), list)
+        if warnings.showwarning is default_hook and not recording:
+            warnings.showwarning = self._custom_warning
 
         # exception handler
         # -----------------

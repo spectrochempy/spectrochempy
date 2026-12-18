@@ -43,6 +43,7 @@ from spectrochempy.utils._logging import warning_
 from spectrochempy.utils.exceptions import DimensionsCompatibilityError
 from spectrochempy.utils.exceptions import ProtocolError
 from spectrochempy.utils.exceptions import SpectroChemPyError
+from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 from spectrochempy.utils.exceptions import UnsupportedOriginError
 from spectrochempy.utils.exceptions import WrongFileFormatError
 from spectrochempy.utils.file import check_filename_to_open
@@ -1151,6 +1152,15 @@ def _import_merge_mismatch(first, second, identities):
     return None
 
 
+def _grouping_warning(datasets, reason):
+    origin = datasets[0].origin
+    if not all(ds.origin == origin for ds in datasets):
+        origin = None
+    return SpectroChemPyImportWarning(
+        "Imported datasets kept in separate groups: " + reason, origin=origin
+    )
+
+
 def _compatible_import_groups(datasets, identities, *, report=True):
     """Partition inputs without changing their spectral order or coordinates."""
     groups = []
@@ -1168,8 +1178,7 @@ def _compatible_import_groups(datasets, identities, *, report=True):
             groups.append([dataset])
     if report and len(groups) > 1:
         warn(
-            "Imported datasets kept in separate groups: " + "; ".join(sorted(reasons)),
-            UserWarning,
+            _grouping_warning(datasets, "; ".join(sorted(reasons))),
             stacklevel=3,
         )
     return groups
@@ -1273,8 +1282,7 @@ def merge_datasets(datasets, **kwargs):
             )
             if mismatch:
                 warn(
-                    "Imported datasets kept in separate groups: " + mismatch,
-                    UserWarning,
+                    _grouping_warning(datasets, mismatch),
                     stacklevel=2,
                 )
                 raise DimensionsCompatibilityError(mismatch)
@@ -1326,13 +1334,14 @@ def merge_datasets(datasets, **kwargs):
             shape_groups[shape].append(ds)
 
         # Try to merge each shape group
-        compatible_groups = [
-            compatible
-            for shape_group in shape_groups.values()
-            for compatible in _compatible_import_groups(
-                shape_group, identities, report=not kwargs.get("merge", False)
+        # A comprehension adds a frame on Python 3.11, shifting warning locations.
+        compatible_groups = []
+        for shape_group in shape_groups.values():
+            compatible_groups.extend(
+                _compatible_import_groups(
+                    shape_group, identities, report=not kwargs.get("merge", False)
+                )
             )
-        ]
         for shape_group in compatible_groups:
             if len(shape_group) == 1:
                 merged_datasets.extend(shape_group)

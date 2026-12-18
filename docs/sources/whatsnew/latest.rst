@@ -292,6 +292,9 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Jupyter displays a single warning with the data origin and reason when an
+  import keeps incompatible datasets separate. The warning also includes a
+  plain-text representation (:pr:`2175`).
 - ``scp.reporting.as_markdown()`` displays an existing Markdown report as
   rich notebook output while preserving its original text (:pr:`2173`).
 - ``scp.constraints`` provides direct access to the MCR-ALS profile constraint
@@ -721,7 +724,8 @@ Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Importing datasets now propagates merge warnings that Python warning filters
-  turn into exceptions, including when reading a list of files or directories.
+  turn into exceptions, including when reading a list of files or directories
+  (:pr:`2174`).
 - Editors can complete ``scp.iris`` and ``scp.tensor`` with the corresponding
   typed plugins installed. The IRIS short analysis names also resolve on first use
   (:pr:`2171`).

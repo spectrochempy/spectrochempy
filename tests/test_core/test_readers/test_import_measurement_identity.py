@@ -7,6 +7,8 @@ import pytest
 
 import spectrochempy as scp
 from spectrochempy.core.readers.importer import merge_datasets
+from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
+from spectrochempy.utils.exceptions import SpectroChemPyWarning
 
 
 def spectrum(units=None, **kwargs):
@@ -33,10 +35,13 @@ def spectrum(units=None, **kwargs):
 def test_known_quantity_conflicts_stay_separate(units, explicit):
     first, second = map(spectrum, units)
     before = second.data.copy()
-    with pytest.warns(UserWarning, match="signal quantities differ"):
+    with pytest.warns(SpectroChemPyWarning, match="signal quantities differ") as seen:
         result = merge_datasets(
             [first, second], sortbydate=False, **({"merge": True} if explicit else {})
         )
+    assert len(seen) == 1
+    assert seen[0].category is SpectroChemPyImportWarning
+    assert seen[0].filename == __file__
     assert len(result) == 2
     assert result[0] is first and result[1] is second
     np.testing.assert_array_equal(second.data, before)
