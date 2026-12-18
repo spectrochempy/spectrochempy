@@ -24,6 +24,7 @@ from traitlets.config.manager import BaseJSONConfigManager
 
 from spectrochempy.application.config import SpectroChemPyJSONConfigManager
 from spectrochempy.utils._logging import _apply_loglevel
+from spectrochempy.utils._plot_warnings import _matplotlib_warning_method
 
 __all__ = [
     "DEBUG",
@@ -114,15 +115,15 @@ def get_log_dir():
 # Application
 # ======================================================================================
 class _ConsoleHandler(logging.StreamHandler):
-    """Render import warnings after the console's level and filters have run."""
+    """Render contextual warnings after the console's level and filters run."""
 
     def emit(self, record):
-        message = getattr(record, "scp_import_warning", None)
-        if message is not None and getattr(get_ipython(), "kernel", None) is not None:
-            from spectrochempy.application.jupyter import _display_import_warning
+        details = getattr(record, "scp_warning_details", None)
+        if details is not None and getattr(get_ipython(), "kernel", None) is not None:
+            from spectrochempy.application.jupyter import _display_warning
 
             try:
-                _display_import_warning(message)
+                _display_warning(**details)
             except Exception:
                 # A disconnected frontend must not interrupt a successful read.
                 super().emit(record)
@@ -291,12 +292,44 @@ class SpectroChemPy(Application):
     ):
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 
+        diagnostic = str(message)
+        log_message = f"({category.__name__}) {diagnostic}"
+        details = None
+        if file is None:
+            if isinstance(message, SpectroChemPyImportWarning):
+                heading = "SpectroChemPy · Import"
+                if message.origin:
+                    origin = "OMNIC" if message.origin == "omnic" else message.origin
+                    heading += f" · {origin}"
+                details = {
+                    "heading": heading,
+                    "action": "Compare the units and coordinates before combining groups.",
+                }
+            elif (method := _matplotlib_warning_method()) is not None:
+                heading = f"SpectroChemPy · Plot ({method})"
+                source = f"Matplotlib · reported at {filename}:{lineno}"
+                details = {"heading": heading, "source": source, "line": line}
+                if diagnostic in {
+                    f"Attempt to set non-positive {axis}lim on a log-scaled axis "
+                    "will be ignored."
+                    for axis in ("x", "y")
+                }:
+                    details["action"] = (
+                        "A logarithmic axis needs positive limits. "
+                        "If setting limits explicitly, use two positive values."
+                    )
+                log_message = f"{heading} · {source} {log_message}"
+
         extra = {}
-        if isinstance(message, SpectroChemPyImportWarning) and file is None:
-            extra["scp_import_warning"] = message
+        if details is not None:
+            extra["scp_warning_details"] = {
+                **details,
+                "category": category.__name__,
+                "message": diagnostic,
+            }
         with self._fmtcontext():
             self._formatter(message)
-            self.log.warning(f"({category.__name__}) {message}", extra=extra)
+            self.log.warning(log_message, extra=extra)
 
     def _formatter(self, *args):
         # do not format if not DEBUG mod
@@ -403,6 +436,10 @@ class SpectroChemPy(Application):
         recorder = getattr(warnings, "_showwarnmsg_impl", None)
         default_hook = getattr(warnings, "_showwarning_orig", None)
         recording = isinstance(getattr(recorder, "__self__", None), list)
+        if getattr(sys.flags, "context_aware_warnings", False):
+            get_context = getattr(warnings, "_get_context", None)
+            if get_context is not None:
+                recording = getattr(get_context(), "log", None) is not None
         if warnings.showwarning is default_hook and not recording:
             warnings.showwarning = self._custom_warning
 

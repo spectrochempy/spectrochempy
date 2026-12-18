@@ -1,0 +1,232 @@
+"""Warning routing through public dataset plots."""
+
+import io
+import logging
+import os
+import subprocess
+import sys
+import warnings
+from contextlib import nullcontext
+from unittest.mock import Mock
+
+import matplotlib.pyplot as plt
+import pytest
+from matplotlib.figure import Figure
+
+import spectrochempy as scp
+from spectrochempy.application.application import app
+
+_LOG_LIMIT = "Attempt to set non-positive ylim on a log-scaled axis will be ignored."
+
+
+@pytest.fixture
+def warning_output(monkeypatch):
+    previous_level = scp.get_loglevel()
+    scp.set_loglevel("WARNING")
+    handlers = {handler.name: handler for handler in app.log.handlers}
+    console, journal = handlers["console"], handlers["string"]
+    display = Mock()
+    monkeypatch.setattr("IPython.display.display", display)
+    monkeypatch.setattr(
+        "spectrochempy.application.application.get_ipython",
+        Mock(return_value=Mock(kernel=True)),
+    )
+    monkeypatch.setattr(console, "stream", io.StringIO())
+    monkeypatch.setattr(journal, "stream", io.StringIO())
+    try:
+        with warnings.catch_warnings():
+            warnings.showwarning = app._custom_warning
+            warnings.simplefilter("always", UserWarning)
+            yield display, console, journal.stream
+    finally:
+        scp.set_loglevel(previous_level)
+
+
+@pytest.mark.parametrize("entry", ["method", "shortcut", "function"])
+@pytest.mark.parametrize("level", [logging.WARNING, logging.ERROR])
+def test_dataset_plot_warning_in_notebook(entry, level, warning_output, monkeypatch):
+    display, console, journal = warning_output
+    monkeypatch.setattr(console, "level", level)
+    dataset = scp.NDDataset([100.0, 0.1])
+    kwargs = {"yscale": "log", "show": False}
+    if entry == "method":
+        ax = dataset.plot(method="scatter", **kwargs)
+    elif entry == "shortcut":
+        ax = dataset.plot_scatter(**kwargs)
+    else:
+        ax = scp.plot_scatter(dataset, **kwargs)
+
+    assert ax.get_yscale() == "log"
+    assert ax.get_ylim()[0] > 0
+    assert journal.getvalue().count(_LOG_LIMIT) == 1
+    assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
+    assert not console.stream.getvalue()
+    if level == logging.ERROR:
+        display.assert_not_called()
+        return
+    display.assert_called_once()
+    output = display.call_args.args[0]
+    for mime in ("text/plain", "text/html"):
+        assert "SpectroChemPy · Plot (scatter)" in output[mime]
+        assert _LOG_LIMIT in output[mime]
+        assert "Matplotlib" in output[mime]
+        assert "UserWarning" in output[mime]
+        assert "positive limits" in output[mime]
+
+
+def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
+    display, console, _ = warning_output
+    monkeypatch.setattr(
+        "spectrochempy.application.application.get_ipython", lambda: None
+    )
+    ax = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    ax.set_ylim(0, 10)
+    text = console.stream.getvalue()
+    assert text.count(_LOG_LIMIT) == 2
+    assert text.count("SpectroChemPy · Plot (scatter)") == 1
+    display.assert_not_called()
+
+
+def test_composite_without_dispatch_preserves_warning_output(warning_output):
+    display, console, _ = warning_output
+    _ = scp.plot_scree([0.0, 0.0], show=False)
+    assert "Attempting to set identical low and high ylims" in console.stream.getvalue()
+    display.assert_not_called()
+
+
+def test_nested_plot_restores_context_and_excludes_callback_warnings(warning_output):
+    display, console, _ = warning_output
+    _, (ax, callback_ax) = plt.subplots(1, 2)
+    callback_ax.plot([1, 2], [1, 2])
+    callback_ax.set_yscale("log")
+    dataset = scp.NDDataset([100.0, 0.1], coordset=[scp.Coord([1.0, 2.0])])
+    called = False
+
+    def callback(_):
+        nonlocal called
+        if called:
+            return
+        called = True
+        warnings.warn("Warning from callback", stacklevel=1)
+        callback_ax.set_ylim(0, 10)
+        _ = dataset.plot_pen(yscale="log", show=False)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
+            with pytest.raises(UserWarning, match="non-positive ylim"):
+                _ = dataset.plot_pen(yscale="log", show=False)
+
+    ax.callbacks.connect("xlim_changed", callback)
+    _ = dataset.plot_scatter(
+        ax=ax,
+        clear=False,
+        xscale="log",
+        xlim=(0, 3),
+        yscale="log",
+        ylim=(0, 110),
+        show=False,
+    )
+    plain = [args[0]["text/plain"] for args, _ in display.call_args_list]
+    assert called
+    assert len(plain) == 3
+    assert sum("Plot (scatter)" in message for message in plain) == 2
+    assert sum("Plot (pen)" in message for message in plain) == 1
+    assert "Warning from callback" in console.stream.getvalue()
+    assert console.stream.getvalue().count(_LOG_LIMIT) == 1
+
+
+@pytest.mark.parametrize("action", ["ignore", "default", "always"])
+def test_python_filters_and_capture(action, warning_output, monkeypatch):
+    display, _, _ = warning_output
+    dataset = scp.NDDataset([100.0, 0.1])
+
+    def captured():
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.filterwarnings(action, message=_LOG_LIMIT, category=UserWarning)
+            for _ in range(2):
+                _ = dataset.plot_scatter(yscale="log", show=False)
+        return [
+            (warning.category, warning.filename, warning.lineno)
+            for warning in caught
+            if str(warning.message) == _LOG_LIMIT
+        ]
+
+    contextual = captured()
+    monkeypatch.setattr(
+        "spectrochempy.plotting.backends.matplotlib_backend._plot_warning_context",
+        nullcontext,
+    )
+    assert contextual == captured()
+    if action == "ignore":
+        assert not contextual
+    elif action == "always":
+        assert len(contextual) == 2
+    else:
+        assert contextual
+    for category, filename, lineno in contextual:
+        assert category is UserWarning
+        assert filename.endswith(("plot1d.py", "mplutils.py"))
+        assert lineno > 0
+    display.assert_not_called()
+
+
+def test_warning_promoted_to_error_clears_plot_context(warning_output):
+    display, console, _ = warning_output
+    dataset = scp.NDDataset([100.0, 0.1])
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
+        with pytest.raises(UserWarning, match="non-positive ylim") as caught:
+            _ = dataset.plot_scatter(yscale="log", show=False)
+        assert type(caught.value) is UserWarning
+
+    ax = dataset.plot_scatter(yscale="log", ylim=(0.01, 110), show=False)
+    ax.set_ylim(0, 10)
+    assert console.stream.getvalue().count(_LOG_LIMIT) == 1
+    display.assert_not_called()
+
+
+@pytest.mark.parametrize("composite", [False, True])
+def test_save_preserves_promoted_warning(composite, monkeypatch, tmp_path):
+    warning = UserWarning("Figure export diagnostic")
+
+    def savefig(*args, **kwargs):
+        warnings.warn(warning, stacklevel=1)
+
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=str(warning), category=UserWarning)
+        destination = tmp_path / "figure.png"
+        with pytest.raises(UserWarning, match=str(warning)) as caught:
+            if composite:
+                _ = scp.plot_scree([60.0, 40.0], output=destination, show=False)
+            else:
+                _ = scp.NDDataset([1.0, 2.0]).plot(output=destination, show=False)
+    assert caught.value is warning
+
+
+@pytest.mark.parametrize("context_aware", [False, True])
+def test_cold_start_preserves_warning_capture(context_aware, tmp_path):
+    flags = []
+    if hasattr(sys.flags, "context_aware_warnings"):
+        flags = ["-X", f"context_aware_warnings={int(context_aware)}"]
+    elif context_aware:
+        pytest.skip("Context-aware warnings require Python 3.14")
+    script = """
+import warnings
+
+with warnings.catch_warnings(record=True) as caught:
+    import spectrochempy as scp
+
+    warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
+"""
+    subprocess.run(
+        [sys.executable, *flags, "-c", script],
+        check=True,
+        env={
+            **os.environ,
+            "DOC_BUILDING": "1",
+            "MPLBACKEND": "Agg",
+            "SCP_CONFIG_HOME": str(tmp_path),
+        },
+    )

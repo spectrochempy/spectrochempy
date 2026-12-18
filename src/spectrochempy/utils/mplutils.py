@@ -516,6 +516,8 @@ def _save_figure(fig, output):
 
     try:
         fig.savefig(path, **savefig_options)
+    except Warning:
+        raise
     except Exception as exc:
         message = f"Could not save the figure to '{path}': {exc}"
         error_type = type(exc) if isinstance(exc, OSError) else OSError
