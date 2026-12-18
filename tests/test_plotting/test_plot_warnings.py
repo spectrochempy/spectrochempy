@@ -465,6 +465,39 @@ def test_save_preserves_promoted_warning(composite, monkeypatch, tmp_path):
             assert caught.value is warning
 
 
+@pytest.mark.parametrize("entry", ["plot_multiple", "multiplot", "method"])
+def test_composite_dispatch_preserves_export_exception_behavior(
+    entry, monkeypatch, tmp_path
+):
+    warning = UserWarning("Composite export diagnostic")
+
+    def savefig(*args, **kwargs):
+        warnings.warn(warning, stacklevel=1)
+
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    dataset = scp.NDDataset([1.0, 2.0])
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=str(warning), category=UserWarning)
+        with pytest.raises(OSError, match="Could not save the figure") as caught:
+            if entry == "plot_multiple":
+                _ = scp.plot_multiple(dataset, output=tmp_path / "plot-multiple.png")
+            elif entry == "multiplot":
+                _ = scp.multiplot(
+                    dataset,
+                    nrow=1,
+                    ncol=1,
+                    output=tmp_path / "multiplot.png",
+                    show=False,
+                )
+            else:
+                _ = dataset.plot(
+                    method="multiple",
+                    output=tmp_path / "method-multiple.png",
+                    show=False,
+                )
+    assert caught.value.__cause__ is warning
+
+
 @pytest.mark.parametrize("context_aware", [False, True])
 def test_cold_start_preserves_warning_capture(context_aware, tmp_path):
     flags = []

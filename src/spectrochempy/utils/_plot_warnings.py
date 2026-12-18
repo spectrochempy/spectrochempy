@@ -46,6 +46,11 @@ def _suppress_plot_warning_context():
         _plot_warning_context_suppressed.reset(token)
 
 
+def _plot_warning_context_is_suppressed():
+    """Return whether the current public plotting call is a composite."""
+    return _plot_warning_context_suppressed.get()
+
+
 def _set_plot_warning_figure(figure):
     """Associate finalization warnings with the figure hierarchy being rendered."""
     if isinstance(figure, dict):
