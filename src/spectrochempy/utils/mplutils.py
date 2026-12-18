@@ -516,8 +516,13 @@ def _save_figure(fig, output):
 
     try:
         fig.savefig(path, **savefig_options)
-    except Warning:
-        raise
+    except Warning as exc:
+        from spectrochempy.utils._plot_warnings import _plot_warning_context_active
+
+        if _plot_warning_context_active():
+            raise
+        message = f"Could not save the figure to '{path}': {exc}"
+        raise OSError(message) from exc
     except Exception as exc:
         message = f"Could not save the figure to '{path}': {exc}"
         error_type = type(exc) if isinstance(exc, OSError) else OSError

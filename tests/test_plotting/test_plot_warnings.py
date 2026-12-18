@@ -132,6 +132,21 @@ def test_plot_export_warning_keeps_plot_context(warning_output, tmp_path):
     display.assert_called_once()
 
 
+def test_plot_map_return_dict_keeps_warning_context(warning_output, tmp_path):
+    display, _, journal = warning_output
+    output = tmp_path / "map-missing-glyph.png"
+
+    result = scp.NDDataset([[1.0, 2.0], [3.0, 4.0]]).plot_map(
+        title="\U0010ffff", return_dict=True, output=output, show=False
+    )
+
+    assert isinstance(result, dict)
+    assert output.exists()
+    assert "Glyph 1114111" in journal.getvalue()
+    assert "SpectroChemPy · Plot (contour) · Matplotlib" in journal.getvalue()
+    display.assert_called_once()
+
+
 def test_inline_show_warning_keeps_plot_context(tmp_path):
     script = r"""
 import matplotlib
@@ -167,6 +182,41 @@ assert stream.getvalue().count("Glyph 1114111") >= 3
             "MPLCONFIGDIR": str(tmp_path / "mpl"),
             "MPLBACKEND": "module://matplotlib_inline.backend_inline",
             "IPYTHONDIR": str(tmp_path / "ipython"),
+            "SCP_CONFIG_HOME": str(tmp_path / "config"),
+        },
+    )
+
+
+def test_agg_show_does_not_attribute_old_figure_warning(tmp_path):
+    script = r"""
+import matplotlib
+matplotlib.use("Agg")
+matplotlib.interactive(False)
+import warnings
+import spectrochempy as scp
+from spectrochempy.application.application import app
+_ = scp.NDDataset([1.0, 2.0]).plot_scatter(show=False)
+import matplotlib.pyplot as plt
+plt.close("all")
+plt.ioff()
+warnings.filterwarnings("always", message="FigureCanvasAgg is non-interactive")
+old_figure = plt.figure()
+plt.figure()
+app.get_ipython = lambda: None
+stream = next(h for h in app.log.handlers if h.name == "string").stream
+_ = scp.NDDataset([100.0, 0.1]).plot_scatter(show=True)
+assert stream.getvalue().count(
+    " WARNING | (UserWarning) FigureCanvasAgg is non-interactive"
+) == 2
+assert stream.getvalue().count("SpectroChemPy · Plot (scatter) · Matplotlib") == 1
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        check=True,
+        env={
+            **os.environ,
+            "TMPDIR": str(tmp_path),
+            "MPLCONFIGDIR": str(tmp_path / "mpl"),
             "SCP_CONFIG_HOME": str(tmp_path / "config"),
         },
     )
@@ -295,12 +345,15 @@ def test_save_preserves_promoted_warning(composite, monkeypatch, tmp_path):
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=str(warning), category=UserWarning)
         destination = tmp_path / "figure.png"
-        with pytest.raises(UserWarning, match=str(warning)) as caught:
-            if composite:
+        if composite:
+            with pytest.raises(OSError, match="Could not save the figure") as caught:
                 _ = scp.plot_scree([60.0, 40.0], output=destination, show=False)
-            else:
+            assert isinstance(caught.value.__cause__, UserWarning)
+            assert caught.value.__cause__ is warning
+        else:
+            with pytest.raises(UserWarning, match=str(warning)) as caught:
                 _ = scp.NDDataset([1.0, 2.0]).plot(output=destination, show=False)
-    assert caught.value is warning
+            assert caught.value is warning
 
 
 @pytest.mark.parametrize("context_aware", [False, True])

@@ -35,6 +35,10 @@ def _set_plot_warning_figure(figure):
     _plot_figure.set(tuple(figures))
 
 
+def _plot_warning_context_active():
+    return _plot_method.get() is not None
+
+
 def _is_matplotlib_module(module):
     return module == "matplotlib" or module.startswith(
         ("matplotlib.", "mpl_toolkits.mplot3d.", "mpl_toolkits.axes_grid1.")
@@ -83,6 +87,13 @@ def _matplotlib_warning_method():
             if not any(frame.f_locals.get("self") is figure for figure in plot_figure):
                 return None
             inline_figure_verified = True
+        if plot_figure is not None and module == "matplotlib.backend_bases":
+            manager = frame.f_locals.get("manager")
+            figure = getattr(getattr(manager, "canvas", None), "figure", None)
+            if manager is not None:
+                if not any(figure is parent for parent in plot_figure):
+                    return None
+                inline_figure_verified = True
         if (
             plot_figure is not None
             and module == "IPython.core.pylabtools"
