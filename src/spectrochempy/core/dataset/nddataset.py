@@ -1992,6 +1992,7 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
 
         See Also
         --------
+        reporting.as_markdown : Display the report in a notebook.
         reporting.render_dataset_markdown : Standalone renderer.
         reporting.FigureReference : Explicit figure reference.
 
