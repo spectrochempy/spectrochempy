@@ -47,6 +47,18 @@ def test_log_scatter_limits_stay_finite_for_float64_extremes(values, clean_figur
     assert upper >= values.max()
 
 
+@pytest.mark.parametrize("values", [[8e307, 9.8e307], [1.0, 1e272]])
+def test_log_scatter_limits_render_for_wide_float_ranges(values, clean_figures):
+    values = np.asarray(values)
+    ax = scp.NDDataset(values).plot_scatter(yscale="log", show=False)
+
+    ax.figure.canvas.draw()
+
+    lower, upper = ax.get_ylim()
+    assert lower <= values.min()
+    assert upper >= values.max()
+
+
 def test_log_scatter_ignores_nonpositive_values_for_automatic_limits(clean_figures):
     values = np.array([-1.0, 0.0, 1e-5, 10.0])
     dataset = scp.NDDataset(values)

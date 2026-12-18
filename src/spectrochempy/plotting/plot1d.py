@@ -538,7 +538,9 @@ def plot_1D(dataset, method=None, **kwargs):
                 values = values[np.isfinite(values) & (values > 0)]
                 if values.size:
                     log_limits = np.log10([values.min(), values.max()])
-                    padding = max(np.ptp(log_limits) / 50.0, 0.02)
+                    padding = min(np.ptp(log_limits) / 50.0, 0.02)
+                    if padding == 0:
+                        padding = 0.02
                     log_limits[0] = max(
                         log_limits[0] - padding,
                         np.log10(np.nextafter(0.0, 1.0)),
