@@ -124,9 +124,10 @@ def _plot_histogram(
 def _use_finite_log_locators(ax):
     """Avoid passing non-finite log ticks to Matplotlib formatters."""
     from spectrochempy.plotting._log_locator import FiniteLogLocator
+    from spectrochempy.plotting._log_locator import FiniteMinorLogLocator
 
     ax.yaxis.set_major_locator(FiniteLogLocator())
-    ax.yaxis.set_minor_locator(FiniteLogLocator(subs=np.arange(2.0, 10.0)))
+    ax.yaxis.set_minor_locator(FiniteMinorLogLocator(subs=np.arange(2.0, 10.0)))
 
 
 def _automatic_log_limits(data):
@@ -642,13 +643,6 @@ def plot_1D(dataset, method=None, **kwargs):
             ax.set_xlim(xlim)
         else:
             ax.tick_params("y", colors=color)
-
-        if yscale == "log" and zlim[-1] > np.finfo(float).max / 10:
-            from matplotlib.ticker import NullLocator
-
-            # Minor ticks near float64's maximum can make LogLocator fall back
-            # to AutoLocator, which cannot represent the interval reliably.
-            ax.yaxis.set_minor_locator(NullLocator())
 
         if data_only:
             # if data only (we will not set axes and labels

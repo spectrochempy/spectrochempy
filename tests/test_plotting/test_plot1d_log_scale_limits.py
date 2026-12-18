@@ -105,6 +105,15 @@ def test_log_plot_keeps_padding_near_float64_max(clean_figures):
     ax.figure.canvas.draw()
 
 
+def test_log_plot_keeps_minor_ticks_below_float64_max(clean_figures):
+    values = np.asarray([2e307, 3e307])
+    ax = scp.NDDataset(values).plot_scatter(yscale="log", show=False)
+
+    minor_ticks = ax.yaxis.get_minorticklocs()
+    assert np.all(np.isin(values, minor_ticks))
+    ax.figure.canvas.draw()
+
+
 @pytest.mark.parametrize("value", [1.7e308, np.finfo(float).max])
 def test_log_scatter_single_point_uses_positive_finite_limits(value, clean_figures):
     with warnings.catch_warnings():
