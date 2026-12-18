@@ -316,3 +316,8 @@ def test_zip_nested_native_quantity_conflicts_remain_separate(tmp_path):
     assert len(trans) == 1
     np.testing.assert_array_equal(trans[0].data, [20, 30])
     assert sum(np.atleast_2d(ds.data).shape[0] for ds in result) == 3
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", "Imported datasets kept", UserWarning)
+        with pytest.raises(UserWarning, match="signal quantities differ"):
+            read_zip({"quantities.zip": content}, merge=True)
