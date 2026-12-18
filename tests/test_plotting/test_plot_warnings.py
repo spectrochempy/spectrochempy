@@ -87,6 +87,47 @@ def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
     display.assert_not_called()
 
 
+def test_plot_preserves_restored_stdlib_warning_hook(warning_output, monkeypatch):
+    display, _, journal = warning_output
+    default_hook = warnings._showwarning_orig
+    monkeypatch.setattr(warnings, "showwarning", default_hook)
+
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+
+    assert warnings.showwarning is default_hook
+    assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
+    display.assert_called_once()
+
+
+def test_plot_export_warning_keeps_plot_context(warning_output, tmp_path):
+    display, _, journal = warning_output
+    output = tmp_path / "missing-glyph.png"
+
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(
+        title="\U0010ffff", output=output, show=False
+    )
+
+    assert output.exists()
+    assert "Glyph 1114111" in journal.getvalue()
+    assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
+    display.assert_called_once()
+
+
+def test_plain_warning_debug_origin_is_preserved(warning_output):
+    _, _, _ = warning_output
+    previous_level = scp.get_loglevel()
+    scp.set_loglevel("DEBUG")
+    journal = next(h for h in app.log.handlers if h.name == "string").stream
+    try:
+        warnings.warn("plain origin probe", UserWarning, stacklevel=1)
+    finally:
+        scp.set_loglevel(previous_level)
+
+    assert "test_plot_warnings.py/test_plain_warning_debug_origin_is_preserved" in (
+        journal.getvalue()
+    )
+
+
 def test_composite_without_dispatch_preserves_warning_output(warning_output):
     display, console, _ = warning_output
     _ = scp.plot_scree([0.0, 0.0], show=False)
@@ -220,8 +261,7 @@ with warnings.catch_warnings(record=True) as caught:
     _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
-from spectrochempy.application.application import app
-assert warnings.showwarning == app._custom_warning
+assert warnings.showwarning == warnings._showwarning_orig
 """
     subprocess.run(
         [sys.executable, *flags, "-c", script],

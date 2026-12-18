@@ -146,8 +146,7 @@ def plot_dataset_impl(
             ax = plot_func(dataset, **kwargs)
         else:
             ax = plot_func(dataset, method=render_method, **kwargs)
-
-    # Save and/or display the completed figure
-    _finalize_plot(ax, show=show, output=output)
+        # Save and/or display the completed figure while preserving the plot context.
+        _finalize_plot(ax, show=show, output=output)
 
     return ax

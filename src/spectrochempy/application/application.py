@@ -41,12 +41,48 @@ def _install_warning_message_context():
     def show_warning_message(message):
         token = _active_warning_message.set(message)
         try:
+            default_hook = getattr(warnings, "_showwarning_orig", None)
+            recorder = getattr(warnings, "_showwarnmsg_impl", None)
+            recording = isinstance(getattr(recorder, "__self__", None), list)
+            if getattr(sys.flags, "context_aware_warnings", False):
+                get_context = getattr(warnings, "_get_context", None)
+                if get_context is not None:
+                    recording = getattr(get_context(), "log", None) is not None
+            if (
+                not recording
+                and default_hook is not None
+                and warnings.showwarning is default_hook
+            ):
+                method = _matplotlib_warning_method()
+                if method is not None:
+                    app._custom_warning(
+                        message.message,
+                        message.category,
+                        message.filename,
+                        message.lineno,
+                        message.file,
+                        message.line,
+                    )
+                    return None
             return original(message)
         finally:
             _active_warning_message.reset(token)
 
     show_warning_message._spectrochempy_context_wrapper = True
     warnings._showwarnmsg = show_warning_message
+
+
+def _current_warning_message(message, category, filename, lineno, file, line):
+    warning_message = _active_warning_message.get()
+    if (
+        warning_message is not None
+        and warning_message.message is message
+        and warning_message.category is category
+        and warning_message.filename == filename
+        and warning_message.lineno == lineno
+    ):
+        return warning_message
+    return warnings.WarningMessage(message, category, filename, lineno, file, line)
 
 
 __all__ = [
@@ -313,17 +349,26 @@ class SpectroChemPy(Application):
         file=None,
         line=None,
     ):
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
         if getattr(sys.flags, "context_aware_warnings", False):
             get_context = getattr(warnings, "_get_context", None)
             context = get_context() if get_context is not None else None
-            recorder = getattr(context, "log", None)
-            if recorder is not None:
-                warning_message = _active_warning_message.get()
-                if warning_message is None:
-                    warning_message = warnings.WarningMessage(
+            context_recorder = getattr(context, "log", None)
+            if context_recorder is not None:
+                context_recorder.append(
+                    _current_warning_message(
                         message, category, filename, lineno, file, line
                     )
-                recorder.append(warning_message)
+                )
+                return
+        else:
+            context_recorder = getattr(recorder, "__self__", None)
+            if isinstance(context_recorder, list):
+                context_recorder.append(
+                    _current_warning_message(
+                        message, category, filename, lineno, file, line
+                    )
+                )
                 return
 
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
@@ -374,18 +419,21 @@ class SpectroChemPy(Application):
         # We need a custom formatter (maybe there is a better way to do this suing
         # the logging library directly?)
 
+        stack = inspect.stack()
         rootfolder = Path(__file__).parent
         st = 2
-        if "_showwarnmsg" in inspect.stack()[2][3]:
+        if "_showwarnmsg" in stack[2][3] or stack[2][3] == "show_warning_message":
             st = 4 if self._from_warning_ else 3
+            if stack[2][3] == "_showwarnmsg" and stack[3][3] == "show_warning_message":
+                st += 1
 
-        filename = Path(inspect.stack()[st][1])
+        filename = Path(stack[st][1])
         try:
             module = filename.relative_to(rootfolder)
         except ValueError:
             module = filename
-        line = inspect.stack()[st][2]
-        func = inspect.stack()[st][3]
+        line = stack[st][2]
+        func = stack[st][3]
 
         # rotatingfilehandler formatter (DEBUG)
         formatter = logging.Formatter(
