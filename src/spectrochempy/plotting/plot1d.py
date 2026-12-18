@@ -157,6 +157,28 @@ def _automatic_log_limits(data):
     return limits
 
 
+def _positive_log_plot_data(ax):
+    values = []
+    for line in ax.lines:
+        try:
+            data = np.ma.asarray(line.get_ydata(orig=True)).compressed()
+            data = np.asarray(data, dtype=float)
+        except (TypeError, ValueError):
+            continue
+        data = data[np.isfinite(data) & (data > 0)]
+        if data.size:
+            values.append(data)
+    return np.concatenate(values) if values else np.asarray([])
+
+
+def _positive_finite_limits(limits):
+    try:
+        values = np.asarray(limits, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return values.size == 2 and np.all(np.isfinite(values)) and np.all(values > 0)
+
+
 # --------------------------------------------------------------------------------------
 # plot_1D
 # --------------------------------------------------------------------------------------
@@ -554,14 +576,17 @@ def plot_1D(dataset, method=None, **kwargs):
         # axis
         # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
-        if yscale == "log" and not data_only:
-            ax.set_autoscaley_on(False)
-
         explicit_zlim = kwargs.get("zlim")
         if explicit_zlim is None:
             explicit_zlim = kwargs.get("ylim")
         if explicit_zlim is not None:
             explicit_zlim = list(explicit_zlim)
+        if (
+            yscale == "log"
+            and not data_only
+            and (explicit_zlim is None or _positive_finite_limits(explicit_zlim))
+        ):
+            ax.set_autoscaley_on(False)
 
         if len(xdata) > 1:
             # abscissa limits?
@@ -577,7 +602,7 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif yscale == "log":
-                zl = _automatic_log_limits(z.masked_data)
+                zl = _automatic_log_limits(_positive_log_plot_data(ax))
                 if zl is None:
                     zl = list(ax.get_ylim())
             else:
@@ -597,21 +622,22 @@ def plot_1D(dataset, method=None, **kwargs):
                 xl[0] = min(xlim[0], xl[0])
 
                 zlim = list(ax.get_ylim())
-                zl[-1] = max(zlim[-1], zl[-1])
-                zl[0] = min(zlim[0], zl[0])
+                if yscale != "log":
+                    zl[-1] = max(zlim[-1], zl[-1])
+                    zl[0] = min(zlim[0], zl[0])
 
         if len(xdata) == 1:
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif not data_only and yscale == "log":
-                zl = _automatic_log_limits(z.masked_data)
+                zl = _automatic_log_limits(_positive_log_plot_data(ax))
                 if zl is None:
                     zl = list(ax.get_ylim())
             else:
                 zl = list(ax.get_ylim())
 
             multiplelines = 2 if kwargs.get("show_zero", False) else 1
-            if len(ax.lines) > multiplelines and not show_complex:
+            if len(ax.lines) > multiplelines and not show_complex and yscale != "log":
                 existing_zlim = ax.get_ylim()
                 zl[0] = min(existing_zlim[0], zl[0])
                 zl[1] = max(existing_zlim[1], zl[1])

@@ -159,6 +159,34 @@ def test_log_plot_data_only_preserves_autoscaled_limits(clean_figures):
     assert upper > values.max()
 
 
+def test_log_plot_ignores_negative_limits_from_existing_linear_axis(clean_figures):
+    ax = scp.NDDataset([-2.0, 2.0]).plot_scatter(show=False)
+    values = np.asarray([1e-5, 10.0])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ax = scp.NDDataset(values).plot_scatter(ax=ax, yscale="log", show=False)
+
+    assert not _nonpositive_ylim_warnings(caught)
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < values.min()
+    assert upper > values.max()
+
+
+def test_log_plot_preserves_autoscale_for_invalid_explicit_ylim(clean_figures):
+    values = np.asarray([1e-5, 10.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ax = scp.NDDataset(values).plot_scatter(
+            yscale="log", ylim=(0.0, 100.0), show=False
+        )
+
+    assert _nonpositive_ylim_warnings(caught)
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < values.min()
+    assert upper == pytest.approx(100.0)
+
+
 def test_log_scatter_ignores_nonpositive_values_for_automatic_limits(clean_figures):
     values = np.array([-1.0, 0.0, 1e-5, 10.0])
     dataset = scp.NDDataset(values)
