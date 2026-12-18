@@ -770,13 +770,19 @@ Integration
     :toctree: generated/
 
     integrate
-    IntegrationResult
     trapezoid
     simpson
     integrate_region
     integrate_regions
     RegionIntegrationResults
     RegionIntegrationResult
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
+    IntegrationResult
 
 
 Lineshape models
