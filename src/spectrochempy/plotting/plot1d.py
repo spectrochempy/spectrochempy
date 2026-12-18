@@ -555,6 +555,12 @@ def plot_1D(dataset, method=None, **kwargs):
                     zl = np.clip(zl, np.nextafter(0.0, 1.0), float_limits.max)
                     zl[0] = min(zl[0], values.min())
                     zl[1] = max(zl[1], values.max())
+                    largest_safe_decade = 10.0 ** np.floor(np.log10(float_limits.max))
+                    if (
+                        values.max() < largest_safe_decade
+                        and zl[1] >= largest_safe_decade
+                    ):
+                        zl[1] = values.max()
                 else:
                     zl = list(ax.get_ylim())
             else:
