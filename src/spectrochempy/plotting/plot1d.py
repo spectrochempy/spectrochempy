@@ -516,6 +516,9 @@ def plot_1D(dataset, method=None, **kwargs):
         # axis
         # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
+        explicit_zlim = kwargs.get("zlim")
+        if explicit_zlim is None:
+            explicit_zlim = kwargs.get("ylim")
 
         if len(xdata) > 1:
             # abscissa limits?
@@ -528,17 +531,30 @@ def plot_1D(dataset, method=None, **kwargs):
                 xl = [xl[0] - inc, xl[1] + inc]
 
             # ordinates limits?
-            if yscale == "log":
+            if explicit_zlim is not None:
+                zl = list(explicit_zlim)
+            elif yscale == "log":
                 values = np.ma.asarray(z.masked_data).compressed()
                 values = values[np.isfinite(values) & (values > 0)]
                 if values.size:
                     log_limits = np.log10([values.min(), values.max()])
                     padding = max(np.ptp(log_limits) / 50.0, 0.02)
-                    zl = np.power(
-                        10.0, [log_limits[0] - padding, log_limits[1] + padding]
+                    log_limits[0] = max(
+                        log_limits[0] - padding,
+                        np.log10(np.nextafter(0.0, 1.0)),
                     )
+                    log_limits[1] = min(
+                        log_limits[1] + padding,
+                        np.log10(np.finfo(float).max),
+                    )
+                    with np.errstate(over="ignore", under="ignore"):
+                        zl = np.power(10.0, log_limits)
+                    float_limits = np.finfo(float)
+                    zl = np.clip(zl, np.nextafter(0.0, 1.0), float_limits.max)
+                    zl[0] = min(zl[0], values.min())
+                    zl[1] = max(zl[1], values.max())
                 else:
-                    zl = ax.get_ylim()
+                    zl = list(ax.get_ylim())
             else:
                 amp = np.ma.ptp(z.masked_data) / 50.0
                 zl = [
@@ -573,7 +589,7 @@ def plot_1D(dataset, method=None, **kwargs):
         if data_only or len(xdata) == 1:
             zl = ax.get_ylim()
 
-        zlim = list(kwargs.get("zlim", kwargs.get("ylim", zl)))
+        zlim = list(explicit_zlim if explicit_zlim is not None else zl)
         # we read the argument zlim or ylim
         # which have the priority
         zlim.sort()

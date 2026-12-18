@@ -30,6 +30,23 @@ def test_log_scatter_uses_positive_limits_across_decades(clean_figures):
     assert upper > values.max()
 
 
+@pytest.mark.parametrize("values", [[1e-320, 100.0], [1e-3, 1e308]])
+def test_log_scatter_limits_stay_finite_for_float64_extremes(values, clean_figures):
+    values = np.asarray(values)
+    dataset = scp.NDDataset(values)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ax = dataset.plot_scatter(yscale="log", show=False)
+
+    assert not _nonpositive_ylim_warnings(caught)
+    lower, upper = ax.get_ylim()
+    assert np.isfinite(lower) and lower > 0
+    assert np.isfinite(upper)
+    assert lower <= values.min()
+    assert upper >= values.max()
+
+
 def test_log_scatter_ignores_nonpositive_values_for_automatic_limits(clean_figures):
     values = np.array([-1.0, 0.0, 1e-5, 10.0])
     dataset = scp.NDDataset(values)
@@ -50,6 +67,45 @@ def test_log_scatter_preserves_explicit_ylim(clean_figures):
     ax = dataset.plot_scatter(yscale="log", ylim=(1e-5, 1e2), show=False)
 
     assert ax.get_ylim() == pytest.approx((1e-5, 1e2))
+
+
+@pytest.mark.parametrize(
+    ("limit_kwargs", "expected_limits"),
+    [
+        ({}, None),
+        ({"ylim": (0.1, 100.0)}, (0.1, 100.0)),
+        ({"zlim": (0.1, 100.0)}, (0.1, 100.0)),
+    ],
+)
+def test_log_plot_multiple_handles_nonpositive_overlay(
+    limit_kwargs, expected_limits, clean_figures
+):
+    datasets = [scp.NDDataset([1.0, 10.0]), scp.NDDataset([-2.0, 0.0])]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ax = scp.plot_multiple(
+            datasets, method="scatter", yscale="log", show=False, **limit_kwargs
+        )
+
+    assert not _nonpositive_ylim_warnings(caught)
+    lower, upper = ax.get_ylim()
+    assert lower > 0 and upper > lower
+    if expected_limits is not None:
+        assert (lower, upper) == pytest.approx(expected_limits)
+
+
+def test_explicit_log_ylim_skips_automatic_padding_for_float64_max(clean_figures):
+    dataset = scp.NDDataset([1e-3, 1e308])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ax = dataset.plot_scatter(yscale="log", ylim=(1e-4, 1e308), show=False)
+
+    assert not any(
+        "overflow encountered in power" in str(warning.message) for warning in caught
+    )
+    assert ax.get_ylim() == pytest.approx((1e-4, 1e308))
 
 
 def test_linear_scatter_keeps_linear_padding(clean_figures):
