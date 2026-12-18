@@ -157,8 +157,10 @@ def _automatic_log_limits(data):
     return limits
 
 
-def _positive_log_plot_data(ax):
+def _positive_log_plot_data(ax, data=None):
     values = []
+    if data is not None:
+        values.append(np.ma.asarray(data).compressed())
     for line in ax.lines:
         try:
             data = np.ma.asarray(line.get_ydata(orig=True)).compressed()
@@ -168,6 +170,13 @@ def _positive_log_plot_data(ax):
         data = data[np.isfinite(data) & (data > 0)]
         if data.size:
             values.append(data)
+    for patch in ax.patches:
+        if hasattr(patch, "get_y") and hasattr(patch, "get_height"):
+            values.append(
+                np.asarray(
+                    [patch.get_y(), patch.get_y() + patch.get_height()], dtype=float
+                )
+            )
     return np.concatenate(values) if values else np.asarray([])
 
 
@@ -177,6 +186,23 @@ def _positive_finite_limits(limits):
     except (TypeError, ValueError, OverflowError):
         return False
     return values.size == 2 and np.all(np.isfinite(values)) and np.all(values > 0)
+
+
+def _merge_log_limits(limits, previous_limits, ax):
+    if limits is None:
+        limits = list(previous_limits or ax.get_ylim())
+        if not _positive_finite_limits(limits):
+            return [1.0, 10.0]
+        return limits
+
+    if previous_limits is not None:
+        previous = np.asarray(previous_limits, dtype=float)
+        if previous.size == 2:
+            if np.isfinite(previous[0]) and previous[0] > 0:
+                limits[0] = min(limits[0], previous[0])
+            if np.isfinite(previous[1]) and previous[1] > 0:
+                limits[1] = max(limits[1], previous[1])
+    return limits
 
 
 # --------------------------------------------------------------------------------------
@@ -432,6 +458,9 @@ def plot_1D(dataset, method=None, **kwargs):
                 ax = fig.add_subplot(1, 1, 1)
                 ax.name = "main"
 
+        has_previous_artists = bool(ax.lines or ax.patches)
+        previous_zlim = list(ax.get_ylim()) if has_previous_artists else None
+
         # Other ax properties that can be passed as arguments
         # ------------------------------------------------------------------------
         number_x_labels = kwargs.get("n_x_labels", prefs.number_of_x_labels)
@@ -602,9 +631,11 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif yscale == "log":
-                zl = _automatic_log_limits(_positive_log_plot_data(ax))
-                if zl is None:
-                    zl = list(ax.get_ylim())
+                zl = _merge_log_limits(
+                    _automatic_log_limits(_positive_log_plot_data(ax, z.masked_data)),
+                    previous_zlim,
+                    ax,
+                )
             else:
                 amp = np.ma.ptp(z.masked_data) / 50.0
                 zl = [
@@ -630,9 +661,11 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif not data_only and yscale == "log":
-                zl = _automatic_log_limits(_positive_log_plot_data(ax))
-                if zl is None:
-                    zl = list(ax.get_ylim())
+                zl = _merge_log_limits(
+                    _automatic_log_limits(_positive_log_plot_data(ax, z.masked_data)),
+                    previous_zlim,
+                    ax,
+                )
             else:
                 zl = list(ax.get_ylim())
 
