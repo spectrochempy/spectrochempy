@@ -48,7 +48,14 @@ def test_log_scatter_limits_stay_finite_for_float64_extremes(values, clean_figur
 
 
 @pytest.mark.parametrize(
-    "values", [[8e307, 9.8e307], [1.0, 1e272], [4.9375e307, 9.875e307]]
+    "values",
+    [
+        [8e307, 9.8e307],
+        [1.0, 1e272],
+        [4.9375e307, 9.875e307],
+        [1e186, 1e300],
+        [1e-3, 1e308],
+    ],
 )
 def test_log_scatter_limits_render_for_wide_float_ranges(values, clean_figures):
     values = np.asarray(values)
@@ -59,6 +66,12 @@ def test_log_scatter_limits_render_for_wide_float_ranges(values, clean_figures):
     lower, upper = ax.get_ylim()
     assert lower <= values.min()
     assert upper >= values.max()
+
+
+def test_log_scatter_respects_numpy_underflow_error_mode(clean_figures):
+    with np.errstate(under="raise"):
+        ax = scp.NDDataset([1.0, 2.0]).plot_scatter(yscale="log", show=False)
+        ax.figure.canvas.draw()
 
 
 def test_log_scatter_ignores_nonpositive_values_for_automatic_limits(clean_figures):

@@ -121,6 +121,20 @@ def _plot_histogram(
     return ax
 
 
+def _use_finite_log_locators(ax):
+    """Avoid passing non-finite log ticks to Matplotlib formatters."""
+    from matplotlib.ticker import LogLocator
+
+    class FiniteLogLocator(LogLocator):
+        def tick_values(self, vmin, vmax):
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                locations = super().tick_values(vmin, vmax)
+            return locations[np.isfinite(locations)]
+
+    ax.yaxis.set_major_locator(FiniteLogLocator())
+    ax.yaxis.set_minor_locator(FiniteLogLocator(subs=np.arange(2.0, 10.0)))
+
+
 # --------------------------------------------------------------------------------------
 # plot_1D
 # --------------------------------------------------------------------------------------
@@ -395,6 +409,8 @@ def plot_1D(dataset, method=None, **kwargs):
 
         ax.set_xscale(xscale)
         ax.set_yscale(yscale)
+        if yscale == "log":
+            _use_finite_log_locators(ax)
 
         grid = kwargs.get("grid", prefs.axes_grid)
         ax.grid(grid)
@@ -537,13 +553,15 @@ def plot_1D(dataset, method=None, **kwargs):
                 values = np.ma.asarray(z.masked_data).compressed()
                 values = values[np.isfinite(values) & (values > 0)]
                 if values.size:
+                    float_limits = np.finfo(float)
+                    smallest_positive = float_limits.smallest_subnormal
                     log_limits = np.log10([values.min(), values.max()])
                     padding = min(np.ptp(log_limits) / 50.0, 0.02)
                     if padding == 0:
                         padding = 0.02
                     log_limits[0] = max(
                         log_limits[0] - padding,
-                        np.log10(np.nextafter(0.0, 1.0)),
+                        np.log10(smallest_positive),
                     )
                     log_limits[1] = min(
                         log_limits[1] + padding,
@@ -551,8 +569,7 @@ def plot_1D(dataset, method=None, **kwargs):
                     )
                     with np.errstate(over="ignore", under="ignore"):
                         zl = np.power(10.0, log_limits)
-                    float_limits = np.finfo(float)
-                    zl = np.clip(zl, np.nextafter(0.0, 1.0), float_limits.max)
+                    zl = np.clip(zl, smallest_positive, float_limits.max)
                     zl[0] = min(zl[0], values.min())
                     zl[1] = max(zl[1], values.max())
                     largest_safe_decade = 10.0 ** np.floor(np.log10(float_limits.max))
