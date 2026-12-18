@@ -12,6 +12,7 @@ import sys
 import traceback
 import warnings
 from contextlib import contextmanager
+from contextvars import ContextVar
 from os import environ
 from pathlib import Path
 
@@ -25,6 +26,28 @@ from traitlets.config.manager import BaseJSONConfigManager
 from spectrochempy.application.config import SpectroChemPyJSONConfigManager
 from spectrochempy.utils._logging import _apply_loglevel
 from spectrochempy.utils._plot_warnings import _matplotlib_warning_method
+
+_active_warning_message = ContextVar(
+    "spectrochempy_active_warning_message", default=None
+)
+
+
+def _install_warning_message_context():
+    """Expose the original WarningMessage to the legacy showwarning hook."""
+    original = getattr(warnings, "_showwarnmsg", None)
+    if original is None or getattr(original, "_spectrochempy_context_wrapper", False):
+        return
+
+    def show_warning_message(message):
+        token = _active_warning_message.set(message)
+        try:
+            return original(message)
+        finally:
+            _active_warning_message.reset(token)
+
+    show_warning_message._spectrochempy_context_wrapper = True
+    warnings._showwarnmsg = show_warning_message
+
 
 __all__ = [
     "DEBUG",
@@ -295,11 +318,12 @@ class SpectroChemPy(Application):
             context = get_context() if get_context is not None else None
             recorder = getattr(context, "log", None)
             if recorder is not None:
-                recorder.append(
-                    warnings.WarningMessage(
+                warning_message = _active_warning_message.get()
+                if warning_message is None:
+                    warning_message = warnings.WarningMessage(
                         message, category, filename, lineno, file, line
                     )
-                )
+                recorder.append(warning_message)
                 return
 
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
@@ -458,6 +482,7 @@ class SpectroChemPy(Application):
 
     def _ensure_warning_hook(self):
         """Install the SCP hook unless Python is actively recording warnings."""
+        _install_warning_message_context()
         recorder = getattr(warnings, "_showwarnmsg_impl", None)
         default_hook = getattr(warnings, "_showwarning_orig", None)
         recording = isinstance(getattr(recorder, "__self__", None), list)

@@ -10,7 +10,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 _plot_method = ContextVar("spectrochempy_plot_method", default=None)
-_warning_modules = ("warnings", "_py_warnings")
+_warning_modules = (
+    "warnings",
+    "_py_warnings",
+    "spectrochempy.application.application",
+)
 
 
 @contextmanager

@@ -34,8 +34,8 @@ def warning_output(monkeypatch):
     monkeypatch.setattr(console, "stream", io.StringIO())
     monkeypatch.setattr(journal, "stream", io.StringIO())
     try:
+        monkeypatch.setattr(warnings, "showwarning", app._custom_warning)
         with warnings.catch_warnings():
-            warnings.showwarning = app._custom_warning
             warnings.simplefilter("always", UserWarning)
             yield display, console, journal.stream
     finally:
@@ -254,6 +254,12 @@ with warnings.catch_warnings(record=True) as caught:
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
     _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    source = object()
+    warnings.warn("source-bearing", source=source)
+assert len(caught) == 1
+assert caught[0].source is source
 """
     subprocess.run(
         [sys.executable, *flags, "-c", script],
