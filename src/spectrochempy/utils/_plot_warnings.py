@@ -11,12 +11,18 @@ from contextvars import ContextVar
 
 _plot_method = ContextVar("spectrochempy_plot_method", default=None)
 _plot_figure = ContextVar("spectrochempy_plot_figure", default=None)
+_plot_warning_context_suppressed = ContextVar(
+    "spectrochempy_plot_warning_context_suppressed", default=False
+)
 _warning_modules = ("warnings", "_py_warnings")
 
 
 @contextmanager
 def _plot_warning_context(method):
     """Keep the effective plotting method through synchronous finalization."""
+    if _plot_warning_context_suppressed.get():
+        yield
+        return
     token = _plot_method.set(method)
     figure_token = _plot_figure.set(None)
     try:
@@ -24,6 +30,20 @@ def _plot_warning_context(method):
     finally:
         _plot_figure.reset(figure_token)
         _plot_method.reset(token)
+
+
+@contextmanager
+def _suppress_plot_warning_context():
+    """Suppress dataset warning attribution while rendering a composite plot."""
+    token = _plot_warning_context_suppressed.set(True)
+    method_token = _plot_method.set(None)
+    figure_token = _plot_figure.set(None)
+    try:
+        yield
+    finally:
+        _plot_figure.reset(figure_token)
+        _plot_method.reset(method_token)
+        _plot_warning_context_suppressed.reset(token)
 
 
 def _set_plot_warning_figure(figure):
@@ -41,7 +61,12 @@ def _set_plot_warning_figure(figure):
 
 def _is_matplotlib_module(module):
     return module == "matplotlib" or module.startswith(
-        ("matplotlib.", "mpl_toolkits.mplot3d.", "mpl_toolkits.axes_grid1.")
+        (
+            "matplotlib.",
+            "mpl_toolkits.mplot3d.",
+            "mpl_toolkits.axes_grid1.",
+            "mpl_toolkits.axisartist.",
+        )
     )
 
 

@@ -133,6 +133,61 @@ def test_plot_export_warning_keeps_plot_context(warning_output, tmp_path):
     display.assert_called_once()
 
 
+def test_axisartist_export_warning_keeps_plot_context(warning_output, tmp_path):
+    from mpl_toolkits.axisartist import Axes
+
+    display, _, journal = warning_output
+    figure = plt.figure()
+    axes = figure.add_subplot(111, axes_class=Axes)
+    axes.axis["bottom"].label.set_text("\U0010ffff")
+    output = tmp_path / "axisartist-missing-glyph.png"
+
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(
+        ax=axes, clear=False, output=output, show=False
+    )
+
+    assert output.exists()
+    assert "Glyph 1114111" in journal.getvalue()
+    assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
+    display.assert_called_once()
+
+
+def test_plot_multiple_warnings_are_not_contextualized(warning_output):
+    display, console, _ = warning_output
+    dataset = scp.NDDataset([100.0, 0.1])
+
+    _ = scp.plot_multiple([dataset, dataset], yscale="log", show=False)
+
+    assert _LOG_LIMIT in console.stream.getvalue()
+    assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
+    display.assert_not_called()
+
+
+@pytest.mark.parametrize("missing_attribute", ["showwarning", "formatwarning"])
+def test_missing_stdlib_warning_attributes_keep_fallback(missing_attribute, tmp_path):
+    script = f"""
+import warnings
+import spectrochempy
+delattr(warnings, {missing_attribute!r})
+warnings.warn("fallback remains available", UserWarning)
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        check=True,
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(
+                [os.path.abspath("src"), os.environ.get("PYTHONPATH", "")]
+            ),
+            "TMPDIR": str(tmp_path),
+            "MPLCONFIGDIR": str(tmp_path / "mpl"),
+            "SCP_CONFIG_HOME": str(tmp_path / "config"),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_plot_map_return_dict_keeps_warning_context(warning_output, tmp_path):
     display, _, journal = warning_output
     output = tmp_path / "map-missing-glyph.png"
