@@ -1,5 +1,7 @@
 """Import warnings in notebooks, Python capture and host applications."""
 
+import io
+import logging
 import warnings
 from unittest.mock import Mock
 
@@ -38,6 +40,27 @@ def test_notebook_import_warning(monkeypatch, tmp_path):
     assert "&lt;source&gt;" in bundle["text/html"]
 
 
+@pytest.mark.parametrize("level", [logging.WARNING, logging.ERROR])
+def test_notebook_respects_console_and_preserves_log(monkeypatch, tmp_path, level):
+    display = Mock()
+    monkeypatch.setattr("IPython.display.display", display)
+    monkeypatch.setattr(
+        "spectrochempy.application.application.get_ipython",
+        Mock(return_value=Mock(kernel=True)),
+    )
+    with warnings.catch_warnings():
+        app = SpectroChemPy(config_dir=tmp_path, log_level=level)
+        console, journal = app.log.handlers
+        monkeypatch.setattr(console, "stream", io.StringIO())
+        monkeypatch.setattr(journal, "stream", io.StringIO())
+        warnings.showwarning = app._custom_warning
+        warnings.simplefilter("always")
+        warnings.warn(SpectroChemPyImportWarning("groups differ"), stacklevel=1)
+        assert display.call_count == (1 if level == logging.WARNING else 0)
+        assert not console.stream.getvalue()
+        assert journal.stream.getvalue().count("groups differ") == 1
+
+
 def test_display_failure_falls_back_to_text(monkeypatch, tmp_path):
     with warnings.catch_warnings():
         app = SpectroChemPy(config_dir=tmp_path)
@@ -46,12 +69,12 @@ def test_display_failure_falls_back_to_text(monkeypatch, tmp_path):
             Mock(return_value=Mock(kernel=True)),
         )
         monkeypatch.setattr("IPython.display.display", Mock(side_effect=RuntimeError))
-        log = Mock()
-        monkeypatch.setattr(app.log, "warning", log)
+        console = app.log.handlers[0]
+        monkeypatch.setattr(console, "stream", io.StringIO())
         warnings.showwarning = app._custom_warning
         warnings.simplefilter("always")
         warnings.warn(SpectroChemPyImportWarning("groups differ"), stacklevel=1)
-        log.assert_called_once_with("(SpectroChemPyImportWarning) groups differ")
+        assert "(SpectroChemPyImportWarning) groups differ" in console.stream.getvalue()
 
 
 def test_startup_preserves_capture_and_host_hook(tmp_path):

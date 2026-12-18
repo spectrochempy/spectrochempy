@@ -113,6 +113,23 @@ def get_log_dir():
 # ======================================================================================
 # Application
 # ======================================================================================
+class _ConsoleHandler(logging.StreamHandler):
+    """Render import warnings after the console's level and filters have run."""
+
+    def emit(self, record):
+        message = getattr(record, "scp_import_warning", None)
+        if message is not None and getattr(get_ipython(), "kernel", None) is not None:
+            from spectrochempy.application.jupyter import _display_import_warning
+
+            try:
+                _display_import_warning(message)
+            except Exception:
+                # A disconnected frontend must not interrupt a successful read.
+                super().emit(record)
+            return
+        super().emit(record)
+
+
 class SpectroChemPy(Application):
     """
     SpectroChemPy is the main class, containing most of the setup.
@@ -168,6 +185,9 @@ class SpectroChemPy(Application):
     logging_config = tr.Dict(
         {
             "handlers": {
+                "console": {
+                    "class": "spectrochempy.application.application._ConsoleHandler",
+                },
                 "string": {
                     "class": "logging.StreamHandler",
                     "formatter": "console",
@@ -271,24 +291,12 @@ class SpectroChemPy(Application):
     ):
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 
-        if (
-            isinstance(message, SpectroChemPyImportWarning)
-            and file is None
-            and getattr(get_ipython(), "kernel", None) is not None
-        ):
-            from spectrochempy.application.jupyter import _display_import_warning
-
-            try:
-                _display_import_warning(message)
-            except Exception:  # noqa: S110
-                # A disconnected frontend must not interrupt a successful read.
-                pass
-            else:
-                return
-
+        extra = {}
+        if isinstance(message, SpectroChemPyImportWarning) and file is None:
+            extra["scp_import_warning"] = message
         with self._fmtcontext():
             self._formatter(message)
-            self.log.warning(f"({category.__name__}) {message}")
+            self.log.warning(f"({category.__name__}) {message}", extra=extra)
 
     def _formatter(self, *args):
         # do not format if not DEBUG mod
