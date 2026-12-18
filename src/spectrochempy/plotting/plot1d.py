@@ -125,14 +125,44 @@ def _use_finite_log_locators(ax):
     """Avoid passing non-finite log ticks to Matplotlib formatters."""
     from matplotlib.ticker import LogLocator
 
-    class FiniteLogLocator(LogLocator):
-        def tick_values(self, vmin, vmax):
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                locations = super().tick_values(vmin, vmax)
-            return locations[np.isfinite(locations)]
+    locator_class = globals().get("_FiniteLogLocator")
+    if locator_class is None:
 
-    ax.yaxis.set_major_locator(FiniteLogLocator())
-    ax.yaxis.set_minor_locator(FiniteLogLocator(subs=np.arange(2.0, 10.0)))
+        class FiniteLogLocator(LogLocator):
+            def tick_values(self, vmin, vmax):
+                with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                    locations = super().tick_values(vmin, vmax)
+                return locations[np.isfinite(locations)]
+
+        FiniteLogLocator.__name__ = "_FiniteLogLocator"
+        FiniteLogLocator.__qualname__ = "_FiniteLogLocator"
+        globals()["_FiniteLogLocator"] = FiniteLogLocator
+        locator_class = FiniteLogLocator
+
+    ax.yaxis.set_major_locator(locator_class())
+    ax.yaxis.set_minor_locator(locator_class(subs=np.arange(2.0, 10.0)))
+
+
+def _automatic_log_limits(data):
+    values = np.ma.asarray(data).compressed()
+    values = values[np.isfinite(values) & (values > 0)]
+    if not values.size:
+        return None
+
+    float_limits = np.finfo(float)
+    smallest_positive = float_limits.smallest_subnormal
+    log_limits = np.log10([values.min(), values.max()])
+    padding = min(np.ptp(log_limits) / 50.0, 0.02)
+    if padding == 0:
+        padding = 0.02
+    log_limits[0] = max(log_limits[0] - padding, np.log10(smallest_positive))
+    log_limits[1] = min(log_limits[1] + padding, np.log10(float_limits.max))
+    with np.errstate(over="ignore", under="ignore"):
+        limits = np.power(10.0, log_limits)
+    limits = np.clip(limits, smallest_positive, float_limits.max)
+    limits[0] = min(limits[0], values.min())
+    limits[1] = max(limits[1], values.max())
+    return limits
 
 
 # --------------------------------------------------------------------------------------
@@ -535,6 +565,8 @@ def plot_1D(dataset, method=None, **kwargs):
         explicit_zlim = kwargs.get("zlim")
         if explicit_zlim is None:
             explicit_zlim = kwargs.get("ylim")
+        if explicit_zlim is not None:
+            explicit_zlim = list(explicit_zlim)
 
         if len(xdata) > 1:
             # abscissa limits?
@@ -550,35 +582,8 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif yscale == "log":
-                values = np.ma.asarray(z.masked_data).compressed()
-                values = values[np.isfinite(values) & (values > 0)]
-                if values.size:
-                    float_limits = np.finfo(float)
-                    smallest_positive = float_limits.smallest_subnormal
-                    log_limits = np.log10([values.min(), values.max()])
-                    padding = min(np.ptp(log_limits) / 50.0, 0.02)
-                    if padding == 0:
-                        padding = 0.02
-                    log_limits[0] = max(
-                        log_limits[0] - padding,
-                        np.log10(smallest_positive),
-                    )
-                    log_limits[1] = min(
-                        log_limits[1] + padding,
-                        np.log10(np.finfo(float).max),
-                    )
-                    with np.errstate(over="ignore", under="ignore"):
-                        zl = np.power(10.0, log_limits)
-                    zl = np.clip(zl, smallest_positive, float_limits.max)
-                    zl[0] = min(zl[0], values.min())
-                    zl[1] = max(zl[1], values.max())
-                    largest_safe_decade = 10.0 ** np.floor(np.log10(float_limits.max))
-                    if (
-                        values.max() < largest_safe_decade
-                        and zl[1] >= largest_safe_decade
-                    ):
-                        zl[1] = values.max()
-                else:
+                zl = _automatic_log_limits(z.masked_data)
+                if zl is None:
                     zl = list(ax.get_ylim())
             else:
                 amp = np.ma.ptp(z.masked_data) / 50.0
@@ -599,6 +604,16 @@ def plot_1D(dataset, method=None, **kwargs):
                 zlim = list(ax.get_ylim())
                 zl[-1] = max(zlim[-1], zl[-1])
                 zl[0] = min(zlim[0], zl[0])
+
+        if (
+            len(xdata) == 1
+            and not data_only
+            and explicit_zlim is None
+            and yscale == "log"
+        ):
+            zl = _automatic_log_limits(z.masked_data)
+            if zl is not None:
+                ax.set_ylim(zl)
 
         if data_only or len(xdata) == 1:
             xl = ax.get_xlim()
@@ -627,6 +642,12 @@ def plot_1D(dataset, method=None, **kwargs):
             ax.tick_params("y", colors=color)
 
         ax.set_ylim(zlim)
+        if yscale == "log" and zlim[-1] > np.finfo(float).max / 10:
+            from matplotlib.ticker import NullLocator
+
+            # Minor ticks near float64's maximum can make LogLocator fall back
+            # to AutoLocator, which cannot represent the interval reliably.
+            ax.yaxis.set_minor_locator(NullLocator())
 
         if data_only:
             # if data only (we will not set axes and labels
