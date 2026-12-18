@@ -720,6 +720,8 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Importing datasets now propagates merge warnings that Python warning filters
+  turn into exceptions, including when reading a list of files or directories.
 - Editors can complete ``scp.iris`` and ``scp.tensor`` with the corresponding
   typed plugins installed. The IRIS short analysis names also resolve on first use
   (:pr:`2171`).

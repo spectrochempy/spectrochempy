@@ -712,9 +712,10 @@ def _read_(*args, **kwargs):
 def _is_call_error(exc):
     # Errors on the requested protocol, origin or format, and the explicit opt-in
     # required for unsafe legacy files, are not skipped among several files.
-    # Neither are failures of scientific import validation in nested reads.
+    # Neither are scientific validation failures or warnings promoted to errors.
     return (
-        getattr(exc, "_scp_import_identity_failure", False)
+        isinstance(exc, Warning)
+        or getattr(exc, "_scp_import_identity_failure", False)
         or isinstance(
             exc, ProtocolError | UnsupportedOriginError | WrongFileFormatError
         )
@@ -1304,6 +1305,9 @@ def merge_datasets(datasets, **kwargs):
 
             return [dataset]
 
+        except Warning:
+            # Respect the caller's warning filters before trying smaller groups.
+            raise
         except Exception:  # noqa: S110
             pass  # warn(str(e), stacklevel=2)
 
@@ -1349,6 +1353,8 @@ def merge_datasets(datasets, **kwargs):
                 if merged.coordset is not None and kwargs.get("sortbydate", True):
                     merged.sort(dim=0, inplace=True)
                 merged_datasets.append(merged)
+            except Warning:
+                raise
             except Exception as e:
                 warn(str(e), stacklevel=2)
                 merged_datasets.extend(shape_group)
