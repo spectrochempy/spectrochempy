@@ -154,6 +154,10 @@ def plot_dataset_impl(
         else _plot_warning_context(method)
     )
     with warning_context:
+        if kwargs.get("ax") is not None:
+            # Register a supplied axes before rendering: shared-axis updates can
+            # synchronously redraw other figures while the renderer is active.
+            _set_plot_warning_figure(kwargs["ax"])
         if render_method is None:
             ax = plot_func(dataset, **kwargs)
         else:

@@ -152,6 +152,22 @@ def test_axisartist_export_warning_keeps_plot_context(warning_output, tmp_path):
     display.assert_called_once()
 
 
+def test_shared_axis_redraw_warning_keeps_original_figure_attribution(
+    warning_output,
+):
+    display, _, journal = warning_output
+    old_figure, old_axes = plt.subplots()
+    _, plot_axes = plt.subplots()
+    plot_axes.sharex(old_axes)
+    old_axes.set_title("\U0010ffff")
+
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(ax=plot_axes, clear=False, show=False)
+
+    assert "Glyph 1114111" in journal.getvalue()
+    assert "SpectroChemPy · Plot (scatter)" not in journal.getvalue()
+    display.assert_not_called()
+
+
 def test_plot_multiple_warnings_are_not_contextualized(warning_output):
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
