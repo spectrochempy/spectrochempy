@@ -269,6 +269,23 @@ class SpectroChemPy(Application):
         file=None,
         line=None,
     ):
+        from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
+
+        if (
+            isinstance(message, SpectroChemPyImportWarning)
+            and file is None
+            and getattr(get_ipython(), "kernel", None) is not None
+        ):
+            from spectrochempy.application.jupyter import _display_import_warning
+
+            try:
+                _display_import_warning(message)
+            except Exception:  # noqa: S110
+                # A disconnected frontend must not interrupt a successful read.
+                pass
+            else:
+                return
+
         with self._fmtcontext():
             self._formatter(message)
             self.log.warning(f"({category.__name__}) {message}")
@@ -373,7 +390,13 @@ class SpectroChemPy(Application):
         # Initialize the API applications.
         # warning handler
         # ----------------
-        warnings.showwarning = self._custom_warning
+        # Lazy startup can happen inside catch_warnings(record=True).
+        # On CPython it restores the default hook but records via list.append.
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
+        default_hook = getattr(warnings, "_showwarning_orig", None)
+        recording = isinstance(getattr(recorder, "__self__", None), list)
+        if warnings.showwarning is default_hook and not recording:
+            warnings.showwarning = self._custom_warning
 
         # exception handler
         # -----------------
