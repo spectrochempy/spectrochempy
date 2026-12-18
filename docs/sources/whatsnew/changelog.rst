@@ -38,6 +38,8 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Importing datasets now propagates merge warnings that Python warning filters
+  turn into exceptions, including when reading a list of files or directories.
 - Editors can complete ``scp.iris`` and ``scp.tensor`` with the corresponding
   typed plugins installed. The IRIS short analysis names also resolve on first use
   (:pr:`2171`).

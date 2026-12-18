@@ -1,5 +1,7 @@
 """Known signal quantities and declared modalities constrain import merging."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -112,6 +114,36 @@ def test_public_import_preserves_conflicting_quantities(tmp_path, route):
         result = scp.read(paths, merge=True, sortbydate=False)
     assert len(result) == 2
     assert {d.units for d in result} == {first.units, second.units}
+
+
+@pytest.mark.parametrize("route", ["direct", "explicit", "list"])
+def test_merge_respects_warning_as_error(tmp_path, route):
+    inputs = [spectrum("absorbance"), spectrum("transmittance")]
+    if route != "direct":
+        paths = [ds.dump(tmp_path / f"{i}.scp") for i, ds in enumerate(inputs)]
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", "Imported datasets kept", UserWarning)
+        with pytest.raises(UserWarning, match="signal quantities differ"):
+            if route == "direct":
+                merge_datasets(inputs, merge=True)
+            elif route == "explicit":
+                scp.read(*paths, merge=True)
+            else:
+                scp.read(paths)
+
+
+def test_promoted_merge_warning_does_not_skip_directory(tmp_path):
+    mixed = tmp_path / "mixed"
+    valid = tmp_path / "valid"
+    mixed.mkdir()
+    valid.mkdir()
+    spectrum("absorbance").dump(mixed / "first.scp")
+    spectrum("transmittance").dump(mixed / "second.scp")
+    spectrum("absorbance").dump(valid / "third.scp")
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", "Imported datasets kept", UserWarning)
+        with pytest.raises(UserWarning, match="signal quantities differ"):
+            scp.read([mixed, valid], merge=True)
 
 
 def test_merge_false_preserves_inputs_with_conflicting_identity():
