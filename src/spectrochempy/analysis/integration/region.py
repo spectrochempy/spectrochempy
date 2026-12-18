@@ -96,7 +96,7 @@ def _relative(value, origin):
     return (np.longdouble(value) - rounded_origin) - (origin - int(rounded_origin))
 
 
-def _resolve_bounds(bounds, axes, label):
+def _resolve_bounds(bounds, axes, label, *, allow_reversed=False):
     if not isinstance(bounds, Mapping) or set(bounds) != set(axes):
         raise ValueError(f"{label} must specify exactly the native dimensions")
     effective, history = {}, {}
@@ -108,15 +108,45 @@ def _resolve_bounds(bounds, axes, label):
         low, high = (
             v if origin is None else _relative(v, origin) for v, _ in converted
         )
+        if allow_reversed and low > high:
+            low, high = high, low
+            effective_values = converted[::-1]
+        else:
+            effective_values = converted
         if not min(grid[0], grid[-1]) <= low < high <= max(grid[0], grid[-1]):
             raise ValueError(f"{label}[{dim!r}] must be ordered and inside the grid")
         effective[dim] = (low, high)
         history[dim] = {
             "requested": [requested for _, requested in converted],
-            "effective": [_record_number(value) for value, _ in converted],
+            "effective": [_record_number(value) for value, _ in effective_values],
             "unit": str(coord.units) if coord.units is not None else None,
         }
     return effective, history
+
+
+def _integration_axis(dataset, dim, size):
+    coord = getattr(dataset, dim, None)
+    if isinstance(coord, CoordSet):
+        coord = coord.default
+    if not isinstance(coord, Coord) or not coord.has_data:
+        raise ValueError(f"Axis {dim!r} requires coordinates")
+    grid = np.asarray(coord._data)
+    if (
+        grid.shape != (size,)
+        or grid.size < 2
+        or grid.dtype.kind not in "iuf"
+        or not np.isfinite(grid).all()
+        or not (np.all(grid[1:] > grid[:-1]) or np.all(grid[1:] < grid[:-1]))
+    ):
+        raise ValueError(f"Axis {dim!r} requires finite, strictly monotone coordinates")
+    _check_linear_unit(coord.units)
+    origin = min(int(grid[0]), int(grid[-1])) if grid.dtype.kind in "iu" else None
+    grid = (
+        grid.astype(np.longdouble)
+        if origin is None
+        else (grid.astype(object) - origin).astype(np.longdouble)
+    )
+    return grid, origin, coord
 
 
 def _axis_weights(grid, low, high):
@@ -142,6 +172,43 @@ def _axis_weights(grid, low, high):
         weights, supported = weights[::-1], supported[::-1]
     indices = np.flatnonzero(supported)
     return weights, indices[::-1] if reverse else indices
+
+
+def _quadrature(axes, limits):
+    quadrature = [
+        _axis_weights(grid, *limits[dim]) for dim, (grid, _, _) in axes.items()
+    ]
+    support = [indices for _, indices in quadrature]
+    vectors = [weights[indices] for weights, indices in quadrature]
+    numeric_support = all(
+        vector.size and np.isfinite(vector).all() and np.all(vector > 0)
+        for vector in vectors
+    )
+    return support, vectors, numeric_support
+
+
+def _contract(signal, vectors):
+    shape = signal.shape[len(vectors) :]
+    integral = signal.astype(np.longdouble)
+    for vector in vectors:
+        integral = vector @ integral.reshape(vector.size, -1)
+    return integral.reshape(shape)
+
+
+def _background_indices(axes, limits, support):
+    background = [
+        np.flatnonzero((grid >= limits[dim][0]) & (grid <= limits[dim][1]))
+        for dim, (grid, _, _) in axes.items()
+    ]
+    if all(
+        np.intersect1d(a, b, assume_unique=True).size
+        for a, b in zip(support, background, strict=True)
+    ):
+        raise ValueError("noise_bounds overlaps the signal quadrature support")
+    return [
+        indices[::-1] if grid[0] > grid[-1] else indices
+        for indices, (grid, _, _) in zip(background, axes.values(), strict=True)
+    ]
 
 
 def _background_std(samples):
@@ -208,31 +275,9 @@ def integrate_region(dataset, bounds, *, noise_std=None, noise_bounds=None):
     _check_linear_unit(unit)
     axes = {}
     for axis, dim in enumerate(dataset.dims):
-        coord = getattr(dataset, dim, None)
-        if isinstance(coord, CoordSet):
-            coord = coord.default
-        if not isinstance(coord, Coord) or not coord.has_data:
-            raise ValueError(f"Axis {dim!r} requires coordinates")
-        grid = np.asarray(coord._data)
-        if (
-            grid.shape != (data.shape[axis],)
-            or grid.size < 2
-            or grid.dtype.kind not in "iuf"
-            or not np.isfinite(grid).all()
-            or not (np.all(grid[1:] > grid[:-1]) or np.all(grid[1:] < grid[:-1]))
-        ):
-            raise ValueError(
-                f"Axis {dim!r} requires finite, strictly monotone coordinates"
-            )
-        _check_linear_unit(coord.units)
+        grid, origin, coord = _integration_axis(dataset, dim, data.shape[axis])
         if coord.units is not None:
             unit = coord.units if unit is None else unit * coord.units
-        origin = min(int(grid[0]), int(grid[-1])) if grid.dtype.kind in "iu" else None
-        grid = (
-            grid.astype(np.longdouble)
-            if origin is None
-            else (grid.astype(object) - origin).astype(np.longdouble)
-        )
         axes[dim] = (grid, origin, coord)
 
     contraction_order = tuple(sorted(range(len(axes)), key=list(axes).__getitem__))
@@ -247,15 +292,7 @@ def integrate_region(dataset, bounds, *, noise_std=None, noise_bounds=None):
         noise_status = "available"
 
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        quadrature = [
-            _axis_weights(grid, *limits[dim]) for dim, (grid, _, _) in axes.items()
-        ]
-        positive = [indices for _, indices in quadrature]
-        vectors = [weights[indices] for weights, indices in quadrature]
-        numeric_support = all(
-            vector.size and np.isfinite(vector).all() and np.all(vector > 0)
-            for vector in vectors
-        )
+        positive, vectors, numeric_support = _quadrature(axes, limits)
         support = np.ix_(*positive)
         mask = np.broadcast_to(dataset.mask, data.shape)
         signal = data[support]
@@ -265,22 +302,7 @@ def integrate_region(dataset, bounds, *, noise_std=None, noise_bounds=None):
             background_limits, record = _resolve_bounds(
                 noise_bounds, axes, "noise_bounds"
             )
-            background = [
-                np.flatnonzero(
-                    (grid >= background_limits[dim][0])
-                    & (grid <= background_limits[dim][1])
-                )
-                for dim, (grid, _, _) in axes.items()
-            ]
-            if all(
-                np.intersect1d(a, b, assume_unique=True).size
-                for a, b in zip(positive, background, strict=True)
-            ):
-                raise ValueError("noise_bounds overlaps the signal quadrature support")
-            background = [
-                indices[::-1] if grid[0] > grid[-1] else indices
-                for indices, (grid, _, _) in zip(background, axes.values(), strict=True)
-            ]
+            background = _background_indices(axes, background_limits, positive)
             selection = np.ix_(*background)
             samples = data[selection].transpose(contraction_order)
             valid_samples = ~mask[selection].transpose(contraction_order) & np.isfinite(
@@ -304,10 +326,10 @@ def integrate_region(dataset, bounds, *, noise_std=None, noise_bounds=None):
         elif not numeric_support:
             reason = "numeric_range"
         else:
-            integral = signal.transpose(contraction_order).astype(np.longdouble)
-            for axis in contraction_order:
-                vector = vectors[axis]
-                integral = vector @ integral.reshape(vector.size, -1)
+            integral = _contract(
+                signal.transpose(contraction_order),
+                [vectors[axis] for axis in contraction_order],
+            )
             value = float(integral.item())
             if not np.isfinite(value):
                 value, reason = None, "numeric_range"

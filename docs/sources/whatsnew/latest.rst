@@ -295,6 +295,11 @@ Additional changes in 1.5.0rc4.dev
 - Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
   method and show a contextual warning in Jupyter. The original warning
   remains available to Python warnings filters and capture (:pr:`2177`).
+- Added ``integrate`` to integrate spectra at exact physical bounds while
+  retaining dimensions such as pressure or time, including repeated
+  coordinates. Its result exposes the area dataset, per-profile validity
+  and optional standard uncertainty from a supplied noise level or a
+  disjoint background (:pr:`2176`).
 - Jupyter displays a single warning with the data origin and reason when an
   import keeps incompatible datasets separate. The warning also includes a
   plain-text representation (:pr:`2175`).
