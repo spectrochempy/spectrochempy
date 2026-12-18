@@ -20,7 +20,7 @@ New Features
 .. Add here new public features (do not delete this comment)
 
 - ``scp.reporting.as_markdown()`` displays an existing Markdown report as
-  rich notebook output while preserving its original text.
+  rich notebook output while preserving its original text (:pr:`2173`).
 - ``scp.constraints`` provides direct access to the MCR-ALS profile constraint
   classes also available from ``spectrochempy.analysis.constraints`` (:pr:`2163`).
 - ``cross_validate`` runs its folds on plain arrays for ``PLSRegression`` and for
