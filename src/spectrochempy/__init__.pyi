@@ -93,6 +93,8 @@ from .analysis.decomposition.svd import SVD as SVD
 from .analysis.evaluation import (
     RegressionEvaluationResult as RegressionEvaluationResult,
 )
+from .analysis.integration.exact import IntegrationResult as IntegrationResult
+from .analysis.integration.exact import integrate as integrate
 from .analysis.integration.integrate import simpson as simpson
 from .analysis.integration.integrate import trapezoid as trapezoid
 from .analysis.integration.region import (
