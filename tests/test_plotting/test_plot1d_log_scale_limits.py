@@ -6,6 +6,7 @@ import subprocess
 import sys
 import warnings
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -159,6 +160,20 @@ def test_log_plot_data_only_preserves_autoscaled_limits(clean_figures):
     assert upper > values.max()
 
 
+def test_log_plot_data_only_handles_float64_max_without_warning(clean_figures):
+    value = np.finfo(float).max
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        ax = scp.NDDataset([value]).plot_scatter(
+            yscale="log", data_only=True, show=False
+        )
+        ax.figure.canvas.draw()
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < value <= upper
+    assert np.isfinite(upper)
+
+
 @pytest.mark.parametrize("values", [[1000.0, 2000.0], [1000.0]])
 def test_log_bar_uses_positive_finite_limits(values, clean_figures):
     values = np.asarray(values)
@@ -182,6 +197,31 @@ def test_log_plot_ignores_negative_limits_from_existing_linear_axis(clean_figure
     lower, upper = ax.get_ylim()
     assert 0 < lower < values.min()
     assert upper > values.max()
+
+
+def test_log_plot_ignores_axes_relative_guide_data(clean_figures):
+    ax = scp.NDDataset([1e-8, 2e-8]).plot_scatter(yscale="log", show=False)
+    ax.axvline(0.5)
+    values = np.asarray([1.2e-8, 1.8e-8])
+    ax = scp.NDDataset(values).plot_scatter(ax=ax, yscale="log", show=False)
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < values.min()
+    assert upper > values.max()
+    assert upper < 1e-6
+
+
+def test_log_plot_on_external_axis_with_negative_data_has_no_warning(clean_figures):
+    _, ax = plt.subplots()
+    ax.plot([0.0, 1.0], [-2.0, -1.0])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        ax = scp.NDDataset([1e-8, 2e-8]).plot_scatter(ax=ax, yscale="log", show=False)
+
+    lower, upper = ax.get_ylim()
+    assert 0 < lower < 1e-8
+    assert upper > 2e-8
 
 
 def test_log_plot_preserves_positive_limits_from_existing_axis(clean_figures):

@@ -162,6 +162,8 @@ def _positive_log_plot_data(ax, data=None):
     if data is not None:
         values.append(np.ma.asarray(data).compressed())
     for line in ax.lines:
+        if line.get_transform() is not ax.transData:
+            continue
         try:
             data = np.ma.asarray(line.get_ydata(orig=True)).compressed()
             data = np.asarray(data, dtype=float)
@@ -171,7 +173,11 @@ def _positive_log_plot_data(ax, data=None):
         if data.size:
             values.append(data)
     for patch in ax.patches:
-        if hasattr(patch, "get_y") and hasattr(patch, "get_height"):
+        if (
+            patch.get_transform() is ax.transData
+            and hasattr(patch, "get_y")
+            and hasattr(patch, "get_height")
+        ):
             values.append(
                 np.asarray(
                     [patch.get_y(), patch.get_y() + patch.get_height()], dtype=float
@@ -481,9 +487,6 @@ def plot_1D(dataset, method=None, **kwargs):
         yscale = kwargs.get("yscale", "linear")
 
         ax.set_xscale(xscale)
-        ax.set_yscale(yscale)
-        if yscale == "log":
-            _use_finite_log_locators(ax)
 
         grid = kwargs.get("grid", prefs.axes_grid)
         ax.grid(grid)
@@ -599,24 +602,32 @@ def plot_1D(dataset, method=None, **kwargs):
                 stacklevel=4,
             )
 
-        # ----------------------------------------------------------------------------------
-        # axis
-        # ----------------------------------------------------------------------------------
-        # axis
-        # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
         explicit_zlim = kwargs.get("zlim")
         if explicit_zlim is None:
             explicit_zlim = kwargs.get("ylim")
         if explicit_zlim is not None:
             explicit_zlim = list(explicit_zlim)
-        if (
-            yscale == "log"
-            and not data_only
-            and (explicit_zlim is None or _positive_finite_limits(explicit_zlim))
+
+        # Defer autoscaling for log plots with computable limits. The limits
+        # below use the plotted data and prevent Matplotlib's locator from
+        # expanding float64 extrema to an infinite decade.
+        if yscale == "log" and (
+            explicit_zlim is None or _positive_finite_limits(explicit_zlim)
         ):
             ax.set_autoscaley_on(False)
 
+        # Set the ordinate scale after adding data so positive points can
+        # establish a valid logarithmic domain on axes that held negatives.
+        ax.set_yscale(yscale)
+        if yscale == "log":
+            _use_finite_log_locators(ax)
+
+        # ----------------------------------------------------------------------------------
+        # axis
+        # ----------------------------------------------------------------------------------
+        # axis
+        # ----------------------------------------------------------------------------------
         if len(xdata) > 1:
             # abscissa limits?
             xl = [xdata[0], xdata[-1]]
@@ -660,7 +671,7 @@ def plot_1D(dataset, method=None, **kwargs):
         if len(xdata) == 1:
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
-            elif not data_only and yscale == "log":
+            elif yscale == "log":
                 zl = _merge_log_limits(
                     _automatic_log_limits(_positive_log_plot_data(ax, z.masked_data)),
                     previous_zlim,
@@ -686,7 +697,7 @@ def plot_1D(dataset, method=None, **kwargs):
         if kwargs.get("x_reverse", kwargs.get("reverse", x.reversed if x else False)):
             xlim.reverse()
 
-        if data_only:
+        if data_only and yscale != "log":
             zl = ax.get_ylim()
 
         zlim = list(explicit_zlim if explicit_zlim is not None else zl)
