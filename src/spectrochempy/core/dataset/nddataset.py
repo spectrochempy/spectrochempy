@@ -2001,7 +2001,6 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
 
         Examples
         --------
-        >>> import spectrochempy as scp
         >>> dataset = scp.NDDataset([12.34567, 0.000012345], units="percent")
         >>> print(dataset.to_string(".3f"))
         [12.346 0.000] %
