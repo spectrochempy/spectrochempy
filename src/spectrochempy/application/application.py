@@ -290,6 +290,18 @@ class SpectroChemPy(Application):
         file=None,
         line=None,
     ):
+        if getattr(sys.flags, "context_aware_warnings", False):
+            get_context = getattr(warnings, "_get_context", None)
+            context = get_context() if get_context is not None else None
+            recorder = getattr(context, "log", None)
+            if recorder is not None:
+                recorder(
+                    warnings.WarningMessage(
+                        message, category, filename, lineno, file, line
+                    )
+                )
+                return
+
         from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 
         diagnostic = str(message)
@@ -431,17 +443,7 @@ class SpectroChemPy(Application):
         # Initialize the API applications.
         # warning handler
         # ----------------
-        # Lazy startup can happen inside catch_warnings(record=True).
-        # On CPython it restores the default hook but records via list.append.
-        recorder = getattr(warnings, "_showwarnmsg_impl", None)
-        default_hook = getattr(warnings, "_showwarning_orig", None)
-        recording = isinstance(getattr(recorder, "__self__", None), list)
-        if getattr(sys.flags, "context_aware_warnings", False):
-            get_context = getattr(warnings, "_get_context", None)
-            if get_context is not None:
-                recording = getattr(get_context(), "log", None) is not None
-        if warnings.showwarning is default_hook and not recording:
-            warnings.showwarning = self._custom_warning
+        self._ensure_warning_hook()
 
         # exception handler
         # -----------------
@@ -453,6 +455,18 @@ class SpectroChemPy(Application):
             # if environ.get("SCPY_TESTING", 0) == 0 and "pytest" not in sys.argv[0]:
             #    # catch exception only when pytest is not running
             sys.excepthook = self._catch_exceptions
+
+    def _ensure_warning_hook(self):
+        """Install the SCP hook unless Python is actively recording warnings."""
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
+        default_hook = getattr(warnings, "_showwarning_orig", None)
+        recording = isinstance(getattr(recorder, "__self__", None), list)
+        if getattr(sys.flags, "context_aware_warnings", False):
+            get_context = getattr(warnings, "_get_context", None)
+            if get_context is not None:
+                recording = getattr(get_context(), "log", None) is not None
+        if warnings.showwarning is default_hook and not recording:
+            warnings.showwarning = self._custom_warning
 
     # ----------------------------------------------------------------------------------
     # Public methods and properties

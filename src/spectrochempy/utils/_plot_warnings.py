@@ -16,6 +16,11 @@ _warning_modules = ("warnings", "_py_warnings")
 @contextmanager
 def _plot_warning_context(method):
     """Keep the effective plotting method for the synchronous renderer."""
+    # A previous catch_warnings context may have restored Python's default
+    # hook after lazy application startup. Reinstall only outside capture.
+    from spectrochempy.application.application import app
+
+    app._ensure_warning_hook()
     token = _plot_method.set(method)
     try:
         yield

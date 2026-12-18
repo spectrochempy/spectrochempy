@@ -219,6 +219,41 @@ with warnings.catch_warnings(record=True) as caught:
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
     _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
+_ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+from spectrochempy.application.application import app
+assert warnings.showwarning == app._custom_warning
+"""
+    subprocess.run(
+        [sys.executable, *flags, "-c", script],
+        check=True,
+        env={
+            **os.environ,
+            "DOC_BUILDING": "1",
+            "MPLBACKEND": "Agg",
+            "SCP_CONFIG_HOME": str(tmp_path),
+        },
+    )
+
+
+@pytest.mark.parametrize("context_aware", [False, True])
+def test_warm_start_preserves_warning_capture(context_aware, tmp_path):
+    flags = []
+    if hasattr(sys.flags, "context_aware_warnings"):
+        flags = ["-X", f"context_aware_warnings={int(context_aware)}"]
+    elif context_aware:
+        pytest.skip("Context-aware warnings require Python 3.14")
+    script = """
+import warnings
+import spectrochempy as scp
+
+# Force the application warning hook to be active before entering capture.
+_ = scp.NDDataset([100.0, 0.1]).plot_scatter(
+    yscale="log", ylim=(0.01, 110), show=False
+)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 """
     subprocess.run(
         [sys.executable, *flags, "-c", script],
