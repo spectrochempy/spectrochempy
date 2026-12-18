@@ -26,6 +26,7 @@ from spectrochempy.plotting.plot_setup import lazy_ensure_mpl_config
 from spectrochempy.plotting.profile import ensure_plot_profile_loaded
 from spectrochempy.utils._plot_warnings import _plot_warning_context
 from spectrochempy.utils._plot_warnings import _set_plot_warning_figure
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _finalize_plot
 
 # Track which aliases we've warned about (warn once per session)
@@ -142,7 +143,12 @@ def plot_dataset_impl(
     # Call the renderer with the method already set, so the public shortcuts
     # can delegate here without recursing into each other
     plot_func, render_method = plot_func_data
-    with _plot_warning_context(method):
+    warning_context = (
+        _suppress_plot_warning_context()
+        if get_dispatch_method_key(method) == "multiple"
+        else _plot_warning_context(method)
+    )
+    with warning_context:
         if render_method is None:
             ax = plot_func(dataset, **kwargs)
         else:

@@ -26,6 +26,7 @@ import numpy as np
 from spectrochempy.plotting._kwargs import normalize_plot_kwargs
 from spectrochempy.plotting._kwargs import normalize_style_argument
 from spectrochempy.plotting._methods import normalize_multiplot_method
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _Axes
 from spectrochempy.utils.typeutils import is_sequence
 
@@ -112,6 +113,7 @@ def plot_with_transposed(dataset, **kwargs):
 multiplot_with_transposed = plot_with_transposed
 
 
+@_suppress_plot_warning_context()
 def multiplot(
     datasets=None,
     labels=None,

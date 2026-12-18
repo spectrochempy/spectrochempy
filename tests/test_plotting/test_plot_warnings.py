@@ -163,6 +163,44 @@ def test_plot_multiple_warnings_are_not_contextualized(warning_output):
     display.assert_not_called()
 
 
+def test_plot_multiple_single_dataset_warnings_are_not_contextualized(warning_output):
+    display, console, _ = warning_output
+    dataset = scp.NDDataset([100.0, 0.1])
+
+    _ = scp.plot_multiple(dataset, yscale="log", show=False)
+
+    assert _LOG_LIMIT in console.stream.getvalue()
+    assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
+    display.assert_not_called()
+
+
+def test_multiplot_warnings_are_not_contextualized(warning_output):
+    display, console, _ = warning_output
+    dataset = scp.NDDataset([100.0, 0.1])
+
+    _ = scp.multiplot([dataset, dataset], yscale="log", show=False)
+
+    assert _LOG_LIMIT in console.stream.getvalue()
+    assert "SpectroChemPy · Plot (lines)" not in console.stream.getvalue()
+    display.assert_not_called()
+
+
+def test_dataset_multiple_method_export_warning_is_not_contextualized(
+    warning_output, tmp_path
+):
+    display, console, _ = warning_output
+    output = tmp_path / "multiple-missing-glyph.png"
+
+    _ = scp.NDDataset([1.0, 2.0]).plot(
+        method="multiple", title="\U0010ffff", output=output, show=False
+    )
+
+    assert output.exists()
+    assert "Glyph 1114111" in console.stream.getvalue()
+    assert "SpectroChemPy · Plot (multiple)" not in console.stream.getvalue()
+    display.assert_not_called()
+
+
 @pytest.mark.parametrize("missing_attribute", ["showwarning", "formatwarning"])
 def test_missing_stdlib_warning_attributes_keep_fallback(missing_attribute, tmp_path):
     script = f"""

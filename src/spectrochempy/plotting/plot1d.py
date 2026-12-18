@@ -31,6 +31,7 @@ from spectrochempy.plotting._kwargs import normalize_style_argument
 from spectrochempy.plotting._methods import validate_method_for_target_dimension
 from spectrochempy.plotting._style import resolve_line_style
 from spectrochempy.plotting.dispatcher import plot_dataset as _plot_dataset
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _add_secondary_x
 from spectrochempy.utils.mplutils import make_label
 from spectrochempy.utils.typeutils import is_sequence
@@ -1101,6 +1102,7 @@ def plot_bar(dataset, **kwargs):
     return _plot_dataset(dataset, method="bar", **kwargs)
 
 
+@_suppress_plot_warning_context()
 def plot_multiple(
     datasets,
     method="scatter",
@@ -1255,7 +1257,6 @@ def plot_multiple(
         _valid(alpha, "alpha values") if is_sequence(alpha) else [alpha] * len(datasets)
     )
 
-    from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
     from spectrochempy.utils.mplutils import _setup_axes
 
     ax = _setup_axes(ax=ax, clear=clear, figsize=figsize)
