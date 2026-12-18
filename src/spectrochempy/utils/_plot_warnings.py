@@ -27,8 +27,12 @@ def _plot_warning_context(method):
 
 
 def _set_plot_warning_figure(figure):
-    """Associate finalization warnings with the figure being rendered."""
-    _plot_figure.set(figure)
+    """Associate finalization warnings with the figure hierarchy being rendered."""
+    figures = []
+    while figure is not None and not any(parent is figure for parent in figures):
+        figures.append(figure)
+        figure = getattr(figure, "_parent", None)
+    _plot_figure.set(tuple(figures))
 
 
 def _is_matplotlib_module(module):
@@ -76,7 +80,7 @@ def _matplotlib_warning_method():
             and module == "matplotlib.figure"
             and frame.f_code.co_name == "draw"
         ):
-            if frame.f_locals.get("self") is not plot_figure:
+            if not any(frame.f_locals.get("self") is figure for figure in plot_figure):
                 return None
             inline_figure_verified = True
         if (
@@ -84,7 +88,7 @@ def _matplotlib_warning_method():
             and module == "IPython.core.pylabtools"
             and frame.f_code.co_name == "print_figure"
         ):
-            if frame.f_locals.get("fig") is not plot_figure:
+            if not any(frame.f_locals.get("fig") is figure for figure in plot_figure):
                 return None
             inline_figure_verified = True
         is_inline_module = module == "matplotlib_inline" or module.startswith(

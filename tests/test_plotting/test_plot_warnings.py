@@ -136,16 +136,27 @@ def test_inline_show_warning_keeps_plot_context(tmp_path):
     script = r"""
 import matplotlib
 matplotlib.interactive(False)
+import matplotlib.pyplot as plt
+import warnings
 from IPython.core.interactiveshell import InteractiveShell
 shell = InteractiveShell.instance()
 import spectrochempy as scp
 from spectrochempy.application.application import app
+_ = scp.NDDataset([1.0, 2.0]).plot_scatter(show=False)
+plt.close("all")
+old_figure = plt.figure()
+old_figure.subplots().set_title("\U0010ffff")
+root_figure = plt.figure()
+plot_ax = root_figure.subfigures(1, 1).subplots()
+warnings.simplefilter("always", UserWarning)
 app.get_ipython = lambda: None
 stream = next(h for h in app.log.handlers if h.name == "string").stream
-_ = scp.NDDataset([1.0, 2.0]).plot_scatter(title="\U0010ffff", show=True)
+_ = scp.NDDataset([1.0, 2.0]).plot_scatter(
+    ax=plot_ax, title="\U0010ffff", show=True
+)
 assert "SpectroChemPy · Plot (scatter) · Matplotlib" in stream.getvalue()
-assert stream.getvalue().count("SpectroChemPy · Plot (scatter) · Matplotlib") == 1
-assert stream.getvalue().count("Glyph 1114111") >= 1
+assert stream.getvalue().count("SpectroChemPy · Plot (scatter) · Matplotlib") == 2
+assert stream.getvalue().count("Glyph 1114111") >= 3
 """
     subprocess.run(
         [sys.executable, "-c", script],
