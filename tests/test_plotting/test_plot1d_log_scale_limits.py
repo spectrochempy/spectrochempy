@@ -141,6 +141,15 @@ def test_plot_scatter_accepts_iterator_for_ylim(clean_figures):
     assert ax.get_ylim() == pytest.approx((0.1, 100.0))
 
 
+def test_log_plot_data_only_preserves_autoscaled_limits(clean_figures):
+    values = np.asarray([1000.0, 2000.0])
+    ax = scp.NDDataset(values).plot_scatter(yscale="log", data_only=True, show=False)
+
+    lower, upper = ax.get_ylim()
+    assert lower < values.min()
+    assert upper > values.max()
+
+
 def test_log_scatter_ignores_nonpositive_values_for_automatic_limits(clean_figures):
     values = np.array([-1.0, 0.0, 1e-5, 10.0])
     dataset = scp.NDDataset(values)

@@ -553,7 +553,7 @@ def plot_1D(dataset, method=None, **kwargs):
         # axis
         # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
-        if yscale == "log":
+        if yscale == "log" and not data_only:
             ax.set_autoscaley_on(False)
 
         explicit_zlim = kwargs.get("zlim")
