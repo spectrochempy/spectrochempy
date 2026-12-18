@@ -21,7 +21,7 @@ from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity
 from spectrochempy.core.units import Unit
 
-__all__ = ["FigureReference", "render_dataset_markdown"]
+__all__ = ["FigureReference", "as_markdown", "render_dataset_markdown"]
 
 
 _SCOPE_MESSAGE = (
@@ -55,6 +55,57 @@ _SCALAR_KEY_TYPES = (
     np.complexfloating,
     np.datetime64,
 )
+
+
+@dataclass(frozen=True, repr=False)
+class _MarkdownDisplay:
+    text: str
+
+    def __str__(self) -> str:
+        return self.text
+
+    def __repr__(self) -> str:
+        return repr(self.text)
+
+    def _repr_markdown_(self) -> str:
+        return self.text
+
+
+def as_markdown(text: str) -> _MarkdownDisplay:
+    """
+    Present existing Markdown text as a rich notebook output.
+
+    Put the returned object on the last line of a Jupyter cell to render
+    the Markdown. In a script or terminal, use ``str()`` or ``print()`` to
+    retrieve the original text.
+
+    Parameters
+    ----------
+    text : str
+        Markdown source, such as the output of ``dataset.to_markdown_report()``.
+
+    Notes
+    -----
+    The adapter passes the text to the notebook unchanged. Use figure links
+    that are accessible from the notebook for inline display. For an exported
+    report, use paths relative to the Markdown file. The adapter does not
+    rewrite links or copy figures.
+
+    Examples
+    --------
+    In the CO adsorption notebook, with the equilibrium series loaded as ``X``:
+
+    .. code-block:: python
+
+       import spectrochempy as scp
+
+       report = X.to_markdown_report(title="CO adsorption: equilibrium series")
+       scp.reporting.as_markdown(report)
+    """
+    if not isinstance(text, str):
+        msg = "text must be a string"
+        raise TypeError(msg)
+    return _MarkdownDisplay(text)
 
 
 @dataclass(frozen=True)
