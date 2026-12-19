@@ -20,7 +20,7 @@ def test_notebook_import_warning(monkeypatch, tmp_path):
     )
     with warnings.catch_warnings():
         app = SpectroChemPy(config_dir=tmp_path)
-        warnings.showwarning = app._custom_warning
+        monkeypatch.setattr(warnings, "showwarning", app._custom_warning)
         warnings.simplefilter("always")
         message = SpectroChemPyImportWarning("groups differ <x>", origin="<source>")
         warnings.warn(message, stacklevel=1)
@@ -53,7 +53,7 @@ def test_notebook_respects_console_and_preserves_log(monkeypatch, tmp_path, leve
         console, journal = app.log.handlers
         monkeypatch.setattr(console, "stream", io.StringIO())
         monkeypatch.setattr(journal, "stream", io.StringIO())
-        warnings.showwarning = app._custom_warning
+        monkeypatch.setattr(warnings, "showwarning", app._custom_warning)
         warnings.simplefilter("always")
         warnings.warn(SpectroChemPyImportWarning("groups differ"), stacklevel=1)
         assert display.call_count == (1 if level == logging.WARNING else 0)
@@ -71,20 +71,20 @@ def test_display_failure_falls_back_to_text(monkeypatch, tmp_path):
         monkeypatch.setattr("IPython.display.display", Mock(side_effect=RuntimeError))
         console = app.log.handlers[0]
         monkeypatch.setattr(console, "stream", io.StringIO())
-        warnings.showwarning = app._custom_warning
+        monkeypatch.setattr(warnings, "showwarning", app._custom_warning)
         warnings.simplefilter("always")
         warnings.warn(SpectroChemPyImportWarning("groups differ"), stacklevel=1)
         assert "(SpectroChemPyImportWarning) groups differ" in console.stream.getvalue()
 
 
-def test_startup_preserves_capture_and_host_hook(tmp_path):
+def test_startup_preserves_capture_and_host_hook(tmp_path, monkeypatch):
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         SpectroChemPy(config_dir=tmp_path)
         warnings.warn("captured", stacklevel=1)
         assert str(seen[-1].message) == "captured"
         host = Mock()
-        warnings.showwarning = host
+        monkeypatch.setattr(warnings, "showwarning", host)
         SpectroChemPy(config_dir=tmp_path)
         warnings.warn("external", stacklevel=1)
         host.assert_called_once()
