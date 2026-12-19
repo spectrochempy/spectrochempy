@@ -440,7 +440,7 @@ def multiplot(
         # limits
         xlims = []
         ylims = []
-        yscales = []
+        plotted_axes = []
         zlims = []
 
         if sharex not in [None, True, False, "all", "col"]:
@@ -595,14 +595,14 @@ def multiplot(
 
                 xlims.append(ax.get_xlim())
                 ylims.append(ax.get_ylim())
-                yscales.append(ax.get_yscale())
+                plotted_axes.append(ax)
                 xrev = (ax.get_xlim()[1] - ax.get_xlim()[0]) < 0
                 # yrev = (ax.get_ylim()[1] - ax.get_ylim()[0]) < 0
 
         # TODO: add a common color bar (set vmin and vmax using zlims)
 
         if sharey:
-            if yscales and all(scale == "log" for scale in yscales):
+            if plotted_axes and all(ax.get_yscale() == "log" for ax in plotted_axes):
                 # Each 1D log panel already includes multiplicative padding.
                 # A linear additive margin here can cross zero and invalidate
                 # the shared logarithmic limits.

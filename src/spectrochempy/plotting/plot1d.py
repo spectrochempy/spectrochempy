@@ -774,9 +774,9 @@ def plot_1D(dataset, method=None, **kwargs):
 
             mask = np.asarray(new.mask, dtype=bool)
             if mask.ndim == 1:
-                indices = np.flatnonzero(mask)
-                runs = np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1)
                 xvalues = np.asarray(ax.convert_xunits(xdata))
+                indices = np.flatnonzero(mask & np.isfinite(xvalues))
+                runs = np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1)
                 polygons = []
                 for run in runs:
                     # fill_between only fills intervals whose two endpoints

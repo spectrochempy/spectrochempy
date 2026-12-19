@@ -131,6 +131,24 @@ def test_log_multiplot_sharey_keeps_shared_limits_positive(clean_figures):
     assert all(pair == pytest.approx(limits[0]) for pair in limits[1:])
 
 
+def test_log_multiplot_sharey_uses_final_shared_scales(clean_figures):
+    datasets = [scp.NDDataset([1e-3, 100.0]), scp.NDDataset([1e-4, 200.0])]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = scp.multiplot(
+            datasets,
+            method="scatter",
+            sharey=True,
+            panel_kwargs=[{"yscale": "linear"}, {"yscale": "log"}],
+            return_dict=True,
+            show=False,
+        )
+
+    assert not _nonpositive_ylim_warnings(caught)
+    assert all(ax.get_yscale() == "log" for ax in result["axes"])
+
+
 def test_plot_preserves_explicit_ylim_after_xlim_callback(clean_figures):
     _, ax = plt.subplots()
     ax.callbacks.connect("xlim_changed", lambda axes: axes.set_ylim(1.0, 2.0))
@@ -258,6 +276,30 @@ def test_log_plot_mask_shading_does_not_change_limits_of_next_overlay(clean_figu
 
     assert ax.get_ylim() == pytest.approx(previous_limits)
     assert ax.get_ylim()[1] < 1e-6
+
+
+def test_mask_shading_splits_at_nonfinite_coordinates(clean_figures):
+    dataset = scp.NDDataset(
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        coordset=[scp.Coord([0.0, 1.0, np.nan, 3.0, 4.0, 5.0, 6.0])],
+        mask=[True, True, True, True, True, False, False],
+    )
+
+    ax = dataset.plot_scatter(
+        show_mask=True, xlim=(0.0, 6.0), ylim=(5.5, 7.5), show=False
+    )
+
+    shading = next(
+        collection for collection in ax.collections if collection.get_alpha() == 0.3
+    )
+    assert len(shading.get_paths()) == 2
+    assert all(np.isfinite(path.vertices).all() for path in shading.get_paths())
+    ax.figure.canvas.draw()
+    xpixel, ypixel = ax.transData.transform((0.8, 5.8))
+    pixel = np.asarray(ax.figure.canvas.buffer_rgba())[
+        int(ax.figure.bbox.height - ypixel), int(xpixel)
+    ]
+    assert pixel[1] < 255 and pixel[2] < 255
 
 
 def test_log_plot_ignores_external_axes_relative_guide_data(clean_figures):
