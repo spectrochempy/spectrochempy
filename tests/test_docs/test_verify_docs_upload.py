@@ -321,16 +321,46 @@ def test_existing_archive_requires_matching_provenance(monkeypatch):
             },
         },
     )
-    monkeypatch.setattr(
-        module,
-        "urlopen",
-        lambda *_args, **_kw: BytesIO(module.json.dumps(marker).encode()),
-    )
+
+    def read_marker(request, *, timeout):
+        assert request.get_header("User-agent") == "spectrochempy-docs-publisher/1.0"
+        assert request.full_url == (
+            "https://spectrochempy-docs.readthedocs.io/en/1.2.3/"
+            "_static/spectrochempy-upload-provenance.json"
+        )
+        assert timeout == 30
+        return BytesIO(module.json.dumps(marker).encode())
+
+    monkeypatch.setattr(module, "urlopen", read_marker)
     assert module.archive_exists("spectrochempy-docs", "1.2.3", marker, "token")
     with pytest.raises(ValueError, match="different provenance"):
         module.archive_exists(
             "spectrochempy-docs", "1.2.3", {**marker, "run_id": 13}, "token"
         )
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_existing_archive_with_unreadable_provenance_is_not_replaced(
+    monkeypatch, status
+):
+    monkeypatch.setattr(
+        module,
+        "read_rtd",
+        lambda *_: {
+            "built": True,
+            "urls": {
+                "documentation": "https://spectrochempy-docs.readthedocs.io/en/1.2.3/"
+            },
+        },
+    )
+
+    def reject(request, *, timeout):
+        raise module.HTTPError(request.full_url, status, "unavailable", {}, None)
+
+    monkeypatch.setattr(module, "urlopen", reject)
+    expected = ValueError if status == 404 else module.HTTPError
+    with pytest.raises(expected):
+        module.archive_exists("spectrochempy-docs", "1.2.3", {}, "token")
 
 
 def test_archive_retry_does_not_replace_first_upload(monkeypatch):

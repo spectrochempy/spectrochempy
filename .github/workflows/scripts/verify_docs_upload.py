@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.parse import urlencode
+from urllib.request import Request
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -351,10 +352,11 @@ def archive_exists(project, version, marker, token):
     if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username:
         raise ValueError("Unexpected archive documentation URL")
     try:
-        with urlopen(
+        request = Request(
             url.rstrip("/") + "/_static/spectrochempy-upload-provenance.json",
-            timeout=30,
-        ) as response:  # noqa: S310
+            headers={"User-Agent": "spectrochempy-docs-publisher/1.0"},
+        )
+        with urlopen(request, timeout=30) as response:  # noqa: S310
             existing = json.load(response)
     except HTTPError as error:
         if error.code == 404:
