@@ -362,3 +362,44 @@ def test_archive_retry_does_not_replace_first_upload(monkeypatch):
         module.publish(12, "spectrochempy-docs", "gh", "rtd", channels=["stable"])
     module.publish(12, "spectrochempy-docs", "gh", "rtd", channels=["stable"])
     assert calls == ["1.2.3", "stable", "stable"]
+
+
+@pytest.mark.parametrize("version", ["1.2.3", "1.2.4rc1"])
+def test_legacy_project_rejects_direct_release_before_download(monkeypatch, version):
+    record = {**run("release"), "head_branch": f"spectrochempy-v{version}"}
+    monkeypatch.setattr(module, "github", lambda *_: record)
+    monkeypatch.setattr(
+        module, "html_artifact", lambda *_: pytest.fail("unexpected artifact request")
+    )
+    with pytest.raises(ValueError, match="legacy project"):
+        module.publish(12, "spectrochempy", "gh", "rtd")
+
+
+def test_existing_archive_visibility_retried_before_stable(monkeypatch):
+    calls = []
+    record = {**run("release"), "head_branch": "spectrochempy-v1.2.3"}
+    monkeypatch.setattr(module, "github", lambda *_: record)
+    monkeypatch.setattr(
+        module,
+        "live_destinations",
+        lambda *_: [("1.2.3", "branch"), ("stable", "branch")],
+    )
+    monkeypatch.setattr(module, "html_artifact", lambda *_: {"digest": "fixture"})
+    monkeypatch.setattr(module, "fetch_archive", lambda *_: None)
+    monkeypatch.setattr(module, "extract_html", lambda _a, _d, target: target.mkdir())
+    monkeypatch.setattr(module, "archive_exists", lambda *_: True)
+    monkeypatch.setattr(
+        module, "upload", lambda _h, _p, version, *_: calls.append(("upload", version))
+    )
+    monkeypatch.setattr(
+        module,
+        "rtd",
+        lambda path, *_: calls.append(("visibility", path.split("/")[-2])),
+    )
+    monkeypatch.setattr(module, "hide_superseded_prerelease", lambda *_: None)
+    module.publish(12, "spectrochempy-artifacts-test", "gh", "rtd", channels=["stable"])
+    assert calls == [
+        ("visibility", "1.2.3"),
+        ("upload", "stable"),
+        ("visibility", "stable"),
+    ]

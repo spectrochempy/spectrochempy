@@ -96,9 +96,7 @@ def retention_plan(versions, tags, project, keep=10):
         item["slug"]
         for candidates in by_number.values()
         for item in candidates
-        if item["active"]
-        and item["slug"] not in selected
-        and item.get("uploaded") is False
+        if item["active"] and item["slug"] not in selected
     )
     if protected.intersection(deactivate):
         raise ValueError("The default/stable target is outside the retention window")

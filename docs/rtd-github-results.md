@@ -103,12 +103,20 @@ explicit `latest` is used if RTD has no native alias for `master`.
 In the production project the publisher requires the existing mapping from
 `latest` to `master` and sends the HTML for the tracked branch.
 
+Direct release uploads to the legacy `spectrochempy` project are disabled.
+Its releases and retention continue through the existing native RTD workflow.
+That retention workflow cannot identify manually uploaded archives, so do not
+upload numbered release archives to the legacy project while it manages them.
+The two dedicated projects can receive direct release uploads.
+
 For automatic publication, set the repository variable
 `RTD_DIRECT_UPLOAD_PROJECT` to the chosen RTD project and set
 `RTD_DIRECT_UPLOAD_CHANNELS` to a JSON list of the channels to enable.
 For example, `["latest"]` starts with latest only. The other channel names
 are `pr`, `prerelease`, and `stable` (which includes the numbered archive).
 Configure a separate environment and secret for each project before enabling it.
+Restrict each GitHub environment to the `master` branch in its deployment
+branch rules so that pull request workflows cannot use its upload credential.
 The project-scoped upload token for `spectrochempy-docs` only grants upload
 permission. The publisher reads that public project's build and version status
 without a token. It does not change version visibility with this token, so a
@@ -125,7 +133,7 @@ prerelease in the RTD dashboard until that operation is separately automated. En
   advances the protected documentation branches. The publisher checks the
   published tag and those branches before uploading a release candidate to
   `prerelease` or a final to its numbered archive and then `stable`.
-  For the legacy projects, it hides a superseded prerelease after the stable
+  On the test project, it hides a superseded prerelease after the stable
   upload succeeds.
   Automatic pruning of uploaded releases is paused pending durable storage
   and a restoration policy.

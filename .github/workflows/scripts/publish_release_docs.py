@@ -165,7 +165,7 @@ def build_versions(client, targets, *, hide_prerelease=False, delay=5):
     return triggered
 
 
-def publish(event, repo, *, client=None, apply=False, branches_only=False):
+def publish(event, repo, *, client=None, apply=False):
     route = published_release(event)
     sha = repo.commit(route["tag"])
     if repo.version_at(sha) != Version(route["version"]):
@@ -183,7 +183,7 @@ def publish(event, repo, *, client=None, apply=False, branches_only=False):
         check_project(client)
         if changes:
             repo.push(changes)
-        if targets and not branches_only:
+        if targets:
             prerelease = repo.heads().get("prerelease")
             hide = route["docs_branch"] == "stable" and (
                 not prerelease
@@ -197,7 +197,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("event", type=Path)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--branches-only", action="store_true")
     args = parser.parse_args()
     client = None
     if args.apply:
@@ -210,7 +209,6 @@ def main():
         Repository(),
         client=client,
         apply=args.apply,
-        branches_only=args.branches_only,
     )
     sys.stdout.write(json.dumps(plan, indent=2) + "\n")
 

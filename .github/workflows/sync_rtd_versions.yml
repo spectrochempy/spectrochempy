@@ -25,8 +25,6 @@ jobs:
           || startsWith(github.event.release.tag_name, 'spectrochempy-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      DIRECT_RELEASE: ${{ github.event_name == 'release' && vars.RTD_DIRECT_UPLOAD_PROJECT == 'spectrochempy' && contains(fromJSON(vars.RTD_DIRECT_UPLOAD_CHANNELS || '[]'), github.event.release.prerelease && 'prerelease' || 'stable') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,21 +47,15 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$PUBLISHED_TAG" > "$RUNNER_TEMP/live-release.json"
           python .github/workflows/scripts/release_version.py published-event \
             "$GITHUB_EVENT_PATH" --live "$RUNNER_TEMP/live-release.json"
-      - name: Publish documentation branches
+      - name: Publish documentation branches and trigger RTD builds
         if: github.event_name == 'release'
         env:
           SCPY_RTD_API_TOKEN: ${{ secrets.SCPY_RTD_API_TOKEN }}
-        run: |
-          args=(--apply)
-          if [[ "$DIRECT_RELEASE" == true ]]; then args+=(--branches-only); fi
-          python .github/workflows/scripts/publish_release_docs.py "$GITHUB_EVENT_PATH" "${args[@]}"
+        run: python .github/workflows/scripts/publish_release_docs.py "$GITHUB_EVENT_PATH" --apply
       - name: Synchronize release versions
-        if: >-
-          github.event_name != 'release' ||
-          (github.event.release.prerelease == false && env.DIRECT_RELEASE != 'true')
+        if: github.event_name != 'release' || github.event.release.prerelease == false
         env:
           SCPY_RTD_API_TOKEN: ${{ secrets.SCPY_RTD_API_TOKEN }}
-          DIRECT_STABLE: ${{ vars.RTD_DIRECT_UPLOAD_PROJECT == 'spectrochempy' && contains(fromJSON(vars.RTD_DIRECT_UPLOAD_CHANNELS || '[]'), 'stable') }}
           APPLY: ${{ github.event_name == 'release' || inputs.apply }}
         shell: bash
         run: |

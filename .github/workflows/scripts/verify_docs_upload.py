@@ -363,6 +363,10 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
         raise ValueError("Unexpected RTD project")
     run = github(f"actions/runs/{run_id}", github_token)
     commit = source_commit(run)
+    if project == "spectrochempy" and channel_for(run) in {"stable", "prerelease"}:
+        raise ValueError(
+            "Direct release uploads to the legacy project are not supported"
+        )
     if channels is not None and channel_for(run) not in channels:
         raise ObsoleteRunError("Automatic upload is disabled for this channel")
     targets = live_destinations(run, github_token)
@@ -386,24 +390,32 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
                 version = f"upload-smoke-{commit[:7]}"
             elif version == "master":
                 version = latest_upload_name(project, rtd_token)
+            archive_already_uploaded = False
             if kind == "branch" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
                 marker = {
                     "commit": commit,
                     "run_id": run_id,
                     "digest": artifact["digest"],
                 }
-                if archive_exists(project, version, marker, rtd_token):
-                    continue
-                (html / "_static").mkdir(exist_ok=True)
-                marker_path = html / "_static" / "spectrochempy-upload-provenance.json"
-                if marker_path.exists():
-                    raise ValueError(
-                        "Artifact already contains the reserved provenance file"
+                archive_already_uploaded = archive_exists(
+                    project, version, marker, rtd_token
+                )
+                if not archive_already_uploaded:
+                    (html / "_static").mkdir(exist_ok=True)
+                    marker_path = (
+                        html / "_static" / "spectrochempy-upload-provenance.json"
                     )
-                marker_path.write_text(json.dumps(marker), encoding="utf-8")
-            upload(html, project, version, kind, commit, rtd_token)
-            if kind == "branch" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-                marker_path.unlink()
+                    if marker_path.exists():
+                        raise ValueError(
+                            "Artifact already contains the reserved provenance file"
+                        )
+                    marker_path.write_text(json.dumps(marker), encoding="utf-8")
+            if not archive_already_uploaded:
+                upload(html, project, version, kind, commit, rtd_token)
+                if kind == "branch" and re.fullmatch(
+                    r"[0-9]+\.[0-9]+\.[0-9]+", version
+                ):
+                    marker_path.unlink()
             if project != "spectrochempy-docs" and (
                 version in {"stable", "prerelease"}
                 or (kind == "branch" and version[0].isdigit())
