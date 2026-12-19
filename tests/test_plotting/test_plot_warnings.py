@@ -49,7 +49,7 @@ def test_dataset_plot_warning_in_notebook(entry, level, warning_output, monkeypa
     display, console, journal = warning_output
     monkeypatch.setattr(console, "level", level)
     dataset = scp.NDDataset([100.0, 0.1])
-    kwargs = {"yscale": "log", "show": False}
+    kwargs = {"yscale": "log", "ylim": (0.0, 110.0), "show": False}
     if entry == "method":
         ax = dataset.plot(method="scatter", **kwargs)
     elif entry == "shortcut":
@@ -59,11 +59,20 @@ def test_dataset_plot_warning_in_notebook(entry, level, warning_output, monkeypa
 
     assert ax.get_yscale() == "log"
     assert ax.get_ylim()[0] > 0
-    # Log plots now calculate positive limits before applying the scale, so
-    # Matplotlib no longer emits its non-positive-limit warning here.
-    assert _LOG_LIMIT not in journal.getvalue()
+    assert journal.getvalue().count(_LOG_LIMIT) == 1
+    assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
     assert not console.stream.getvalue()
-    display.assert_not_called()
+    if level == logging.ERROR:
+        display.assert_not_called()
+        return
+    display.assert_called_once()
+    output = display.call_args.args[0]
+    for mime in ("text/plain", "text/html"):
+        assert "SpectroChemPy · Plot (scatter)" in output[mime]
+        assert _LOG_LIMIT in output[mime]
+        assert "Matplotlib" in output[mime]
+        assert "UserWarning" in output[mime]
+        assert "positive limits" in output[mime]
 
 
 def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
@@ -178,9 +187,11 @@ def test_plot_multiple_warnings_are_not_contextualized(warning_output):
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.plot_multiple([dataset, dataset], yscale="log", show=False)
+    _ = scp.plot_multiple(
+        [dataset, dataset], yscale="log", ylim=(0.0, 110.0), show=False
+    )
 
-    assert _LOG_LIMIT not in console.stream.getvalue()
+    assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
     display.assert_not_called()
 
@@ -189,9 +200,9 @@ def test_plot_multiple_single_dataset_warnings_are_not_contextualized(warning_ou
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.plot_multiple(dataset, yscale="log", show=False)
+    _ = scp.plot_multiple(dataset, yscale="log", ylim=(0.0, 110.0), show=False)
 
-    assert _LOG_LIMIT not in console.stream.getvalue()
+    assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
     display.assert_not_called()
 
@@ -200,9 +211,9 @@ def test_multiplot_warnings_are_not_contextualized(warning_output):
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.multiplot([dataset, dataset], yscale="log", show=False)
+    _ = scp.multiplot([dataset, dataset], yscale="log", ylim=(0.0, 110.0), show=False)
 
-    assert _LOG_LIMIT not in console.stream.getvalue()
+    assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (lines)" not in console.stream.getvalue()
     display.assert_not_called()
 
@@ -388,12 +399,11 @@ def test_nested_plot_restores_context_and_excludes_callback_warnings(warning_out
         called = True
         warnings.warn("Warning from callback", stacklevel=1)
         callback_ax.set_ylim(0, 10)
-        _ = dataset.plot_pen(yscale="log", show=False)
-        # A valid log plot no longer emits Matplotlib's non-positive-limit warning.
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            _ = dataset.plot_pen(yscale="log", show=False)
-        assert not any(_LOG_LIMIT in str(w.message) for w in caught)
+        _ = dataset.plot_pen(yscale="log", ylim=(0.0, 110.0), show=False)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
+            with pytest.raises(UserWarning, match="non-positive ylim"):
+                _ = dataset.plot_pen(yscale="log", ylim=(0.0, 110.0), show=False)
 
     ax.callbacks.connect("xlim_changed", callback)
     _ = dataset.plot_scatter(
@@ -407,9 +417,9 @@ def test_nested_plot_restores_context_and_excludes_callback_warnings(warning_out
     )
     plain = [args[0]["text/plain"] for args, _ in display.call_args_list]
     assert called
-    assert len(plain) == 2
+    assert len(plain) == 3
     assert sum("Plot (scatter)" in message for message in plain) == 2
-    assert not any("Plot (pen)" in message for message in plain)
+    assert sum("Plot (pen)" in message for message in plain) == 1
     assert "Warning from callback" in console.stream.getvalue()
     assert console.stream.getvalue().count(_LOG_LIMIT) == 1
 
@@ -423,7 +433,7 @@ def test_python_filters_and_capture(action, warning_output, monkeypatch):
         with warnings.catch_warnings(record=True) as caught:
             warnings.filterwarnings(action, message=_LOG_LIMIT, category=UserWarning)
             for _ in range(2):
-                _ = dataset.plot_scatter(yscale="log", show=False)
+                _ = dataset.plot_scatter(yscale="log", ylim=(0.0, 110.0), show=False)
         return [
             (warning.category, warning.filename, warning.lineno)
             for warning in caught
@@ -436,7 +446,16 @@ def test_python_filters_and_capture(action, warning_output, monkeypatch):
         nullcontext,
     )
     assert contextual == captured()
-    assert not contextual
+    if action == "ignore":
+        assert not contextual
+    elif action == "always":
+        assert len(contextual) == 2
+    else:
+        assert contextual
+    for category, filename, lineno in contextual:
+        assert category is UserWarning
+        assert filename.endswith(("plot1d.py", "mplutils.py"))
+        assert lineno > 0
     display.assert_not_called()
 
 
@@ -445,7 +464,9 @@ def test_warning_promoted_to_error_clears_plot_context(warning_output):
     dataset = scp.NDDataset([100.0, 0.1])
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
-        _ = dataset.plot_scatter(yscale="log", show=False)
+        with pytest.raises(UserWarning, match="non-positive ylim") as caught:
+            _ = dataset.plot_scatter(yscale="log", ylim=(0.0, 110.0), show=False)
+        assert type(caught.value) is UserWarning
 
     ax = dataset.plot_scatter(yscale="log", ylim=(0.01, 110), show=False)
     ax.set_ylim(0, 10)
@@ -524,8 +545,10 @@ with warnings.catch_warnings(record=True) as caught:
     import spectrochempy as scp
 
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
-    assert not any("Attempt to set non-positive ylim" in str(w.message) for w in caught)
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
+    assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 assert warnings.showwarning == warnings._showwarning_orig
 """
@@ -558,8 +581,10 @@ _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
 )
 with warnings.catch_warnings(record=True) as caught:
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
-assert not any("Attempt to set non-positive ylim" in str(w.message) for w in caught)
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
+assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     source = object()

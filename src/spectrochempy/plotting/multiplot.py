@@ -600,13 +600,22 @@ def multiplot(
         # TODO: add a common color bar (set vmin and vmax using zlims)
 
         if sharey:
-            amp = np.ptp(np.array(ylims))
-            ylim = [
-                np.min(np.array(ylims) - amp * 0.01),
-                np.max(np.array(ylims)) + amp * 0.01,
-            ]
-            for ax in axes.values():
-                ax.set_ylim(ylim)
+            if all(ax.get_yscale() == "log" for ax in axes.values()):
+                # Each 1D log panel already includes multiplicative padding.
+                # A linear additive margin here can cross zero and invalidate
+                # the shared logarithmic limits.
+                limits = np.asarray(ylims, dtype=float)
+                positive = limits[np.isfinite(limits) & (limits > 0.0)]
+                ylim = [positive.min(), positive.max()] if positive.size else None
+            else:
+                amp = np.ptp(np.array(ylims))
+                ylim = [
+                    np.min(np.array(ylims) - amp * 0.01),
+                    np.max(np.array(ylims)) + amp * 0.01,
+                ]
+            if ylim is not None:
+                for ax in axes.values():
+                    ax.set_ylim(ylim)
 
         if sharex and not show_transposed:
             xlim = [np.min(np.array(xlims)), np.max(np.array(xlims))]

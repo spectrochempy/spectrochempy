@@ -106,6 +106,35 @@ def test_log_plot_keeps_padding_near_float64_max(clean_figures):
     ax.figure.canvas.draw()
 
 
+def test_log_multiplot_sharey_keeps_shared_limits_positive(clean_figures):
+    datasets = [scp.NDDataset([100.0, 0.1]), scp.NDDataset([1e-5, 10.0])]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = scp.multiplot(
+            datasets,
+            method="scatter",
+            yscale="log",
+            sharey=True,
+            return_dict=True,
+            show=False,
+        )
+
+    assert not _nonpositive_ylim_warnings(caught)
+    limits = [ax.get_ylim() for ax in result["axes"]]
+    assert all(lower > 0 for lower, _ in limits)
+    assert all(pair == pytest.approx(limits[0]) for pair in limits[1:])
+
+
+def test_plot_preserves_explicit_ylim_after_xlim_callback(clean_figures):
+    _, ax = plt.subplots()
+    ax.callbacks.connect("xlim_changed", lambda axes: axes.set_ylim(1.0, 2.0))
+
+    ax = scp.NDDataset([10.0, 20.0]).plot_scatter(ax=ax, ylim=(9.0, 21.0), show=False)
+
+    assert ax.get_ylim() == pytest.approx((9.0, 21.0))
+
+
 def test_log_plot_keeps_minor_ticks_below_float64_max(clean_figures):
     values = np.asarray([2e307, 3e307])
     ax = scp.NDDataset(values).plot_scatter(yscale="log", show=False)
@@ -212,8 +241,12 @@ def test_log_plot_ignores_axes_relative_guide_data(clean_figures):
 
 
 def test_log_plot_mask_shading_does_not_change_limits_of_next_overlay(clean_figures):
-    masked = scp.NDDataset([1e-8, 1.3e-8, 2e-8], mask=[False, True, False])
+    masked = scp.NDDataset([1e-8, 2e-8, 10.0, 20.0], mask=[False, False, True, True])
+    reference = masked.plot_scatter(yscale="log", show_mask=False, show=False)
     ax = masked.plot_scatter(yscale="log", show_mask=True, show=False)
+    np.testing.assert_array_equal(
+        ax.dataLim.get_points(), reference.dataLim.get_points()
+    )
     previous_limits = ax.get_ylim()
 
     ax = scp.NDDataset([1e-8, 2e-8]).plot_scatter(ax=ax, yscale="log", show=False)

@@ -700,14 +700,16 @@ def plot_1D(dataset, method=None, **kwargs):
         # which have the priority
         zlim.sort()
 
-        # set the limits
-        ax.set_ylim(zlim)
-
+        # Set X first: callbacks triggered by a changed X extent may adjust Y.
+        # Applying the requested Y extent afterward preserves its priority.
         if not is_twinx:
             # when twin axes, we keep the setting of the first ax plotted
             ax.set_xlim(xlim)
         else:
             ax.tick_params("y", colors=color)
+
+        # set the limits
+        ax.set_ylim(zlim)
 
         if data_only:
             # if data only (we will not set axes and labels
@@ -768,15 +770,37 @@ def plot_1D(dataset, method=None, **kwargs):
 
         # masks
         if kwargs.get("show_mask", False):
-            ax.fill_between(
-                xdata,
-                0.0,
-                1.0,
-                where=new.mask,
-                facecolor="#FFEEEE",
-                alpha=0.3,
-                transform=ax.get_xaxis_transform(),
-            )
+            from matplotlib.collections import PolyCollection
+
+            mask = np.asarray(new.mask, dtype=bool)
+            if mask.ndim == 1:
+                indices = np.flatnonzero(mask)
+                runs = np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1)
+                xvalues = np.asarray(ax.convert_xunits(xdata))
+                polygons = []
+                for run in runs:
+                    # fill_between only fills intervals whose two endpoints
+                    # are masked; isolated masked points have no area.
+                    if run.size < 2:
+                        continue
+                    xrun = xvalues[run]
+                    polygons.append(
+                        np.column_stack(
+                            (
+                                np.concatenate((xrun, xrun[::-1])),
+                                np.concatenate((np.zeros(run.size), np.ones(run.size))),
+                            )
+                        )
+                    )
+                if polygons:
+                    shading = PolyCollection(
+                        polygons,
+                        facecolor="#FFEEEE",
+                        edgecolor="none",
+                        alpha=0.3,
+                        transform=ax.get_xaxis_transform(),
+                    )
+                    ax.add_collection(shading, autolim=False)
 
         return _add_secondary_x(ax, kwargs.get("secondary_x"))
 
