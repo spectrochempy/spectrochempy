@@ -1223,3 +1223,5 @@ File
     :toctree: generated/
 
     pathclean
+
+.. RTD preview qualification: temporary test PR.
