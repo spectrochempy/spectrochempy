@@ -18,7 +18,7 @@ import spectrochempy as scp
 # %%
 # Load and display the dataset
 # -----------------------------
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 _ = dataset.plot_stack(style="paper")
 
 # %%

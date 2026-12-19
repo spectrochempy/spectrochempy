@@ -13,7 +13,7 @@ import spectrochempy as scp
 # %%
 # Read and plot a single file
 # ----------------------------
-A = scp.read_labspec("ramandata/labspec/Activation.txt")
+A = scp.labspec.read("ramandata/labspec/Activation.txt")
 A
 
 # %%
@@ -32,7 +32,7 @@ _ = A.plot_map()
 # %%
 # Read and merge multiple files
 # ------------------------------
-B = scp.read_labspec("ramandata/labspec/subdir")
+B = scp.labspec.read("ramandata/labspec/subdir")
 _ = B.plot()
 
 # %%

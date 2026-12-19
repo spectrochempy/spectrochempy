@@ -18,7 +18,7 @@ import spectrochempy as scp
 # Importing a 1D spectra
 # ----------------------
 # Read a single spectrum
-A = scp.read_labspec("ramandata/labspec/SMC1-Initial_RT.txt")
+A = scp.labspec.read("ramandata/labspec/SMC1-Initial_RT.txt")
 
 # %%
 # Plot the spectrum
@@ -133,7 +133,7 @@ plot_result(Bs, corr, baseline)
 # --------------------------------------------------
 # First, we read the series of spectra
 
-C = scp.read_labspec("ramandata/labspec/Activation.txt")
+C = scp.labspec.read("ramandata/labspec/Activation.txt")
 # C = C[20:]  # discard the first 20 spectra
 _ = C.plot()
 

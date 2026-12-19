@@ -15,7 +15,7 @@ import spectrochempy as scp
 
 # %%
 # Read the explicit Raman shifts and intensities on the measured grid.
-spectrum = scp.read_jcamp("ramandata/openspecy/raman_hdpe.dx")
+spectrum = scp.jcamp.read("ramandata/openspecy/raman_hdpe.dx")
 
 _ = spectrum.plot()
 

@@ -34,7 +34,7 @@ import spectrochempy as scp
 # Now, import some 2D data into an NDDataset object.
 
 # %%
-ds = scp.read_omnic("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
 ds
 
 # %% [markdown]

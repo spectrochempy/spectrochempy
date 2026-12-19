@@ -987,7 +987,7 @@ if datadir.exists():
 # Let's load grouped IR spectra acquired using OMNIC:
 
 # %%
-nd = scp.read_omnic(datadir / "irdata/nh4y-activation.spg")
+nd = scp.omnic.read(datadir / "irdata/nh4y-activation.spg")
 scp.preferences.reset()
 _ = nd.plot()
 

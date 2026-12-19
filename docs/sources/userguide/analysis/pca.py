@@ -58,7 +58,7 @@ import spectrochempy as scp
 # Source: [Multivariate Curve Resolution
 # Homepage](https://mcrals.wordpress.com/download/example-data-sets).
 # %%
-A = scp.read_matlab("matlabdata/als2004dataset.MAT")
+A = scp.matlab.read("matlabdata/als2004dataset.MAT")
 
 # %% [markdown]
 # The .mat file contains 6 matrices which are thus returned in A as a list of 6
