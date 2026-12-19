@@ -184,6 +184,15 @@ def html_artifact(run_id, commit, token):
     return matches[0]
 
 
+def ensure_full_if_labeled(run_id, number, token):
+    pr = github(f"pulls/{int(number)}", token)
+    if any(label["name"] == "docs-full" for label in pr.get("labels", [])):
+        jobs = github(f"actions/runs/{run_id}/jobs?per_page=100", token)["jobs"]
+        render = [job for job in jobs if job["name"] == "Render integrated Sphinx site"]
+        if len(render) != 1 or render[0]["conclusion"] != "success":
+            raise ObsoleteRunError("PR requires a successful full documentation render")
+
+
 def fetch_archive(artifact, archive, token):
     url = signed_url(artifact["id"], token)
     with urlopen(url, timeout=120) as response, archive.open("xb") as target:  # noqa: S310
@@ -363,12 +372,12 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
         raise ValueError("Unexpected RTD project")
     run = github(f"actions/runs/{run_id}", github_token)
     commit = source_commit(run)
+    if channels is not None and channel_for(run) not in channels:
+        raise ObsoleteRunError("Automatic upload is disabled for this channel")
     if project == "spectrochempy" and channel_for(run) in {"stable", "prerelease"}:
         raise ValueError(
             "Direct release uploads to the legacy project are not supported"
         )
-    if channels is not None and channel_for(run) not in channels:
-        raise ObsoleteRunError("Automatic upload is disabled for this channel")
     targets = live_destinations(run, github_token)
     if smoke and targets != [("master", "branch")]:
         raise ValueError("Smoke tests require a successful run for current master")
@@ -386,6 +395,8 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
                 raise ObsoleteRunError(
                     "Publication destination changed during preparation"
                 )
+            if kind == "external":
+                ensure_full_if_labeled(run_id, version, github_token)
             if smoke:
                 version = f"upload-smoke-{commit[:7]}"
             elif version == "master":

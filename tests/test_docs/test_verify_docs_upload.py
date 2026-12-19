@@ -403,3 +403,25 @@ def test_existing_archive_visibility_retried_before_stable(monkeypatch):
         ("upload", "stable"),
         ("visibility", "stable"),
     ]
+
+
+def test_docs_full_label_rejects_older_reference_only_run(monkeypatch):
+    def github(path, _token):
+        if path == "pulls/17":
+            return {"labels": [{"name": "docs-full"}]}
+        return {
+            "jobs": [{"name": "Render integrated Sphinx site", "conclusion": "skipped"}]
+        }
+
+    monkeypatch.setattr(module, "github", github)
+    with pytest.raises(module.ObsoleteRunError, match="full documentation"):
+        module.ensure_full_if_labeled(21, "17", "test")
+
+
+def test_disabled_release_channel_skips_before_legacy_restriction(monkeypatch):
+    record = {**run("workflow_dispatch"), "head_branch": "spectrochempy-v1.2.3rc1"}
+    monkeypatch.setattr(module, "github", lambda *_: record)
+    with pytest.raises(module.ObsoleteRunError, match="disabled"):
+        module.publish(12, "spectrochempy", "gh", "rtd", channels=["latest"])
+    with pytest.raises(ValueError, match="legacy project"):
+        module.publish(12, "spectrochempy", "gh", "rtd")
