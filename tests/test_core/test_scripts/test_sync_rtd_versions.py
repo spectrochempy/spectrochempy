@@ -30,6 +30,7 @@ def version(
         "built": built,
         "hidden": hidden,
         "ref": ref,
+        "uploaded": False,
     }
 
 
@@ -217,3 +218,13 @@ def test_api_redirects_are_not_followed():
         rtd.NoRedirects().redirect_request(
             None, None, 302, "redirect", {}, "https://example.com"
         )
+
+
+def test_uploaded_and_unknown_versions_are_not_deactivated():
+    items = [version(n) for n in ("1.8.0", "1.9.0", "1.10.0")]
+    items[0]["uploaded"] = True
+    assert rtd.retention_plan(items, TAGS, PROJECT, 2)["deactivate"] == []
+    items[0]["uploaded"] = None
+    assert rtd.retention_plan(items, TAGS, PROJECT, 2)["deactivate"] == []
+    del items[0]["uploaded"]
+    assert rtd.retention_plan(items, TAGS, PROJECT, 2)["deactivate"] == []

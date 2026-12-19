@@ -89,8 +89,13 @@ def test_current_release_branches(version, prerelease, alias, expected):
     heads = {alias: COMMIT, version: COMMIT}
     assert module.destinations(record, release=release, heads=heads) == expected
     heads[alias] = "b" * 40
-    with pytest.raises(module.ObsoleteRunError, match="branch is not current"):
-        module.destinations(record, release=release, heads=heads)
+    if alias == "stable":
+        assert module.destinations(record, release=release, heads=heads) == [
+            (version, "branch")
+        ]
+    else:
+        with pytest.raises(module.ObsoleteRunError, match="branch is not current"):
+            module.destinations(record, release=release, heads=heads)
 
 
 def make_zip(path, extra=None):
@@ -166,7 +171,8 @@ def test_final_publishes_archive_before_stable(monkeypatch):
     )
     monkeypatch.setattr(module, "html_artifact", lambda *_: {"digest": "fixture"})
     monkeypatch.setattr(module, "fetch_archive", lambda *_: None)
-    monkeypatch.setattr(module, "extract_html", lambda *_: None)
+    monkeypatch.setattr(module, "extract_html", lambda _a, _d, target: target.mkdir())
+    monkeypatch.setattr(module, "archive_exists", lambda *_: False)
     monkeypatch.setattr(
         module, "upload", lambda _html, _project, version, *_: calls.append(version)
     )
@@ -272,7 +278,8 @@ def test_new_project_release_does_not_change_visibility(monkeypatch):
     )
     monkeypatch.setattr(module, "html_artifact", lambda *_: {"digest": "fixture"})
     monkeypatch.setattr(module, "fetch_archive", lambda *_: None)
-    monkeypatch.setattr(module, "extract_html", lambda *_: None)
+    monkeypatch.setattr(module, "extract_html", lambda _a, _d, target: target.mkdir())
+    monkeypatch.setattr(module, "archive_exists", lambda *_: False)
     monkeypatch.setattr(
         module, "rtd", lambda *_: pytest.fail("unexpected privileged API")
     )
@@ -281,3 +288,77 @@ def test_new_project_release_does_not_change_visibility(monkeypatch):
     )
     module.publish(12, "spectrochempy-docs", "gh", "rtd", channels=["stable"])
     assert calls == ["1.2.3", "stable"]
+
+
+def test_automatic_null_channels_is_rejected(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "upload",
+            "--run-id",
+            "12",
+            "--project",
+            "spectrochempy-docs",
+            "--channels=null",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        module.main()
+    assert exc.value.code == 2
+    assert "JSON list" in capsys.readouterr().err
+
+
+def test_existing_archive_requires_matching_provenance(monkeypatch):
+    marker = {"commit": COMMIT, "run_id": 12, "digest": "sha256:test"}
+    monkeypatch.setattr(
+        module,
+        "read_rtd",
+        lambda *_: {
+            "built": True,
+            "urls": {
+                "documentation": "https://spectrochempy-docs.readthedocs.io/en/1.2.3/"
+            },
+        },
+    )
+    monkeypatch.setattr(
+        module,
+        "urlopen",
+        lambda *_args, **_kw: BytesIO(module.json.dumps(marker).encode()),
+    )
+    assert module.archive_exists("spectrochempy-docs", "1.2.3", marker, "token")
+    with pytest.raises(ValueError, match="different provenance"):
+        module.archive_exists(
+            "spectrochempy-docs", "1.2.3", {**marker, "run_id": 13}, "token"
+        )
+
+
+def test_archive_retry_does_not_replace_first_upload(monkeypatch):
+    calls = []
+    record = {**run("release"), "head_branch": "spectrochempy-v1.2.3"}
+    marker_seen = []
+    monkeypatch.setattr(module, "github", lambda *_: record)
+    monkeypatch.setattr(
+        module,
+        "live_destinations",
+        lambda *_: [("1.2.3", "branch"), ("stable", "branch")],
+    )
+    monkeypatch.setattr(module, "html_artifact", lambda *_: {"digest": "fixture"})
+    monkeypatch.setattr(module, "fetch_archive", lambda *_: None)
+    monkeypatch.setattr(module, "extract_html", lambda _a, _d, target: target.mkdir())
+    monkeypatch.setattr(
+        module, "archive_exists", lambda _p, _v, marker, _t: marker in marker_seen
+    )
+
+    def upload(_html, _project, version, *_):
+        calls.append(version)
+        if version == "1.2.3":
+            marker_seen.append({"commit": COMMIT, "run_id": 12, "digest": "fixture"})
+        elif calls.count("stable") == 1:
+            raise RuntimeError("network failure")
+
+    monkeypatch.setattr(module, "upload", upload)
+    with pytest.raises(RuntimeError, match="network failure"):
+        module.publish(12, "spectrochempy-docs", "gh", "rtd", channels=["stable"])
+    module.publish(12, "spectrochempy-docs", "gh", "rtd", channels=["stable"])
+    assert calls == ["1.2.3", "stable", "stable"]

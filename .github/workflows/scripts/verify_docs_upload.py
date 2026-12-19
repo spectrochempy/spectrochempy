@@ -1,4 +1,4 @@
-# ruff: noqa: S603
+# ruff: noqa: S310, S603
 """Publish the verified HTML artifact from an official documentation run."""
 
 from __future__ import annotations
@@ -87,12 +87,15 @@ def destinations(run, *, master=None, pull_request=None, release=None, heads=Non
             raise ValueError("Documentation run does not match the release tag")
         heads = heads or {}
         alias = route["docs_branch"]
-        if heads.get(alias) != commit:
-            raise ObsoleteRunError("Release documentation branch is not current")
         if alias == "stable":
             if heads.get(route["version"]) != commit:
                 raise ValueError("Release archive does not match the tag")
-            return [(route["version"], "branch"), (alias, "branch")]
+            targets = [(route["version"], "branch")]
+            if heads.get(alias) == commit:
+                targets.append((alias, "branch"))
+            return targets
+        if heads.get(alias) != commit:
+            raise ObsoleteRunError("Release documentation branch is not current")
         return [(alias, "branch")]
     raise ObsoleteRunError("Documentation run is outside the publication channels")
 
@@ -320,6 +323,39 @@ def latest_upload_name(project, token):
     raise ValueError("RTD latest does not refer to master")
 
 
+def archive_exists(project, version, marker, token):
+    try:
+        item = read_rtd(project, f"versions/{version}/", token)
+    except HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    if not item.get("built"):
+        return False
+    url = item.get("urls", {}).get("documentation", "")
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url)
+    allowed = {f"{project}.readthedocs.io"}
+    if project == "spectrochempy":
+        allowed.add("www.spectrochempy.fr")
+    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username:
+        raise ValueError("Unexpected archive documentation URL")
+    try:
+        with urlopen(
+            url.rstrip("/") + "/_static/spectrochempy-upload-provenance.json",
+            timeout=30,
+        ) as response:  # noqa: S310
+            existing = json.load(response)
+    except HTTPError as error:
+        if error.code == 404:
+            raise ValueError("Existing archive has no verifiable provenance") from error
+        raise
+    if existing != marker:
+        raise ValueError("Existing archive has different provenance")
+    return True
+
+
 def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=None):
     if project not in PROJECTS or (
         smoke and project not in {"spectrochempy-artifacts-test", "spectrochempy-docs"}
@@ -340,7 +376,9 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
         html = root / "html"
         extract_html(archive, artifact["digest"], html)
         for version, kind in targets:
-            if live_destinations(run, github_token) != targets:
+            if (version, kind) not in live_destinations(run, github_token):
+                if version == "stable":
+                    continue
                 raise ObsoleteRunError(
                     "Publication destination changed during preparation"
                 )
@@ -348,12 +386,29 @@ def publish(run_id, project, github_token, rtd_token, *, smoke=False, channels=N
                 version = f"upload-smoke-{commit[:7]}"
             elif version == "master":
                 version = latest_upload_name(project, rtd_token)
+            if kind == "branch" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+                marker = {
+                    "commit": commit,
+                    "run_id": run_id,
+                    "digest": artifact["digest"],
+                }
+                if archive_exists(project, version, marker, rtd_token):
+                    continue
+                (html / "_static").mkdir(exist_ok=True)
+                marker_path = html / "_static" / "spectrochempy-upload-provenance.json"
+                if marker_path.exists():
+                    raise ValueError(
+                        "Artifact already contains the reserved provenance file"
+                    )
+                marker_path.write_text(json.dumps(marker), encoding="utf-8")
             upload(html, project, version, kind, commit, rtd_token)
+            if kind == "branch" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+                marker_path.unlink()
             if project != "spectrochempy-docs" and (
                 version in {"stable", "prerelease"}
                 or (kind == "branch" and version[0].isdigit())
             ):
-                if live_destinations(run, github_token) != targets:
+                if (version, kind) not in live_destinations(run, github_token):
                     raise ObsoleteRunError(
                         "Release branches have advanced since the upload"
                     )
@@ -386,9 +441,9 @@ def main():
     parser.add_argument("--project", choices=sorted(PROJECTS), required=True)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--skip-obsolete", action="store_true")
-    parser.add_argument("--channels", type=json.loads)
+    parser.add_argument("--channels", type=json.loads, default=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.channels is not None and (
+    if hasattr(args, "channels") and (
         not isinstance(args.channels, list)
         or any(
             not isinstance(channel, str) or channel not in CHANNELS
@@ -405,7 +460,7 @@ def main():
             os.environ["GH_TOKEN"],
             os.environ["READTHEDOCS_TOKEN"],
             smoke=args.smoke,
-            channels=args.channels,
+            channels=getattr(args, "channels", None),
         )
     except ObsoleteRunError as error:
         if not args.skip_obsolete:
