@@ -275,6 +275,14 @@ def test_explicit_rtd_builds_and_final_hides_candidate_without_deleting_it():
     assert not any(method == "DELETE" for method, _, _ in client.calls)
 
 
+def test_direct_upload_still_updates_release_branches():
+    client = Client()
+    repo = Repo()
+    docs.publish(event("1.5.0"), repo, client=client, apply=True, branches_only=True)
+    assert repo.pushed == [[("1.5.0", "", "f"), ("stable", "s", "f")]]
+    assert client.calls == [("GET", "", None)]
+
+
 def test_invalid_rtd_mapping_does_not_change_branches():
     client = Client()
     client.items[1]["ref"] = "1.5.0rc1"
