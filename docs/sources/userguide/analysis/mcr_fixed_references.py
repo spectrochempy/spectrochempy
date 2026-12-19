@@ -24,7 +24,8 @@
 
 # %%
 import spectrochempy as scp
-from spectrochempy.analysis import constraints as ct
+
+ct = scp.constraints
 
 # %% [markdown]
 # ## Synthetic data

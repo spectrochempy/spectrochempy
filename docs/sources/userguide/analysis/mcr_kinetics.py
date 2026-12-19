@@ -140,7 +140,7 @@ _ = Ckin.T.plot(clear=False, cmap=None)
 # using the public ``ModelProfile`` constraint:
 
 # %%
-import spectrochempy.analysis.constraints as ct
+ct = scp.constraints
 
 param_to_optimize = {"k[0]": 0.5, "k[1]": 0.05}
 mcr_2 = scp.MCRALS(
