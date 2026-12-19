@@ -10,6 +10,7 @@ __all__ = [
     "_estimator",
     "_html",
     "_logging",
+    "_plot_warnings",
     "baseconfigurable",
     "colors",
     "compare",
@@ -44,6 +45,7 @@ __all__ = [
 from . import _estimator
 from . import _html
 from . import _logging
+from . import _plot_warnings
 from . import baseconfigurable
 from . import colors
 from . import compare

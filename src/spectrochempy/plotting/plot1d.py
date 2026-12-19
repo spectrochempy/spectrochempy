@@ -31,6 +31,7 @@ from spectrochempy.plotting._kwargs import normalize_style_argument
 from spectrochempy.plotting._methods import validate_method_for_target_dimension
 from spectrochempy.plotting._style import resolve_line_style
 from spectrochempy.plotting.dispatcher import plot_dataset as _plot_dataset
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _add_secondary_x
 from spectrochempy.utils.mplutils import make_label
 from spectrochempy.utils.typeutils import is_sequence
@@ -769,11 +770,12 @@ def plot_1D(dataset, method=None, **kwargs):
         if kwargs.get("show_mask", False):
             ax.fill_between(
                 xdata,
-                zdata.min() - 1.0,
-                zdata.max() + 1,
+                0.0,
+                1.0,
                 where=new.mask,
                 facecolor="#FFEEEE",
                 alpha=0.3,
+                transform=ax.get_xaxis_transform(),
             )
 
         return _add_secondary_x(ax, kwargs.get("secondary_x"))
@@ -1234,6 +1236,7 @@ def plot_bar(dataset, **kwargs):
     return _plot_dataset(dataset, method="bar", **kwargs)
 
 
+@_suppress_plot_warning_context()
 def plot_multiple(
     datasets,
     method="scatter",
@@ -1397,34 +1400,35 @@ def plot_multiple(
 
     secondary_x = kwargs.pop("secondary_x", None)
     sh = 0
-    for i, s in enumerate(datasets):
-        if i == len(datasets) - 1 and secondary_x is not None:
-            kwargs["secondary_x"] = secondary_x
-        ax = (s + shift[i] + sh).plot(
-            method=method,
-            pen=pen,
-            marker=(marker[i] if marker != "AUTO" else marker),
-            color=color[i] if color != "AUTO" else color,
-            ls=ls[i] if ls != "AUTO" else ls,
-            lw=lw[i] if lw != "AUTO" else lw,
-            alpha=alphas[i],
-            ax=ax,
-            **kwargs,
-        )
-        sh += shift[i]
+    with _suppress_plot_warning_context():
+        for i, s in enumerate(datasets):
+            if i == len(datasets) - 1 and secondary_x is not None:
+                kwargs["secondary_x"] = secondary_x
+            ax = (s + shift[i] + sh).plot(
+                method=method,
+                pen=pen,
+                marker=(marker[i] if marker != "AUTO" else marker),
+                color=color[i] if color != "AUTO" else color,
+                ls=ls[i] if ls != "AUTO" else ls,
+                lw=lw[i] if lw != "AUTO" else lw,
+                alpha=alphas[i],
+                ax=ax,
+                **kwargs,
+            )
+            sh += shift[i]
 
-    if legend is not None:
-        _ = ax.legend(
-            ax.lines,
-            labels,
-            shadow=True,
-            loc=legend,
-            frameon=True,
-            fontsize="small",
-        )
+        if legend is not None:
+            _ = ax.legend(
+                ax.lines,
+                labels,
+                shadow=True,
+                loc=legend,
+                frameon=True,
+                fontsize="small",
+            )
 
-    from spectrochempy.utils.mplutils import _finalize_plot
+        from spectrochempy.utils.mplutils import _finalize_plot
 
-    _finalize_plot(ax, show=show, output=output)
+        _finalize_plot(ax, show=show, output=output)
 
     return ax

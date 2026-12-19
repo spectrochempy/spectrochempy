@@ -24,6 +24,10 @@ from spectrochempy.plotting._methods import get_dispatch_method_key
 from spectrochempy.plotting._methods import normalize_backend_method
 from spectrochempy.plotting.plot_setup import lazy_ensure_mpl_config
 from spectrochempy.plotting.profile import ensure_plot_profile_loaded
+from spectrochempy.utils._plot_warnings import _plot_warning_context
+from spectrochempy.utils._plot_warnings import _plot_warning_context_is_suppressed
+from spectrochempy.utils._plot_warnings import _set_plot_warning_figure
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _finalize_plot
 
 # Track which aliases we've warned about (warn once per session)
@@ -140,12 +144,40 @@ def plot_dataset_impl(
     # Call the renderer with the method already set, so the public shortcuts
     # can delegate here without recursing into each other
     plot_func, render_method = plot_func_data
-    if render_method is None:
-        ax = plot_func(dataset, **kwargs)
-    else:
-        ax = plot_func(dataset, method=render_method, **kwargs)
+    is_composite = (
+        get_dispatch_method_key(method) == "multiple"
+        or _plot_warning_context_is_suppressed()
+    )
+    warning_context = (
+        _suppress_plot_warning_context()
+        if is_composite
+        else _plot_warning_context(method)
+    )
+    with warning_context:
+        if kwargs.get("ax") is not None:
+            # Register a supplied axes before rendering: shared-axis updates can
+            # synchronously redraw other figures while the renderer is active.
+            _set_plot_warning_figure(kwargs["ax"])
+        elif not kwargs.get("clear", True):
+            # The core renderer reuses pyplot's current figure for clear=False.
+            import matplotlib.pyplot as plt
 
-    # Save and/or display the completed figure
-    _finalize_plot(ax, show=show, output=output)
+            if plt.get_fignums():
+                figure = plt.gcf()
+                # Axes may belong to a nested SubFigure; include each axes'
+                # figure hierarchy as well as the root pyplot figure.
+                _set_plot_warning_figure([figure, *figure.get_axes()])
+        if render_method is None:
+            ax = plot_func(dataset, **kwargs)
+        else:
+            ax = plot_func(dataset, method=render_method, **kwargs)
+        _set_plot_warning_figure(ax)
+        # Save and/or display the completed figure while preserving the plot context.
+        _finalize_plot(
+            ax,
+            show=show,
+            output=output,
+            preserve_warning_errors=not is_composite,
+        )
 
     return ax

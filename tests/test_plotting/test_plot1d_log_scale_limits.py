@@ -211,6 +211,17 @@ def test_log_plot_ignores_axes_relative_guide_data(clean_figures):
     assert upper < 1e-6
 
 
+def test_log_plot_mask_shading_does_not_change_limits_of_next_overlay(clean_figures):
+    masked = scp.NDDataset([1e-8, 1.3e-8, 2e-8], mask=[False, True, False])
+    ax = masked.plot_scatter(yscale="log", show_mask=True, show=False)
+    previous_limits = ax.get_ylim()
+
+    ax = scp.NDDataset([1e-8, 2e-8]).plot_scatter(ax=ax, yscale="log", show=False)
+
+    assert ax.get_ylim() == pytest.approx(previous_limits)
+    assert ax.get_ylim()[1] < 1e-6
+
+
 def test_log_plot_ignores_external_axes_relative_guide_data(clean_figures):
     _, ax = plt.subplots()
     ax.axvline(0.5)

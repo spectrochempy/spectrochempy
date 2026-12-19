@@ -19,6 +19,9 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
+  method and show a contextual warning in Jupyter. The original warning
+  remains available to Python warnings filters and capture (:pr:`2177`).
 - Added ``Coord.to_string()`` to format coordinate values with a Python format
   specification while preserving their units (:pr:`2179`).
 - Added ``NDDataset.to_string()`` to display dataset values with a Python
