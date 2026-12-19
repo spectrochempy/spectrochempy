@@ -19,6 +19,12 @@ def test_to_string_fixed_significant_and_scientific():
     assert dataset.to_string(".3e") == "[1.235e+01 1.234e-05] %"
 
 
+def test_coord_to_string_formats_values_and_units():
+    coord = scp.Coord([12.34567, 0.000012345], units="m")
+
+    assert coord.to_string(".3f") == "[12.346 0.000] m"
+
+
 def test_to_string_mask_and_nonfinite_data_without_mutation():
     dataset = scp.NDDataset(
         [[1.23456, 2.34567], [np.nan, np.inf]],

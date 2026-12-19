@@ -49,7 +49,7 @@ def test_dataset_plot_warning_in_notebook(entry, level, warning_output, monkeypa
     display, console, journal = warning_output
     monkeypatch.setattr(console, "level", level)
     dataset = scp.NDDataset([100.0, 0.1])
-    kwargs = {"yscale": "log", "show": False}
+    kwargs = {"yscale": "log", "ylim": (0.0, 110.0), "show": False}
     if entry == "method":
         ax = dataset.plot(method="scatter", **kwargs)
     elif entry == "shortcut":
@@ -80,7 +80,9 @@ def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
     monkeypatch.setattr(
         "spectrochempy.application.application.get_ipython", lambda: None
     )
-    ax = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    ax = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
     ax.set_ylim(0, 10)
     text = console.stream.getvalue()
     assert text.count(_LOG_LIMIT) == 2
@@ -88,12 +90,16 @@ def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
     display.assert_not_called()
 
 
-def test_plot_preserves_restored_stdlib_warning_hook(warning_output, monkeypatch):
+def test_plot_preserves_restored_stdlib_warning_hook(
+    warning_output, monkeypatch, tmp_path
+):
     display, _, journal = warning_output
     default_hook = warnings._showwarning_orig
     monkeypatch.setattr(warnings, "showwarning", default_hook)
 
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(
+        title="\U0010ffff", output=tmp_path / "warning-hook.png", show=False
+    )
 
     assert warnings.showwarning is default_hook
     assert "SpectroChemPy · Plot (scatter) · Matplotlib" in journal.getvalue()
@@ -102,7 +108,7 @@ def test_plot_preserves_restored_stdlib_warning_hook(warning_output, monkeypatch
 
 @pytest.mark.parametrize("restore_stdlib_hook", [False, True])
 def test_plot_preserves_host_warning_formatter(
-    warning_output, monkeypatch, restore_stdlib_hook
+    warning_output, monkeypatch, restore_stdlib_hook, tmp_path
 ):
     hook = warnings._showwarning_orig if restore_stdlib_hook else app._custom_warning
     host_formatter = Mock(return_value="host warning formatting\n")
@@ -113,7 +119,9 @@ def test_plot_preserves_host_warning_formatter(
     app._ensure_warning_hook()
     assert warnings.showwarning is hook
 
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    _ = scp.NDDataset([1.0, 2.0]).plot_scatter(
+        title="\U0010ffff", output=tmp_path / "host-warning.png", show=False
+    )
 
     host_formatter.assert_called_once()
     assert "host warning formatting" in stderr.getvalue()
@@ -181,7 +189,9 @@ def test_plot_multiple_warnings_are_not_contextualized(warning_output):
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.plot_multiple([dataset, dataset], yscale="log", show=False)
+    _ = scp.plot_multiple(
+        [dataset, dataset], yscale="log", ylim=(0.0, 110.0), show=False
+    )
 
     assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
@@ -192,7 +202,7 @@ def test_plot_multiple_single_dataset_warnings_are_not_contextualized(warning_ou
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.plot_multiple(dataset, yscale="log", show=False)
+    _ = scp.plot_multiple(dataset, yscale="log", ylim=(0.0, 110.0), show=False)
 
     assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (scatter)" not in console.stream.getvalue()
@@ -203,7 +213,7 @@ def test_multiplot_warnings_are_not_contextualized(warning_output):
     display, console, _ = warning_output
     dataset = scp.NDDataset([100.0, 0.1])
 
-    _ = scp.multiplot([dataset, dataset], yscale="log", show=False)
+    _ = scp.multiplot([dataset, dataset], yscale="log", ylim=(0.0, 110.0), show=False)
 
     assert _LOG_LIMIT in console.stream.getvalue()
     assert "SpectroChemPy · Plot (lines)" not in console.stream.getvalue()
@@ -391,11 +401,11 @@ def test_nested_plot_restores_context_and_excludes_callback_warnings(warning_out
         called = True
         warnings.warn("Warning from callback", stacklevel=1)
         callback_ax.set_ylim(0, 10)
-        _ = dataset.plot_pen(yscale="log", show=False)
+        _ = dataset.plot_pen(yscale="log", ylim=(0.0, 110.0), show=False)
         with warnings.catch_warnings():
             warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
             with pytest.raises(UserWarning, match="non-positive ylim"):
-                _ = dataset.plot_pen(yscale="log", show=False)
+                _ = dataset.plot_pen(yscale="log", ylim=(0.0, 110.0), show=False)
 
     ax.callbacks.connect("xlim_changed", callback)
     _ = dataset.plot_scatter(
@@ -425,7 +435,7 @@ def test_python_filters_and_capture(action, warning_output, monkeypatch):
         with warnings.catch_warnings(record=True) as caught:
             warnings.filterwarnings(action, message=_LOG_LIMIT, category=UserWarning)
             for _ in range(2):
-                _ = dataset.plot_scatter(yscale="log", show=False)
+                _ = dataset.plot_scatter(yscale="log", ylim=(0.0, 110.0), show=False)
         return [
             (warning.category, warning.filename, warning.lineno)
             for warning in caught
@@ -457,7 +467,7 @@ def test_warning_promoted_to_error_clears_plot_context(warning_output):
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=_LOG_LIMIT, category=UserWarning)
         with pytest.raises(UserWarning, match="non-positive ylim") as caught:
-            _ = dataset.plot_scatter(yscale="log", show=False)
+            _ = dataset.plot_scatter(yscale="log", ylim=(0.0, 110.0), show=False)
         assert type(caught.value) is UserWarning
 
     ax = dataset.plot_scatter(yscale="log", ylim=(0.01, 110), show=False)
@@ -537,8 +547,10 @@ with warnings.catch_warnings(record=True) as caught:
     import spectrochempy as scp
 
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
-assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
+    assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
 assert warnings.showwarning == warnings._showwarning_orig
 """
@@ -571,7 +583,9 @@ _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
 )
 with warnings.catch_warnings(record=True) as caught:
     warnings.filterwarnings("always", message="Attempt to set non-positive ylim")
-    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    _ = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
 assert sum("Attempt to set non-positive ylim" in str(w.message) for w in caught) == 1
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")

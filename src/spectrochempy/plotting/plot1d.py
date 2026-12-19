@@ -122,6 +122,81 @@ def _plot_histogram(
     return ax
 
 
+def _use_finite_log_locators(ax):
+    """Avoid passing non-finite log ticks to Matplotlib formatters."""
+    from spectrochempy.plotting._log_locator import FiniteLogLocator
+    from spectrochempy.plotting._log_locator import FiniteMinorLogLocator
+
+    ax.yaxis.set_major_locator(FiniteLogLocator())
+    ax.yaxis.set_minor_locator(FiniteMinorLogLocator(subs=np.arange(2.0, 10.0)))
+
+
+def _automatic_log_limits(data):
+    values = np.ma.asarray(data).compressed()
+    values = values[np.isfinite(values) & (values > 0)]
+    if not values.size:
+        return None
+
+    float_limits = np.finfo(float)
+    smallest_positive = float_limits.smallest_subnormal
+    log_limits = np.log10([values.min(), values.max()])
+    padding = min(np.ptp(log_limits) / 50.0, 0.02)
+    if padding == 0:
+        padding = 0.02
+    log_limits[0] = max(log_limits[0] - padding, np.log10(smallest_positive))
+    log_limits[1] = min(log_limits[1] + padding, np.log10(float_limits.max))
+    with np.errstate(over="ignore", under="ignore"):
+        limits = np.power(10.0, log_limits)
+    limits = np.clip(limits, smallest_positive, float_limits.max)
+    limits[0] = min(limits[0], values.min())
+    limits[1] = max(limits[1], values.max())
+    if limits[0] == limits[1]:
+        if limits[1] < float_limits.max:
+            limits[1] = limits[1] * 2.0
+        else:
+            limits[0] = limits[0] / 2.0
+    return limits
+
+
+def _positive_log_plot_data(ax, data=None):
+    values = []
+    if data is not None:
+        values.append(np.ma.asarray(data).compressed())
+    for shared_ax in ax.get_shared_y_axes().get_siblings(ax):
+        data_min = shared_ax.dataLim.minposy
+        data_max = shared_ax.dataLim.ymax
+        if np.isfinite(data_min) and data_min > 0:
+            values.append(np.asarray([data_min]))
+        if np.isfinite(data_max) and data_max > 0:
+            values.append(np.asarray([data_max]))
+    return np.concatenate(values) if values else np.asarray([])
+
+
+def _positive_finite_limits(limits):
+    try:
+        values = np.asarray(limits, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return values.size == 2 and np.all(np.isfinite(values)) and np.all(values > 0)
+
+
+def _merge_log_limits(limits, previous_limits, ax):
+    if limits is None:
+        limits = list(previous_limits or ax.get_ylim())
+        if not _positive_finite_limits(limits):
+            return [1.0, 10.0]
+        return limits
+
+    if previous_limits is not None:
+        previous = np.asarray(previous_limits, dtype=float)
+        if previous.size == 2:
+            if np.isfinite(previous[0]) and previous[0] > 0:
+                limits[0] = min(limits[0], previous[0])
+            if np.isfinite(previous[1]) and previous[1] > 0:
+                limits[1] = max(limits[1], previous[1])
+    return limits
+
+
 # --------------------------------------------------------------------------------------
 # plot_1D
 # --------------------------------------------------------------------------------------
@@ -375,6 +450,8 @@ def plot_1D(dataset, method=None, **kwargs):
                 ax = fig.add_subplot(1, 1, 1)
                 ax.name = "main"
 
+        previous_zlim = list(ax.get_ylim()) if not ax.get_autoscaley_on() else None
+
         # Other ax properties that can be passed as arguments
         # ------------------------------------------------------------------------
         number_x_labels = kwargs.get("n_x_labels", prefs.number_of_x_labels)
@@ -395,7 +472,6 @@ def plot_1D(dataset, method=None, **kwargs):
         yscale = kwargs.get("yscale", "linear")
 
         ax.set_xscale(xscale)
-        ax.set_yscale(yscale)
 
         grid = kwargs.get("grid", prefs.axes_grid)
         ax.grid(grid)
@@ -511,13 +587,32 @@ def plot_1D(dataset, method=None, **kwargs):
                 stacklevel=4,
             )
 
-        # ----------------------------------------------------------------------------------
-        # axis
-        # ----------------------------------------------------------------------------------
-        # axis
-        # ----------------------------------------------------------------------------------
         data_only = kwargs.get("data_only", False)
+        explicit_zlim = kwargs.get("zlim")
+        if explicit_zlim is None:
+            explicit_zlim = kwargs.get("ylim")
+        if explicit_zlim is not None:
+            explicit_zlim = list(explicit_zlim)
 
+        # Defer autoscaling for log plots with computable limits. The limits
+        # below use the plotted data and prevent Matplotlib's locator from
+        # expanding float64 extrema to an infinite decade.
+        if yscale == "log" and (
+            explicit_zlim is None or _positive_finite_limits(explicit_zlim)
+        ):
+            ax.set_autoscaley_on(False)
+
+        # Set the ordinate scale after adding data so positive points can
+        # establish a valid logarithmic domain on axes that held negatives.
+        ax.set_yscale(yscale)
+        if yscale == "log":
+            _use_finite_log_locators(ax)
+
+        # ----------------------------------------------------------------------------------
+        # axis
+        # ----------------------------------------------------------------------------------
+        # axis
+        # ----------------------------------------------------------------------------------
         if len(xdata) > 1:
             # abscissa limits?
             xl = [xdata[0], xdata[-1]]
@@ -529,11 +624,25 @@ def plot_1D(dataset, method=None, **kwargs):
                 xl = [xl[0] - inc, xl[1] + inc]
 
             # ordinates limits?
-            amp = np.ma.ptp(z.masked_data) / 50.0
-            zl = [
-                np.ma.min(z.masked_data) - amp,
-                np.ma.max(z.masked_data) + amp,
-            ]
+            if explicit_zlim is not None:
+                zl = list(explicit_zlim)
+            elif yscale == "log":
+                if data_only and _positive_finite_limits(previous_zlim):
+                    zl = list(previous_zlim)
+                else:
+                    zl = _merge_log_limits(
+                        _automatic_log_limits(
+                            _positive_log_plot_data(ax, z.masked_data)
+                        ),
+                        previous_zlim,
+                        ax,
+                    )
+            else:
+                amp = np.ma.ptp(z.masked_data) / 50.0
+                zl = [
+                    np.ma.min(z.masked_data) - amp,
+                    np.ma.max(z.masked_data) + amp,
+                ]
 
             # check if some data are not already present on the graph
             # and take care of their limits
@@ -545,8 +654,32 @@ def plot_1D(dataset, method=None, **kwargs):
                 xl[0] = min(xlim[0], xl[0])
 
                 zlim = list(ax.get_ylim())
-                zl[-1] = max(zlim[-1], zl[-1])
-                zl[0] = min(zlim[0], zl[0])
+                if yscale != "log":
+                    zl[-1] = max(zlim[-1], zl[-1])
+                    zl[0] = min(zlim[0], zl[0])
+
+        if len(xdata) == 1:
+            if explicit_zlim is not None:
+                zl = list(explicit_zlim)
+            elif yscale == "log":
+                if data_only and _positive_finite_limits(previous_zlim):
+                    zl = list(previous_zlim)
+                else:
+                    zl = _merge_log_limits(
+                        _automatic_log_limits(
+                            _positive_log_plot_data(ax, z.masked_data)
+                        ),
+                        previous_zlim,
+                        ax,
+                    )
+            else:
+                zl = list(ax.get_ylim())
+
+            multiplelines = 2 if kwargs.get("show_zero", False) else 1
+            if len(ax.lines) > multiplelines and not show_complex and yscale != "log":
+                existing_zlim = ax.get_ylim()
+                zl[0] = min(existing_zlim[0], zl[0])
+                zl[1] = max(existing_zlim[1], zl[1])
 
         if data_only or len(xdata) == 1:
             xl = ax.get_xlim()
@@ -559,21 +692,23 @@ def plot_1D(dataset, method=None, **kwargs):
         if kwargs.get("x_reverse", kwargs.get("reverse", x.reversed if x else False)):
             xlim.reverse()
 
-        if data_only or len(xdata) == 1:
+        if data_only and yscale != "log":
             zl = ax.get_ylim()
 
-        zlim = list(kwargs.get("zlim", kwargs.get("ylim", zl)))
+        zlim = list(explicit_zlim if explicit_zlim is not None else zl)
         # we read the argument zlim or ylim
         # which have the priority
         zlim.sort()
 
-        # set the limits
+        # Set X first: callbacks triggered by a changed X extent may adjust Y.
+        # Applying the requested Y extent afterward preserves its priority.
         if not is_twinx:
             # when twin axes, we keep the setting of the first ax plotted
             ax.set_xlim(xlim)
         else:
             ax.tick_params("y", colors=color)
 
+        # set the limits
         ax.set_ylim(zlim)
 
         if data_only:
@@ -635,14 +770,37 @@ def plot_1D(dataset, method=None, **kwargs):
 
         # masks
         if kwargs.get("show_mask", False):
-            ax.fill_between(
-                xdata,
-                zdata.min() - 1.0,
-                zdata.max() + 1,
-                where=new.mask,
-                facecolor="#FFEEEE",
-                alpha=0.3,
-            )
+            from matplotlib.collections import PolyCollection
+
+            mask = np.asarray(new.mask, dtype=bool)
+            if mask.ndim == 1:
+                xvalues = np.asarray(ax.convert_xunits(xdata))
+                indices = np.flatnonzero(mask & np.isfinite(xvalues))
+                runs = np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1)
+                polygons = []
+                for run in runs:
+                    # fill_between only fills intervals whose two endpoints
+                    # are masked; isolated masked points have no area.
+                    if run.size < 2:
+                        continue
+                    xrun = xvalues[run]
+                    polygons.append(
+                        np.column_stack(
+                            (
+                                np.concatenate((xrun, xrun[::-1])),
+                                np.concatenate((np.zeros(run.size), np.ones(run.size))),
+                            )
+                        )
+                    )
+                if polygons:
+                    shading = PolyCollection(
+                        polygons,
+                        facecolor="#FFEEEE",
+                        edgecolor="none",
+                        alpha=0.3,
+                        transform=ax.get_xaxis_transform(),
+                    )
+                    ax.add_collection(shading, autolim=False)
 
         return _add_secondary_x(ax, kwargs.get("secondary_x"))
 
