@@ -80,11 +80,13 @@ def test_terminal_and_direct_matplotlib_warnings(warning_output, monkeypatch):
     monkeypatch.setattr(
         "spectrochempy.application.application.get_ipython", lambda: None
     )
-    ax = scp.NDDataset([100.0, 0.1]).plot_scatter(yscale="log", show=False)
+    ax = scp.NDDataset([100.0, 0.1]).plot_scatter(
+        yscale="log", ylim=(0.0, 110.0), show=False
+    )
     ax.set_ylim(0, 10)
     text = console.stream.getvalue()
-    assert text.count(_LOG_LIMIT) == 1
-    assert "SpectroChemPy · Plot (scatter)" not in text
+    assert text.count(_LOG_LIMIT) == 2
+    assert text.count("SpectroChemPy · Plot (scatter)") == 1
     display.assert_not_called()
 
 

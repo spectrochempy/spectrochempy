@@ -107,7 +107,12 @@ def test_log_plot_keeps_padding_near_float64_max(clean_figures):
 
 
 def test_log_multiplot_sharey_keeps_shared_limits_positive(clean_figures):
-    datasets = [scp.NDDataset([100.0, 0.1]), scp.NDDataset([1e-5, 10.0])]
+    # Three datasets produce an automatic 2x2 grid with one hidden axes.
+    datasets = [
+        scp.NDDataset([100.0, 0.1]),
+        scp.NDDataset([1e-5, 10.0]),
+        scp.NDDataset([1e-3, 5.0]),
+    ]
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -121,7 +126,7 @@ def test_log_multiplot_sharey_keeps_shared_limits_positive(clean_figures):
         )
 
     assert not _nonpositive_ylim_warnings(caught)
-    limits = [ax.get_ylim() for ax in result["axes"]]
+    limits = [ax.get_ylim() for ax in result["axes"] if ax.get_visible()]
     assert all(lower > 0 for lower, _ in limits)
     assert all(pair == pytest.approx(limits[0]) for pair in limits[1:])
 
