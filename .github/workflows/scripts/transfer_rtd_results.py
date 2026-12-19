@@ -52,6 +52,8 @@ def github(path, token, method="GET", data=None):
 
 def rtd(path, token, method="GET", data=None):
     with request(f"{RTD_API}/{path}", token, method, data, rtd=True) as response:
+        if response.status == 204:
+            return None
         return json.load(response)
 
 

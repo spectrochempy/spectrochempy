@@ -83,3 +83,65 @@ Remove `RTD_RESULTS_PROJECT` from GitHub and `SCPY_RTD_GITHUB_RESULTS` from
 RTD to disable artifact transfer. Current `latest` and PR previews then build
 without execution. Release channels continue to build on RTD.
 GitHub Pages workflows are independent of this arrangement.
+
+## Direct HTML upload
+
+The HTML publisher handles one successful producer run at a time per RTD
+project. It checks the source commit against GitHub again just before
+publication and uses the artifact digest from that run. It restores HTML into
+a temporary directory and passes only that directory to the RTD upload client.
+The publisher runs from the default branch and uses its own credentials.
+PR build jobs have no RTD upload credential. Forks keep their native previews.
+
+For manual qualification, select either `spectrochempy-artifacts-test` or
+`spectrochempy-docs` and configure a GitHub environment with the same name.
+Set its environment secret `SCPY_RTD_UPLOAD_TOKEN` to a token for that project. Dispatch **Upload HTML documentation to RTD** on
+`master` with the ID of a successful documentation run. The default `smoke`
+option uploads current master to `upload-smoke-<sha>`. Turn it off to test
+the actual destination for a current source run. On the test and new projects, an
+explicit `latest` is used if RTD has no native alias for `master`.
+In the production project the publisher requires the existing mapping from
+`latest` to `master` and sends the HTML for the tracked branch.
+
+Direct release uploads to the legacy `spectrochempy` project are disabled.
+Its releases and retention continue through the existing native RTD workflow.
+That retention workflow cannot identify manually uploaded archives, so do not
+upload numbered release archives to the legacy project while it manages them.
+The two dedicated projects can receive direct release uploads.
+
+For automatic publication, set the repository variable
+`RTD_DIRECT_UPLOAD_PROJECT` to the chosen RTD project and set
+`RTD_DIRECT_UPLOAD_CHANNELS` to a JSON list of the channels to enable.
+For example, `["latest"]` starts with latest only. The other channel names
+are `pr`, `prerelease`, and `stable` (which includes the numbered archive).
+Configure a separate environment and secret for each project before enabling it.
+Restrict each GitHub environment to the `master` branch in its deployment
+branch rules so that pull request workflows cannot use its upload credential.
+The project-scoped upload token for `spectrochempy-docs` only grants upload
+permission. The publisher reads that public project's build and version status
+without a token. It does not change version visibility with this token, so a
+maintainer must check the visibility of release versions and hide a superseded
+prerelease in the RTD dashboard until that operation is separately automated. Enable direct upload on the RTD project first.
+
+- Same repository PRs publish their checked HTML to the RTD preview for
+  the open PR at the current commit. Ordinary previews use the Sphinx build
+  without notebook and gallery execution.
+- On `master`, a push or nightly schedule produces a complete build.
+  Successful current builds publish to latest. The prepared source workflow
+  skips its automatic transfer once direct uploads own latest on that project.
+- A published Core tag produces the complete build. The release workflow
+  advances the protected documentation branches. The publisher checks the
+  published tag and those branches before uploading a release candidate to
+  `prerelease` or a final to its numbered archive and then `stable`.
+  On the test project, it hides a superseded prerelease after the stable
+  upload succeeds.
+  Automatic pruning of uploaded releases is paused pending durable storage
+  and a restoration policy.
+
+To retry publication, rerun the upload job while its source artifact is
+available and its destination still matches the source commit. A manual
+dispatch on the test project can also replay eligible artifacts, including
+a successful producer run dispatched for an existing published tag. To
+return a channel to native builds, remove it from the JSON list and follow
+RTD's procedure for removing its uploaded state and rebuilding the version.
+Plan that step around the time required for the native build.
