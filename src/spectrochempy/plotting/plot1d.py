@@ -161,12 +161,13 @@ def _positive_log_plot_data(ax, data=None):
     values = []
     if data is not None:
         values.append(np.ma.asarray(data).compressed())
-    data_min = ax.dataLim.minposy
-    data_max = ax.dataLim.ymax
-    if np.isfinite(data_min) and data_min > 0:
-        values.append(np.asarray([data_min]))
-    if np.isfinite(data_max) and data_max > 0:
-        values.append(np.asarray([data_max]))
+    for shared_ax in ax.get_shared_y_axes().get_siblings(ax):
+        data_min = shared_ax.dataLim.minposy
+        data_max = shared_ax.dataLim.ymax
+        if np.isfinite(data_min) and data_min > 0:
+            values.append(np.asarray([data_min]))
+        if np.isfinite(data_max) and data_max > 0:
+            values.append(np.asarray([data_max]))
     return np.concatenate(values) if values else np.asarray([])
 
 
@@ -625,11 +626,16 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif yscale == "log":
-                zl = _merge_log_limits(
-                    _automatic_log_limits(_positive_log_plot_data(ax, z.masked_data)),
-                    previous_zlim,
-                    ax,
-                )
+                if data_only and _positive_finite_limits(previous_zlim):
+                    zl = list(previous_zlim)
+                else:
+                    zl = _merge_log_limits(
+                        _automatic_log_limits(
+                            _positive_log_plot_data(ax, z.masked_data)
+                        ),
+                        previous_zlim,
+                        ax,
+                    )
             else:
                 amp = np.ma.ptp(z.masked_data) / 50.0
                 zl = [
@@ -655,11 +661,16 @@ def plot_1D(dataset, method=None, **kwargs):
             if explicit_zlim is not None:
                 zl = list(explicit_zlim)
             elif yscale == "log":
-                zl = _merge_log_limits(
-                    _automatic_log_limits(_positive_log_plot_data(ax, z.masked_data)),
-                    previous_zlim,
-                    ax,
-                )
+                if data_only and _positive_finite_limits(previous_zlim):
+                    zl = list(previous_zlim)
+                else:
+                    zl = _merge_log_limits(
+                        _automatic_log_limits(
+                            _positive_log_plot_data(ax, z.masked_data)
+                        ),
+                        previous_zlim,
+                        ax,
+                    )
             else:
                 zl = list(ax.get_ylim())
 

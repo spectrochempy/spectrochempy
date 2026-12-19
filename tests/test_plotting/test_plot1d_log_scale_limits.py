@@ -259,6 +259,31 @@ def test_log_data_only_preserves_external_artists(clean_figures, artist):
         assert lower < 1e-7
 
 
+def test_log_data_only_includes_data_from_shared_axes(clean_figures):
+    _, axes = plt.subplots(1, 2, sharey=True)
+    axes[0].scatter([0, 1], [1e8, 2e8])
+
+    scp.NDDataset([1e-8, 2e-8]).plot_scatter(
+        ax=axes[1], yscale="log", data_only=True, show=False
+    )
+
+    lower, upper = axes[1].get_ylim()
+    assert 0 < lower < 1e-8
+    assert upper > 2e8
+
+
+def test_log_data_only_preserves_existing_manual_zoom(clean_figures):
+    _, ax = plt.subplots()
+    ax.set_yscale("log")
+    ax.set_ylim(1.0, 10.0)
+
+    ax = scp.NDDataset([1000.0, 2000.0]).plot_scatter(
+        ax=ax, yscale="log", data_only=True, show=False
+    )
+
+    assert ax.get_ylim() == pytest.approx((1.0, 10.0))
+
+
 def test_log_overlay_on_external_float64_extreme_axis_has_no_warning(clean_figures):
     _, ax = plt.subplots()
     ax.plot([0.0, 1.0], [10.0, np.finfo(float).max])
