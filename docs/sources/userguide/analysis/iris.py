@@ -389,11 +389,11 @@ _ = adaptive.plot_merit(index=selected_index)
 # separate them, but a few checks help:
 #
 # * invert synthetic data for one ideal species, with the same values of
-#   $p$, a similar noise level and the same $\lambda$: only the width in
-#   excess of this reference is meaningful;
+#   $p$, a similar noise level and the same $\lambda$, to obtain a reference
+#   width for this simulated case;
 # * repeat the fit for neighboring values of $\lambda$ and grids: features
-#   that change with these choices come from the inversion, not from the
-#   sample;
+#   that change are sensitive to the inversion settings and need further
+#   evidence before attribution to the sample;
 # * look at the shape: a spot elongated along $q$ at a fixed wavenumber
 #   can be compatible with a distribution of affinities, whereas a tilted or
 #   curved spot can be compatible with a band shift as concentration changes.
