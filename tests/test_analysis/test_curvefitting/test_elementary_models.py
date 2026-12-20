@@ -358,3 +358,18 @@ def test_continuous_script_rejects_ambiguous_or_invalid_elementary_declarations(
 ):
     with pytest.raises(ValueError):
         scp.Optimize(script=SCRIPT.replace(old, new))
+
+
+def test_initial_params_alias_preserves_fit_and_rejects_both():
+    model = scp.ConstantModel(level=2.0)
+    params = model.make_params()
+    params["level"].set(vary=False)
+    dataset = data(np.arange(5.0), np.ones(5))
+    old = scp.Optimize(model=model, params=params).fit(dataset).result
+    new = scp.Optimize(model=model, initial_params=params).fit(dataset).result
+    np.testing.assert_array_equal(new.fitted.data, old.fitted.data)
+    assert new.params["level"].value == old.params["level"].value
+    with pytest.raises(ValueError, match="only one"):
+        scp.Optimize(model=model, params=params, initial_params=params)
+    with pytest.raises(ValueError, match="requires a composable Model"):
+        scp.Optimize(initial_params=params)

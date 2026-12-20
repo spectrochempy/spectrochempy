@@ -47,9 +47,14 @@ Two linked peaks and a background
     _ = params["p1_fwhm"].set(min=1, max=30)
     _ = params["p2_sigma"].set(expr="p1_sigma")
     _ = params["p1_center"].set(vary=False)
-    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
+    opt = scp.Optimize(model=model, initial_params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     opt.result
+
+``initial_params`` supplies the starting parameters for a Python model.
+The earlier ``params`` keyword remains supported as an alias; do not pass
+both. This does not change ``parameters`` for other fitting paths or the
+methods and result attributes used to inspect fitted parameters.
 
 .. _continuous_script_models:
 
@@ -314,7 +319,7 @@ For example, with numerical coordinate magnitudes around 1500:
         p_c0=scp.Parameter(0, vary=False), p_c1=0.1, p_c2=0.02
     )
     params["s_width"].set(min=5, max=150)
-    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
+    opt = scp.Optimize(model=model, initial_params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     opt.result
 
@@ -368,7 +373,7 @@ A personal function
     model = scp.Model(decay, prefix="custom_")
     params = model.make_params(custom_amplitude=2.0)
     params["custom_rate"].set(min=0.001, max=10)
-    opt = scp.Optimize(model=model, params=params).fit(ds)
+    opt = scp.Optimize(model=model, initial_params=params).fit(ds)
 
 The function receives the numerical coordinate vector followed by positional
 scalar arguments. It must return a finite real vector on that grid and should
@@ -703,7 +708,7 @@ For example, with a 1D dataset ``ds``:
         intercept=scp.Parameter(0, vary=False),
     )
     opt = scp.Optimize(
-        model=model, params=params, bounds_mode="native"
+        model=model, initial_params=params, bounds_mode="native"
     ).fit(ds)
     opt.result
 
@@ -800,7 +805,7 @@ For example, for ``ds`` with coordinates in ms and observations in mV:
             diagnostic_reference=0.5*scp.ur.V,
         ),
     )
-    opt = scp.Optimize(model=model, params=params, bounds_mode="native").fit(ds)
+    opt = scp.Optimize(model=model, initial_params=params, bounds_mode="native").fit(ds)
     _ = opt.plot()
     opt.result
 
