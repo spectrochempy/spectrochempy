@@ -741,6 +741,9 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Adding datasets with and without units now reports the actual unit and explains
+  how to assign or remove units deliberately.
+
 - Automatic vertical limits on logarithmic 1D plots now use positive finite
   values and multiplicative padding, avoiding non-positive limits for data
   spanning several orders of magnitude (:pr:`2179`).

@@ -3396,11 +3396,28 @@ class NDMath:
                 objunits.add(ur.get_dimensionality(obj.units))
                 if len(objunits) > 1 and compatible_units:
                     objunits = list(objunits)
-                    raise DimensionalityError(
-                        *objunits[::-1],
-                        extra_msg=f", Units must be compatible "
-                        f"for the `{fname}` operator",
-                    )
+                    message = f", Units must be compatible for the `{fname}` operator"
+                    if (
+                        fname in {"add", "iadd", "subtract", "sub", "isub"}
+                        and len(inputs) == 2
+                        and type(inputs[0]).__name__ == "NDDataset"
+                        and type(inputs[1]).__name__ == "NDDataset"
+                        and (inputs[0].units is None) != (inputs[1].units is None)
+                    ):
+                        unitful = (
+                            inputs[0] if inputs[0].units is not None else inputs[1]
+                        )
+                        unit = f"{unitful.units:~}"
+                        with_units = "left" if inputs[0].units is not None else "right"
+                        without_units = "right" if with_units == "left" else "left"
+                        message += (
+                            f". The {with_units} dataset has units {unit}; the "
+                            f"{without_units} dataset has no units. If its values "
+                            f"are already in {unit}, assign those units to it. "
+                            f"To remove the {with_units} dataset's units without "
+                            "converting its values, set its `units` to None."
+                        )
+                    raise DimensionalityError(*objunits[::-1], extra_msg=message)
 
             # returntype
             if objtype == "NDDataset":
