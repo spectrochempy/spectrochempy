@@ -763,6 +763,32 @@ def test_coordset_with_unresolved_reference_is_accepted(target):
         np.testing.assert_array_equal((first + second).data, [[2, 4], [6, 8]])
 
 
+@pytest.mark.parametrize("target", ["x", "z"])
+@pytest.mark.parametrize("units", [None, "cm"])
+def test_coordset_with_unresolved_reference_and_populated_axis(target, units):
+    coords = scp.CoordSet(y=scp.Coord([1, 2], units="m"), x=target)
+    left = scp.NDDataset([[1, 2], [3, 4]], coordset=coords)
+    right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units=units)])
+
+    for first, second in ((left, right), (right, left)):
+        if units is None:
+            np.testing.assert_array_equal((first + second).data, [[2, 4], [4, 6]])
+        else:
+            with pytest.raises(
+                CoordinatesMismatchError, match="without a resolved coordinate"
+            ):
+                first + second
+
+
+def test_partial_coordset_with_missing_last_axis_and_populated_axis():
+    left = scp.NDDataset([[1, 2], [3, 4]])
+    left.set_coordset(y=scp.Coord([1, 2], units="m"))
+    right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units="cm")])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [4, 6]])
+
+
 def test_transposed_last_axis_is_checked_even_with_matching_coordset():
     dataset = scp.NDDataset(
         [[1, 2], [3, 4]],

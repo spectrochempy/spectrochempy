@@ -3798,6 +3798,16 @@ class NDMath:
             left_axis_units = NDMath._axis_coordinate_units(obc, xobc)
             right_axis_units = NDMath._axis_coordinate_units(otc, xotc)
             if left_axis_units is None or right_axis_units is None:
+                resolved_axis_units = left_axis_units or right_axis_units
+                if resolved_axis_units is not None:
+                    _, populated_units = resolved_axis_units
+                    if populated_units:
+                        raise CoordinatesMismatchError(
+                            xobc,
+                            xotc,
+                            "Cannot compare a last-axis reference without a resolved "
+                            "coordinate against a grid with units.",
+                        )
                 return
 
             left_active, left_units = left_axis_units
