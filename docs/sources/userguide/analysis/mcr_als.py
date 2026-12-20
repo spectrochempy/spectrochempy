@@ -345,7 +345,7 @@ _ = mcr_nc.C.T.plot(title="Non-constrained concentration profiles")
 # This approach is computationally inexpensive. Here we demonstrate this
 # for concentrations:
 # %%
-from spectrochempy.analysis import constraints as ct
+ct = scp.constraints
 
 mcr_nn = scp.MCRALS(constraints=[ct.NonNegative("C")])
 _ = mcr_nn.fit(X, C0)
@@ -373,8 +373,6 @@ _ = mcr_nn.C.T.plot(title="Non-negative concentration profiles (projection)")
 #
 # Here we demonstrate the `nnls` solver for concentrations:
 # %%
-from spectrochempy.analysis import constraints as ct
-
 mcr_nnl = scp.MCRALS(solver_C="nnls", constraints=[])
 
 _ = mcr_nnl.fit(X, C0)

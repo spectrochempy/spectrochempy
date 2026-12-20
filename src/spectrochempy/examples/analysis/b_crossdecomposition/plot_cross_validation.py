@@ -18,14 +18,15 @@ import spectrochempy as scp
 # %%
 # Inspect the data
 # -----------------
-datasets = scp.read("https://www.eigenvector.com/data/Corn/corn.mat", merge=False)
-by_name = {dataset.name: dataset for dataset in datasets}
-X = by_name["m5spec"]
+datasets = scp.read(
+    "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip", merge=False
+)
+X = datasets.select_by_name("m5spec")
 X.title = "NIR spectra"
 X.x.title = "Wavelength"
 X.x.units = "nm"
 X.y.title = "sample"
-y = by_name["propvals"][:, "Moisture"].squeeze()
+y = datasets.select_by_name("propvals")[:, "Moisture"].squeeze()
 y.title = "Moisture content"
 y.units = "%"
 y.y.title = "sample"

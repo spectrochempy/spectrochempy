@@ -18,7 +18,7 @@ import spectrochempy as scp
 # %%
 # Inspect the data with index coordinates
 # ---------------------------------------
-arrays = scp.read_matlab("matlabdata/als2004dataset.MAT")
+arrays = scp.matlab.read("matlabdata/als2004dataset.MAT")
 X = next(a for a in arrays if a.name == "m1")
 X.title = "absorbance"
 X.units = "absorbance"

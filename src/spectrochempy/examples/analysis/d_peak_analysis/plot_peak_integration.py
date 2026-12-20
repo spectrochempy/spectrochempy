@@ -17,7 +17,7 @@ import spectrochempy as scp
 # %%
 # Load and prepare the dataset
 # -----------------------------
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 band = dataset[:20, 1250.0:1800.0]
 band.y -= band.y[0]
 band.y.ito("min")

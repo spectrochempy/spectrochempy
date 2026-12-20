@@ -34,7 +34,7 @@ import spectrochempy as scp
 # Now, import some 2D data into an NDDataset object.
 
 # %%
-ds = scp.read_omnic("irdata/nh4y-activation.spg")
+ds = scp.omnic.read("irdata/nh4y-activation.spg")
 ds
 
 # %% [markdown]
@@ -84,12 +84,22 @@ Xcorr = blc.corrected  # get the corrected dataset
 _ = Xcorr.plot()
 
 # %% [markdown]
-# To integrate each row on the full range, we can use the sum or trapz method of an
-# NDDataset.
+# To integrate each row over the full measured range, use the trapezoidal
+# or Simpson rule.
 
 # %%
 inttrapz = Xcorr.trapezoid(dim="x")
 intsimps = Xcorr.simpson(dim="x")
+
+# %% [markdown]
+# To integrate between physical bounds, use `integrate`. It interpolates
+# the signal at each bound when it lies between measured coordinates. A
+# slice followed by `trapezoid` instead integrates the selected measured
+# points, so the two approaches can give slightly different areas.
+
+# %%
+region = Xcorr.integrate(bounds={"x": (1400.0, 1500.0)})
+region.value
 
 # %% [markdown]
 # `intsimps` is a numerical integration.  `dataset.simpson(dim="x")` and the

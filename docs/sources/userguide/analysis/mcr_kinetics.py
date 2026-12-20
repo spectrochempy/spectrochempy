@@ -56,18 +56,20 @@ ds = scp.matlab.read("matlabdata/METING9.MAT")
 scp.Meta(datasets={dataset.name: dataset.shape for dataset in ds})
 
 # %% [raw] raw_mimetype="text/restructuredtext"
-# We load the experimental spectra (in ``ds[1]``), add the ``y`` (time) and ``x``
+# We select the experimental spectra and time arrays by name, add the ``y`` (time) and ``x``
 # (wavelength) coordinates, and keep one spectrum out of 4:
 
 # %%
-D = scp.NDDataset(ds[1][:, 1:].T, dims=["y", "x"])
+time = ds.select_by_name("RelTime")
+signal = ds.select_by_name("x9b")
+D = scp.NDDataset(signal[:, 1:].T, dims=["y", "x"])
 # The time values stored in the file are in seconds since the start of the
 # reaction; converting them to minutes gives the ``y`` coordinate below.
-D.y = scp.Coord(ds[0].squeeze(), title="time") / 60
+D.y = scp.Coord(time.squeeze(), title="time") / 60
 D.y.units = "min"
-# The first column of ``ds[1]`` holds the wavelength axis of the UV-Vis spectra
+# The first column of ``signal`` holds the wavelength axis of the UV-Vis spectra
 # (in nm):
-D.x = scp.Coord(ds[1][:, 0].squeeze(), title="wavelength")
+D.x = scp.Coord(signal[:, 0].squeeze(), title="wavelength")
 D.x.units = "nm"
 D = D[::4]
 D
@@ -138,7 +140,7 @@ _ = Ckin.T.plot(clear=False, cmap=None)
 # using the public ``ModelProfile`` constraint:
 
 # %%
-import spectrochempy.analysis.constraints as ct
+ct = scp.constraints
 
 param_to_optimize = {"k[0]": 0.5, "k[1]": 0.05}
 mcr_2 = scp.MCRALS(

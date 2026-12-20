@@ -177,11 +177,11 @@ result.oof_predictions
 
 # %% tags=["requires-corn"]
 datasets = scp.read(
-    "https://www.eigenvector.com/data/Corn/corn.mat",
+    "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
     merge=False,
 )
-corn_X = next(dataset for dataset in datasets if dataset.name == "m5spec").copy()
-properties = next(dataset for dataset in datasets if dataset.name == "propvals").copy()
+corn_X = datasets.select_by_name("m5spec").copy()
+properties = datasets.select_by_name("propvals").copy()
 corn_y = properties[:, "Moisture"].squeeze()
 
 # The ``corn.mat`` archive does not record whether the intensities are stored

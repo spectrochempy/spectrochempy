@@ -128,7 +128,7 @@ nmf_residuals
 # title and signal unit follow the convention used in the original example.
 
 # %%
-arrays = scp.read_matlab("matlabdata/als2004dataset.MAT")
+arrays = scp.matlab.read("matlabdata/als2004dataset.MAT")
 X = next(a for a in arrays if a.name == "m1")
 X.title = "absorbance"
 X.units = "absorbance"

@@ -17,16 +17,19 @@ before interpreting the fitted rates.
 """
 
 import spectrochempy as scp
-from spectrochempy.analysis import constraints as ct
+
+ct = scp.constraints
 
 # %%
 # Prepare the same observation and wavelength grids
 # --------------------------------------------------
-datasets = scp.matlab.read("matlabdata/METING9.MAT")
-D = scp.NDDataset(datasets[1][:, 1:].T, dims=["y", "x"])
-D.y = scp.Coord(datasets[0].squeeze(), title="time") / 60
+datasets = scp.matlab.read("matlabdata/METING9.MAT", merge=False)
+time = datasets.select_by_name("RelTime")
+signal = datasets.select_by_name("x9b")
+D = scp.NDDataset(signal[:, 1:].T, dims=["y", "x"])
+D.y = scp.Coord(time.squeeze(), title="time") / 60
 D.y.units = "min"
-D.x = scp.Coord(datasets[1][:, 0].squeeze(), title="wavelength", units="nm")
+D.x = scp.Coord(signal[:, 0].squeeze(), title="wavelength", units="nm")
 D = D[::4]
 X = D[:, 300.0:500.0]
 X

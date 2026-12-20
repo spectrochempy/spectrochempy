@@ -29,7 +29,7 @@ from tempfile import TemporaryDirectory
 
 with TemporaryDirectory() as directory:
     filename = spectrum.write_jcamp(scp.pathclean(directory) / "spectrum.jdx")
-    restored = scp.read_jcamp(filename)
+    restored = scp.jcamp.read(filename)
 
 _ = restored.plot()
 
@@ -37,7 +37,7 @@ _ = restored.plot()
 # Read a processed NMR spectrum with the same reader
 # --------------------------------------------------
 # With the optional plugin installed (``pip install 'spectrochempy-nmr>=0.3'``),
-# ``scp.read_jcamp`` recognizes the NMR data type declared in the file and
+# ``scp.jcamp.read`` recognizes the NMR data type declared in the file and
 # delegates the read to the plugin. Here is a small synthetic proton spectrum
 # with a chemical-shift axis in ppm.
 
@@ -67,7 +67,7 @@ if nmr_version is not None and nmr_version >= Version("0.3"):
     with TemporaryDirectory() as directory:
         filename = scp.pathclean(directory) / "proton.jdx"
         filename.write_text(nmr_jcamp, encoding="ascii")
-        proton = scp.read_jcamp(filename)
+        proton = scp.jcamp.read(filename)
 
     _ = proton.plot()
 
