@@ -799,7 +799,8 @@ Breaking Changes
 
 - Compatible one-dimensional least-squares fitting now defaults to native
   bounds. Set ``bounds_mode="transform"`` to retain the historical policy.
-  This supersedes release-candidate notes describing transform as the default.
+  This supersedes release-candidate notes describing transform as the default
+  (:pr:`2185`).
 
 - ``Coord`` rejects complex values with a ``TypeError`` when it is created,
   assigned or produced by an operation. Complex coordinates were accepted
