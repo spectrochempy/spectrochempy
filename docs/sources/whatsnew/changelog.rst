@@ -63,7 +63,7 @@ Bug Fixes
 
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
-  fixed offsets; existing legacy datetime payloads remain readable.
+  fixed offsets; previously readable legacy payloads remain readable (:pr:`2194`).
 
 - Native bounded fitting validates free starting values before evaluating the model, including dry runs (:pr:`2193`).
 
