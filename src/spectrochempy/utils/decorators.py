@@ -848,12 +848,15 @@ class _set_output:
             # to prevent state leakage between calls.
             output_units = getattr(obj, "_output_units", None)
             if output_units is not None:
+                X_transf.units = None
                 X_transf.units = output_units
                 obj._output_units = None
             elif self.units is not None:
                 if self.units == "keep":
+                    X_transf.units = None
                     X_transf.units = X.units
                 else:
+                    X_transf.units = None
                     X_transf.units = self.units
             if preserve:
                 X_transf.name = metadata_source.name

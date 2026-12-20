@@ -138,6 +138,7 @@ def test_units_fixed_parameters_and_linear_only_fit():
     def model(template, rate):
         assert rate == 4
         value = template.copy()
+        value.units = None
         value.units = "mV"
         value.data = np.ones(value.shape) * 2
         return value

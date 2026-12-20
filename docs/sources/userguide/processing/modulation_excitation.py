@@ -188,6 +188,7 @@ background = 20 * scp.gaussian(
 spectra = scp.dot(concentration_profiles, pure_spectra) + background + 2
 spectra += scp.normal(scale=0.01, size=spectra.shape, seed=42)
 spectra.title = "absorbance"
+spectra.units = None
 spectra.units = "absorbance"
 
 # %% [raw] raw_mimetype="text/restructuredtext"

@@ -100,6 +100,7 @@ def dot(a, b, strict=False, out=None):
         new.title = a.title
     else:
         new.title = a.title + "." + b.title
+    new.units = None
     if a.unitless:
         new.units = b.units
     elif b.unitless:

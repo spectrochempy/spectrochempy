@@ -245,7 +245,22 @@ class NDArray(tr.HasTraits):
         if "dims" in kwargs:
             self.dims = kwargs.pop("dims")
 
-        self.units = kwargs.pop("units", None)
+        if (units := kwargs.pop("units", None)) is not None:
+            if self.has_units:
+                target = ur.Unit(units) if isinstance(units, str) else units
+                if isinstance(target, Quantity):
+                    raise TypeError(
+                        "Units or string representation of unit is expected, not Quantity"
+                    )
+                if target != self._units:
+                    try:
+                        self.to(target)
+                    except Exception as exc:
+                        raise TypeError(
+                            f"Provided units {target} do not match data units {self._units}."
+                        ) from exc
+                    self._units = None
+            self.units = units
 
         self.meta = (
             kwargs.pop("meta", {}) if isinstance(kwargs.get("meta", {}), dict) else {}
@@ -2344,6 +2359,7 @@ class NDArray(tr.HasTraits):
     @units.setter
     def units(self, units):
         if units is None:
+            self._units = None
             return
         if isinstance(units, str):
             units = ur.Unit(units)
@@ -2352,14 +2368,11 @@ class NDArray(tr.HasTraits):
                 "Units or string representation of unit is expected, not Quantity",
             )
         if self.has_units and units != self._units:
-            # first try to cast
-            try:
-                self.to(units)
-            except Exception as e:
-                raise TypeError(
-                    f"Provided units {units} does not match data units: {self._units}.\nTo force a change, "
-                    f"use the to() method, with force flag set to True",
-                ) from e
+            raise TypeError(
+                f"Cannot assign units {units} to data with units {self._units}. "
+                "Use to() or ito() to convert the data, or set units to None "
+                "before assigning new units to relabel without conversion.",
+            )
         self._units = units
 
     @property

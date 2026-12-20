@@ -433,7 +433,16 @@ class SVD(DecompositionAnalysis):
             if cols is not None:
                 mask[:, cols] = True
             source._mask = mask
-            source.units = training.units
+            if training.units is not None:
+                if source.has_units and source.units != training.units:
+                    try:
+                        source.to(training.units)
+                    except Exception as exc:
+                        raise TypeError(
+                            f"Provided units {training.units} do not match data units: {source.units}."
+                        ) from exc
+                source.units = None
+                source.units = training.units
             restored = self._analysis_restore_full_geometry(
                 NDDataset(data), AnalysisSourceMetadata(source)
             )
