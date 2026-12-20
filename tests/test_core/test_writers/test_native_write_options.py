@@ -2,8 +2,13 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import UTC
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from importlib import import_module
 from threading import Barrier
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -224,3 +229,26 @@ def test_dump_staging_removed_on_compression_failure(tmp_path, monkeypatch):
         obj.dump(tmp_path / "partial.scp", overwrite=False)
     assert not list(staging.iterdir())
     assert obj.dumps(encoding="base64") == before
+
+
+@pytest.mark.parametrize(
+    "tz",
+    [
+        None,
+        UTC,
+        timezone(timedelta(hours=5, minutes=30)),
+        timezone(timedelta(hours=-3, minutes=-30)),
+        ZoneInfo("Europe/Paris"),
+        ZoneInfo("America/New_York"),
+    ],
+)
+def test_native_roundtrip_datetime_labels_preserves_offset(tmp_path, tz):
+    values = [datetime(2024, month, 2, 3, 4, 5, 678901, tzinfo=tz) for month in (1, 7)]
+    ds = scp.NDDataset([1.0, 2.0], coordset=[scp.Coord([0.0, 1.0], labels=values)])
+
+    path = ds.write(tmp_path / "datetime-labels.scp")
+    restored = scp.load(path)
+
+    for actual, expected in zip(restored.x.labels, values, strict=True):
+        assert actual.replace(tzinfo=None) == expected.replace(tzinfo=None)
+        assert actual.utcoffset() == expected.utcoffset()

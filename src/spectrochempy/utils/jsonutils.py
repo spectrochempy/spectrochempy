@@ -419,7 +419,7 @@ def json_encoder(byte_obj, encoding=None, *, _root=True):
 
     if isinstance(byte_obj, datetime.datetime):
         return {
-            "isoformat": byte_obj.strftime("%Y-%m-%dT%H:%M:%S.%f%Z"),
+            "isoformat": byte_obj.isoformat(timespec="microseconds"),
             "__class__": "DATETIME",
         }
 
