@@ -755,6 +755,11 @@ optimizations also record ``solver_method='trf'``, ``termination_policy='step'``
 ``solver_max_nfev``. For untyped parameters using linear coordinates, the raw
 Jacobian is physical, labelled ``jacobian_coordinates='physical'``; covariance
 uses the identity coordinate transform and the existing physical free order.
+For a narrow finite interval far from zero, the solver can subtract a local
+origin before applying its relative step tolerance. Model evaluation and
+finite differences still use the original parameter magnitudes. Intervals
+spanning only a few representable values can limit convergence and derivative
+estimation.
 Logarithmic and typed declarations use the coordinate conventions described
 in their respective sections. The historical transform engine retains
 its raw optimizer-coordinate Jacobian. Neither

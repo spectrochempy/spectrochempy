@@ -3338,7 +3338,12 @@ def _optimize(
             else native_bounds
         )
         result = _fit_backend._native_least_squares(
-            internal_func, par, solver_bounds.T, args=tuple(args), max_nfev=maxfun
+            internal_func,
+            par,
+            solver_bounds.T,
+            args=tuple(args),
+            max_nfev=maxfun,
+            center_finite_bounds=parameter_coordinates is None,
         )
     else:
         result = _run_optimizer(

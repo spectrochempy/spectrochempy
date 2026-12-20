@@ -257,6 +257,95 @@ def test_small_signal_and_bound_interval_do_not_terminate_on_absolute_gradient(
     assert_allclose(result.fitted.data.squeeze() / scale, 2 * x, rtol=1e-8, atol=1e-10)
 
 
+@pytest.mark.parametrize("frontend", ["python", "common"])
+@pytest.mark.parametrize("offset", [-1e12, 1e12])
+@pytest.mark.parametrize(
+    "initial,target,expected", [(0, 3.5, 3.5), (4, -1, 0), (0, 5, 4)]
+)
+def test_native_step_termination_resolves_a_narrow_offset_interval(
+    frontend, offset, initial, target, expected
+):
+    def offset_line(x, p=offset + 2):
+        return (p - offset) * x
+
+    x = np.arange(4.0)
+    data = scp.NDDataset(target * x, coordset=[scp.Coord(x)])
+    if frontend == "python":
+        model = scp.Model(offset_line)
+        params = model.make_params(
+            p=scp.Parameter(offset + initial, min=offset, max=offset + 4)
+        )
+        fit = scp.Optimize(model=model, params=params)
+    else:
+        fit = scp.Optimize(
+            script="", usermodels={"offsetline": offset_line}, amplitude_mode="area"
+        )
+        fit.script = f"""COMMON:
+$ p: {offset + initial}, {offset}, {offset + 4}
+MODEL: line
+shape: offsetline
+> p: p
+"""
+
+    result = fit.fit(data).result
+    assert result.diagnostics["success"]
+    fitted_value = (
+        result.fitted_parameters["p"] if frontend == "python" else fit.fp["p"]
+    )
+    assert fitted_value - offset == expected
+    assert result.diagnostics["jacobian_coordinates"] == "physical"
+    assert_allclose(fit.jacobian, -x.reshape(-1, 1), atol=1e-10)
+    assert_allclose(result.fitted.data.squeeze(), expected * x, atol=1e-10)
+    if expected in (0, 4):
+        assert result.diagnostics["covariance_reason"] == "active_bounds"
+        assert result.covariance is None
+    else:
+        assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+
+
+def test_native_offset_jacobian_and_covariance_keep_physical_units():
+    offset = 1e12
+
+    def offset_line(x, p=offset + 2, b=0):
+        return (p - offset) * x + b
+
+    x = np.arange(4.0)
+    noise = np.array([0.01, -0.01, -0.01, 0.01])
+    data = scp.NDDataset(3.5 * x + 2 + noise, coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(p=scp.Parameter(offset, min=offset, max=offset + 4))
+    fit = scp.Optimize(model=model, params=params).fit(data)
+    result = fit.result
+    assert result.parameter_names == ("b", "p")
+    design = np.column_stack((np.ones_like(x), x))
+    expected_covariance = (noise @ noise) / 2 * np.linalg.inv(design.T @ design)
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["b"] == pytest.approx(2, abs=1e-9)
+    assert_allclose(fit.jacobian, -design, atol=1e-10)
+    assert_allclose(result.covariance, expected_covariance, rtol=1e-7)
+
+
+def test_native_offset_nonlinear_jacobian_uses_local_physical_steps():
+    offset, rate = 1e12, 1.75
+
+    def decay(x, p=offset + 2):
+        return np.exp(-(p - offset) * x)
+
+    x = np.linspace(0, 1, 21)
+    y = np.exp(-rate * x)
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(decay)
+    params = model.make_params(p=scp.Parameter(offset + 4, min=offset, max=offset + 4))
+    fit = scp.Optimize(model=model, params=params).fit(data)
+
+    assert fit.result.diagnostics["success"]
+    assert fit.result.fitted_parameters["p"] - offset == rate
+    assert_allclose(fit.jacobian.ravel(), x * y, rtol=3e-7, atol=1e-10)
+
+
 @pytest.mark.parametrize("experiments", [1, 2])
 def test_native_legacy_sentinels_and_experiment_layout(experiments):
     from spectrochempy.analysis.curvefitting._parameter_space import _restore_native
