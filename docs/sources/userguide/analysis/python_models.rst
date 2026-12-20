@@ -588,8 +588,9 @@ reports a local physical-coordinate check, independently of the solver's
 Near bounds, the check uses independent feasible physical probes because
 the optimizer-coordinate Jacobian can lose the physical gradient there.
 Three-point derivatives at two step sizes estimate derivative and roundoff
-errors. Their estimated effect on the normalized gradient must be below a
-quarter of the stationarity tolerance, and the resulting score interval must
+errors. The probes account for float64 spacing at the parameter value. Their
+estimated effect on the normalized gradient must be below a quarter of the
+stationarity tolerance, and the resulting score interval must
 lie entirely on one side of that tolerance. Otherwise the check is unavailable.
 An ordinary one-sided check reuses
 one probe and needs three model calls per column; a centered check needs four.
@@ -756,10 +757,12 @@ optimizations also record ``solver_method='trf'``, ``termination_policy='step'``
 Jacobian is physical, labelled ``jacobian_coordinates='physical'``; covariance
 uses the identity coordinate transform and the existing physical free order.
 For a narrow finite interval far from zero, the solver can subtract a local
-origin before applying its relative step tolerance. Model evaluation and
-finite differences still use the original parameter magnitudes. Intervals
-spanning only a few representable values can limit convergence and derivative
-estimation.
+origin before applying its relative step tolerance. It can also rebase other
+parameters when a bound keeps them away from zero at a magnitude comparable
+to their starting value. This reduces the effect of large initial offsets on
+the joint step tolerance. Model evaluation and finite differences still use
+the original parameter magnitudes. Intervals spanning only a few representable
+values can limit convergence and derivative estimation.
 Logarithmic and typed declarations use the coordinate conventions described
 in their respective sections. The historical transform engine retains
 its raw optimizer-coordinate Jacobian. Neither

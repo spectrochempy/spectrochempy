@@ -296,11 +296,58 @@ shape: offsetline
     assert result.diagnostics["jacobian_coordinates"] == "physical"
     assert_allclose(fit.jacobian, -x.reshape(-1, 1), atol=1e-10)
     assert_allclose(result.fitted.data.squeeze(), expected * x, atol=1e-10)
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
     if expected in (0, 4):
         assert result.diagnostics["covariance_reason"] == "active_bounds"
         assert result.covariance is None
-    else:
-        assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+
+
+@pytest.mark.parametrize("companion_upper", [None, 1e12 + 100_000])
+@pytest.mark.parametrize("initial", [0, 2, 4])
+def test_native_step_norm_rebases_offset_companions(companion_upper, initial):
+    offset = 1e12
+
+    def offset_line(x, p=offset + 2, q=offset):
+        return (p - offset) * x + (q - offset)
+
+    x = np.arange(4.0)
+    data = scp.NDDataset([2, 5.5, 9, 12.5], coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(
+        p=scp.Parameter(offset + initial, min=offset, max=offset + 4),
+        q=scp.Parameter(offset, min=offset, max=companion_upper),
+    )
+    result = scp.Optimize(model=model, params=params).fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["q"] - offset == 2
+    assert result.rss == 0
+
+
+def test_native_offset_jacobian_keeps_companion_probes_within_rounded_bounds():
+    offset = 1e12
+    lower, upper = 1e-24, 2e-5
+    initial = np.cbrt(np.finfo(float).eps)
+
+    def offset_line(x, p=offset + 2, q=initial):
+        assert lower <= q <= upper
+        return (p - offset) * x + q / initial
+
+    x = np.arange(4.0)
+    target = 8e-6
+    data = scp.NDDataset(3.5 * x + target / initial, coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(
+        p=scp.Parameter(offset, min=offset, max=offset + 4),
+        q=scp.Parameter(initial, min=lower, max=upper),
+    )
+    result = scp.Optimize(model=model, params=params).fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["q"] == pytest.approx(target, abs=1e-14)
 
 
 def test_native_offset_jacobian_and_covariance_keep_physical_units():

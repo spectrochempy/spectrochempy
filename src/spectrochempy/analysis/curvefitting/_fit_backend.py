@@ -29,20 +29,38 @@ def _nonnegative_least_squares(matrix, target):
     return optimize.nnls(matrix, target)[0]
 
 
+def _probe_step_floor(values):
+    """Keep nearby finite-difference probes distinct in float64."""
+    with np.errstate(under="ignore"):
+        return _NATIVE_PROBE_ULPS * abs(values - np.nextafter(values, 0.0))
+
+
 def _native_origin(initial, bounds):
-    """Locate narrow finite intervals with a resolved float64 interior."""
+    """Rebase narrow intervals and offset companions in the same step norm."""
     lower, upper = bounds
     origin = np.zeros_like(initial)
     with np.errstate(over="ignore"):
         width = upper - lower
     magnitude = np.maximum(abs(lower), abs(upper))
-    resolution = abs(initial - np.nextafter(initial, 0.0))
+    probe_floor = _probe_step_floor(initial)
     narrow = (
         np.isfinite(width)
         & (width < np.sqrt(np.finfo(float).eps) * magnitude)
-        & (width >= 4 * _NATIVE_PROBE_ULPS * resolution)
+        & (width >= 4 * probe_floor)
     )
     origin[narrow] = lower[narrow] + width[narrow] / 2
+    if np.any(narrow):
+        local_scale = max(1.0, np.max(abs(initial[narrow] - origin[narrow])))
+        magnitude_floor = np.maximum(lower, -upper)
+        companions = (
+            ~narrow
+            & (magnitude_floor >= abs(initial) / 2)
+            & (abs(initial) > local_scale)
+        )
+        displacement = np.maximum(1.0, probe_floor[companions])
+        origin[companions] = initial[companions] - np.copysign(
+            displacement, initial[companions]
+        )
     return origin
 
 
@@ -56,23 +74,24 @@ def _native_jacobian(objective, values, bounds, origin, args):
         lower = max(bounds[0, index], -limit)
         upper = min(bounds[1, index], limit)
         step = step_factor * max(1.0, abs(value))
-        if origin[index] != 0:
-            resolution = abs(value - np.nextafter(value, 0.0))
-            step = max(step_factor * (upper - lower), _NATIVE_PROBE_ULPS * resolution)
-
         with np.errstate(over="ignore"):
             lower_room, upper_room = value - lower, upper - value
+            if origin[index] != 0:
+                scale = min(upper - lower, max(1.0, abs(value - origin[index])))
+                step = max(step_factor * scale, _probe_step_floor(value))
+        direction = upper if upper_room >= lower_room else lower
         if step <= min(lower_room, upper_room):
             first, second = value - step, value + step
         else:
-            direction = upper if upper_room >= lower_room else lower
             offset = min(step, max(lower_room, upper_room) / 2)
             if direction == lower:
                 offset = -offset
             first = value + offset
-            second = min(upper, max(lower, value + 2 * offset))
-            if second == value:
-                second = np.nextafter(value, direction)
+            second = value + 2 * offset
+        first = min(upper, max(lower, first))
+        second = min(upper, max(lower, second))
+        if second == value:
+            second = np.nextafter(value, direction)
         trial = values.copy()
         trial[index] = second
         second_delta = second - value
@@ -105,11 +124,16 @@ def _native_least_squares(
     residual, jacobian = objective, "3-point"
     if centered:
 
+        def physical_values(values):
+            return np.clip(values + origin, *bounds)
+
         def shifted_residual(values, *args):
-            return objective(values + origin, *args)
+            return objective(physical_values(values), *args)
 
         def shifted_jacobian(values, *args):
-            return _native_jacobian(objective, values + origin, bounds, origin, args)
+            return _native_jacobian(
+                objective, physical_values(values), bounds, origin, args
+            )
 
         residual, jacobian = shifted_residual, shifted_jacobian
 
@@ -154,7 +178,7 @@ def _native_least_squares(
                     warning.message, warning.category, warning.filename, warning.lineno
                 )
     if centered:
-        result.x = result.x + origin
+        result.x = physical_values(result.x)
     return result
 
 
