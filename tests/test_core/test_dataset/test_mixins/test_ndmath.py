@@ -339,6 +339,30 @@ def test_nddataset_add_mismatch_units():
     )
 
 
+@pytest.mark.parametrize("unit_first", [True, False])
+@pytest.mark.parametrize("operation", ["add", "iadd", "numpy_add"])
+def test_add_dataset_with_and_without_units_has_actionable_error(unit_first, operation):
+    unitful = NDDataset([1.0, 2.0], units="V")
+    unitless = NDDataset([3.0, 4.0])
+    left, right = (unitful, unitless) if unit_first else (unitless, unitful)
+    before = left.data.copy()
+    with pytest.raises(DimensionalityError) as error:
+        if operation == "add":
+            left + right
+        elif operation == "iadd":
+            left += right
+        else:
+            np.add(left, right)
+    message = str(error.value)
+    with_units = "left" if unit_first else "right"
+    without_units = "right" if unit_first else "left"
+    assert f"The {with_units} dataset has units V" in message
+    assert f"the {without_units} dataset has no units" in message
+    assert "If its values are already in V" in message
+    assert "set its `units` to None" in message
+    np.testing.assert_array_equal(left.data, before)
+
+
 def test_nddataset_add_units_with_different_scale():
     """Test addition with different unit scales."""
     d1 = NDDataset(np.ones((5, 5)), units="m")
