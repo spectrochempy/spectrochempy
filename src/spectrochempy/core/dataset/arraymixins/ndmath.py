@@ -3751,9 +3751,6 @@ class NDMath:
             return
         if broadcast_geometry is not None and broadcast_geometry.last_axis_expanded:
             return
-        if other._coordset == obj._coordset:
-            return
-
         obc = obj.coordset
         otc = other.coordset
         if not (obj.dims and other.dims) or obc is None or otc is None:
@@ -3762,19 +3759,39 @@ class NDMath:
         xobc = obc[obj.dims[-1]]
         xotc = otc[other.dims[-1]]
         if (
-            xobc._implements("Coord")
-            and xotc._implements("Coord")
-            and xobc.has_data
+            isinstance(xobc, str)
+            or isinstance(xotc, str)
+            or (xobc._implements("CoordSet") or xotc._implements("CoordSet"))
+        ):
+            left_units = NDMath._axis_coordinate_units(obc, xobc)
+            right_units = NDMath._axis_coordinate_units(otc, xotc)
+            if (
+                left_units
+                and right_units
+                and left_units != right_units
+                and len(set(left_units + right_units)) > 1
+            ):
+                raise CoordinatesMismatchError(
+                    xobc,
+                    xotc,
+                    "Automatic conversion of grouped or referenced last-axis "
+                    "coordinates is unsupported. Convert coordinates explicitly.",
+                )
+        elif (
+            xobc.has_data
             and xotc.has_data
-            and xobc.dtype.kind in "iuf"
-            and xotc.dtype.kind in "iuf"
             and xobc.units is not None
             and xotc.units is not None
             and xobc.units != xotc.units
         ):
             NDMath._check_mixed_coordinate_units(xobc, xotc)
             return
-        if other._squeeze_ndim == 0 or (obc.is_empty and otc.is_empty):
+
+        if (
+            other._coordset == obj._coordset
+            or other._squeeze_ndim == 0
+            or (obc.is_empty and otc.is_empty)
+        ):
             return
 
         try:
@@ -3808,59 +3825,126 @@ class NDMath:
             ) from err
 
     @staticmethod
+    def _axis_coordinate_units(coordset, axis) -> tuple:
+        """Return units of populated coordinates on a possibly referenced axis."""
+        visited = set()
+        while isinstance(axis, str):
+            if axis in visited:
+                raise CoordinatesMismatchError(axis, axis, "Cyclic axis reference.")
+            visited.add(axis)
+            axis = coordset[axis]
+        coords = axis.coords if axis._implements("CoordSet") else (axis,)
+        return tuple(
+            coord.units for coord in coords if coord.has_data and coord.has_units
+        )
+
+    @staticmethod
     def _check_mixed_coordinate_units(left, right) -> None:
-        """Compare stored grids in both units with an allowance for roundoff."""
+        """Compare effective coordinate values after supported conversions."""
+        units = f"Last-axis units '{left.units}' and '{right.units}'"
+        context = ()
         left_dim = left.units.dimensionality
         right_dim = right.units.dimensionality
-        units = f"Last-axis units '{left.units}' and '{right.units}'"
-        contexts = ()
+        convert_explicitly = "Convert coordinates explicitly before arithmetic."
         if left_dim != right_dim:
-            spectral_dims = {
-                ur.get_dimensionality(unit) for unit in ("m", "1/m", "Hz", "J")
-            }
-            if not {left_dim, right_dim} <= spectral_dims:
+            if {left_dim, right_dim} != {
+                ur.get_dimensionality("m"),
+                ur.get_dimensionality("1/m"),
+            }:
                 raise CoordinatesMismatchError(
-                    left._data, right._data, f"{units} are incompatible."
+                    left._data,
+                    right._data,
+                    f"{units} are incompatible for automatic conversion. "
+                    f"{convert_explicitly}",
                 )
-            contexts = ("spectroscopy",)
+            context = ("spectroscopy",)
 
-        for source, target in ((left, right), (right, left)):
-            conversion_dtype = np.result_type(source._data.dtype, np.float64)
-            source_values = source._data.astype(conversion_dtype, copy=False)
+        if (
+            not left_dim
+            or not right_dim
+            or not (
+                Quantity(1, left.units)._is_multiplicative
+                and Quantity(1, right.units)._is_multiplicative
+            )
+        ):
+            raise CoordinatesMismatchError(
+                left._data,
+                right._data,
+                f"{units} are unsupported for automatic conversion. {convert_explicitly}",
+            )
+
+        for coord in (left, right):
+            if coord.dtype.kind not in "iuf":
+                raise CoordinatesMismatchError(
+                    left._data,
+                    right._data,
+                    "Automatic coordinate conversion requires real numeric NumPy "
+                    f"dtypes. {convert_explicitly}",
+                )
+            if coord.dtype.kind in "iu" and np.any(
+                (coord._data > 2**53) | (coord._data < -(2**53))
+            ):
+                raise CoordinatesMismatchError(
+                    left._data,
+                    right._data,
+                    "Integer coordinate exceeds the exact float64 integer range. "
+                    f"{convert_explicitly}",
+                )
+
+        with np.errstate(over="ignore", invalid="ignore"):
+            left_values, right_values = left.data, right.data
+        if builtins.any(
+            np.any(np.isfinite(coord._data) != np.isfinite(values))
+            for coord, values in ((left, left_values), (right, right_values))
+        ):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                "The effective coordinate values change finiteness. "
+                f"{convert_explicitly}",
+            )
+        conversion_dtype = np.result_type(left_values, right_values, np.float64)
+        left_values = left_values.astype(conversion_dtype, copy=False)
+        right_values = right_values.astype(conversion_dtype, copy=False)
+        for source_values, source_units, target_values, target_units in (
+            (left_values, left.units, right_values, right.units),
+            (right_values, right.units, left_values, left.units),
+        ):
             try:
                 with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                     converted = (
-                        Quantity(source_values, source.units)
-                        .to(target.units, *contexts)
+                        Quantity(source_values, source_units)
+                        .to(target_units, *context)
                         .magnitude
                     )
             except DimensionalityError as err:
                 raise CoordinatesMismatchError(
-                    left._data, right._data, f"{units} are incompatible."
+                    left_values,
+                    right_values,
+                    f"{units} are incompatible for automatic conversion. "
+                    f"{convert_explicitly}",
                 ) from err
+
             try:
-                np.testing.assert_array_equal(
-                    np.isfinite(source._data), np.isfinite(converted)
-                )
-                epsilon = builtins.max(
-                    (
-                        np.finfo(values.dtype).eps
-                        for values in (source._data, target._data, converted)
-                        if values.dtype.kind == "f"
-                    ),
-                    default=0.0,
-                )
-                with np.errstate(over="ignore"):
-                    np.testing.assert_allclose(
+                finite = np.isfinite(converted)
+                np.testing.assert_array_equal(np.isfinite(source_values), finite)
+                np.testing.assert_array_equal(source_values == 0, converted == 0)
+                with np.errstate(over="ignore", under="ignore"):
+                    adjacent = np.nextafter(
+                        target_values,
                         converted,
-                        target._data,
-                        atol=1.5e-3,
-                        rtol=epsilon,
-                        equal_nan=True,
+                        where=finite & np.isfinite(target_values),
+                        out=target_values.copy(),
+                    )
+                    np.testing.assert_allclose(
+                        converted, adjacent, atol=1.5e-3, rtol=0, equal_nan=True
                     )
             except AssertionError as err:
                 raise CoordinatesMismatchError(
-                    left._data, right._data, f"{units} describe different grids."
+                    left_values,
+                    right_values,
+                    f"{units} describe different grids or cannot be compared safely. "
+                    f"{convert_explicitly}",
                 ) from err
 
     # ------------------------------------------------------------------

@@ -65,9 +65,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
-- Dataset arithmetic checks numeric last-axis grids expressed in different
-  units, including wavelength and wavenumber. Incompatible units or grids raise
-  a coordinate mismatch error.
+- Dataset arithmetic checks simple numeric last-axis grids in different
+  multiplicative units of the same dimension, or in wavelength and wavenumber.
+  Incompatible grids and unsupported conversions raise a coordinate mismatch
+  error.
 
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
