@@ -207,7 +207,10 @@ class Filter(ProcessingConfigurable):
     Notes
     -----
     The historical ``order`` and ``deriv`` arguments still undergo integer
-    validation when overridden. The filter uses the effective orders.
+    validation when overridden. The explicit order parameters interpret
+    Python booleans as integer orders (zero for ``False``, one for ``True``).
+    For compatibility, the historical ``deriv=True`` is passed to SciPy as
+    a boolean.
 
     Split filtering requires finite values at unmasked samples and uses the
     original coordinate for spacing checks and derivative scaling. Minimum
@@ -338,11 +341,14 @@ class Filter(ProcessingConfigurable):
 
     @property
     def _savgol_order(self):
-        return self.order if self.polynomial_order is None else self.polynomial_order
+        order = self.polynomial_order
+        return self.order if order is None else int(order)
 
     @property
     def _savgol_deriv(self):
-        return self.deriv if self.derivative_order is None else self.derivative_order
+        # SciPy uses the derivative order for indexing, where bool differs from int.
+        deriv = self.derivative_order
+        return self.deriv if deriv is None else int(deriv)
 
     lamb = tr.Float(
         default_value=1.0,
@@ -1211,7 +1217,10 @@ def savgol(
     Notes
     -----
     The historical ``order`` and ``deriv`` arguments still undergo integer
-    validation when overridden. The filter uses the effective orders.
+    validation when overridden. The explicit order parameters interpret
+    Python booleans as integer orders (zero for ``False``, one for ``True``).
+    For compatibility, the historical ``deriv=True`` is passed to SciPy as
+    a boolean.
 
     Smoothing and derivative outputs preserve the source dataset name and
     retain its history, appending one structured ``savgol`` entry per call.

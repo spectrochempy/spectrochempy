@@ -7,6 +7,7 @@ import re
 
 import numpy as np
 import pytest
+import scipy.signal
 from traitlets import TraitError
 
 import spectrochempy as scp
@@ -260,6 +261,46 @@ def test_savgol_explicit_orders_match_legacy_calls(mask_policy, derivative_order
             result.history_entries[-1]["parameters"]
             == expected.history_entries[-1]["parameters"]
         )
+
+
+@pytest.mark.parametrize(
+    ("explicit_name", "legacy_name"),
+    [("polynomial_order", "order"), ("derivative_order", "deriv")],
+)
+@pytest.mark.parametrize(("value", "effective"), [(False, 0), (True, 1), (2.0, 2)])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_savgol_explicit_orders_use_integer_values(
+    explicit_name, legacy_name, value, effective, mask_policy
+):
+    dataset = _make_quadratic_dataset(descending=True)
+    if mask_policy == "split":
+        dataset[:, 20:25] = scp.MASKED
+    options = {explicit_name: value, "mask_policy": mask_policy}
+    expected = dataset.savgol(**{legacy_name: effective, "mask_policy": mask_policy})
+    for result in (dataset.savgol(**options), scp.Filter(**options)(dataset)):
+        _assert_equivalent(result, expected)
+        parameters = result.history_entries[-1]["parameters"]
+        assert parameters == expected.history_entries[-1]["parameters"]
+        assert isinstance(parameters[legacy_name], int) and not isinstance(
+            parameters[legacy_name], bool
+        )
+
+
+def test_savgol_legacy_true_derivative_is_forwarded_as_boolean(monkeypatch):
+    dataset = _make_quadratic_dataset()
+    real_filter = scipy.signal.savgol_filter
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs["deriv"])
+        return real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(scipy.signal, "savgol_filter", spy)
+    dataset.savgol(deriv=True)
+    dataset.savgol(derivative_order=True)
+    assert calls[0] is True
+    assert isinstance(calls[1], int) and not isinstance(calls[1], bool)
+    assert calls[1] == 1
 
 
 @pytest.mark.parametrize(
