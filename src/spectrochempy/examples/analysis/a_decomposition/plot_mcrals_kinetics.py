@@ -54,7 +54,7 @@ model = scp.MCRALS(
                 "optimizer_kwargs": {"options": {"disp": False}},
             },
         )
-    ]
+    ],
 )
 _ = model.fit(X, initial)
 model.result

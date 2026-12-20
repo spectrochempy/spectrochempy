@@ -156,7 +156,7 @@ mcr_2 = scp.MCRALS(
                 "optimizer_kwargs": {"options": {"disp": False}},
             },
         )
-    ]
+    ],
 )
 
 # %% [markdown]
