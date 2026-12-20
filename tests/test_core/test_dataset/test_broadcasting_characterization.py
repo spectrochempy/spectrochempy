@@ -467,6 +467,7 @@ def test_matching_and_mismatching_label_only_coordinates():
         pytest.param([4000, 1000], "cm^-1", [2500, 10000], "nm", id="reciprocal"),
         pytest.param([0, 100], "degC", [32, 212], "degF", id="offset"),
         pytest.param([1, np.nan], "m", [100, np.nan], "cm", id="matching-nan"),
+        pytest.param([1, np.inf], "m", [100, np.inf], "cm", id="matching-infinities"),
         pytest.param([1, 2], "m", [100.0014, 200.0014], "cm", id="inside-tolerance"),
     ],
 )
@@ -502,6 +503,90 @@ def test_physically_equivalent_coordinates_with_different_units(
     np.testing.assert_array_equal(right.x.data, right_values)
     assert left.x.units == scp.ur.Unit(left_units)
     assert right.x.units == scp.ur.Unit(right_units)
+
+
+@pytest.mark.parametrize(
+    ("values", "source_unit", "target_unit"),
+    [
+        pytest.param([1e15, 3e15], "Hz", "nm", id="spectroscopy"),
+        pytest.param([9e17, 1.8e18], "km", "mm", id="scaled"),
+    ],
+)
+def test_mixed_coordinate_conversion_roundoff_is_bounded(
+    values, source_unit, target_unit
+):
+    source = scp.Coord(values, units=source_unit, rounding=False)
+    converted = source.to(target_unit)
+    shifted = np.nextafter(np.nextafter(converted.data, np.inf), np.inf)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[converted])
+    mismatching = scp.NDDataset(
+        [3, 5], coordset=[scp.Coord(shifted, units=target_unit, rounding=False)]
+    )
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+    for first, second in ((left, mismatching), (mismatching, left)):
+        with pytest.raises(CoordinatesMismatchError, match="describe different grids"):
+            first + second
+
+
+@pytest.mark.parametrize(
+    ("values", "dtype", "source_unit", "target_values", "target_unit"),
+    [
+        pytest.param([1, 2], "float16", "m", [1e6, 2e6], "um", id="scaled"),
+        pytest.param(
+            [111, 223],
+            "float32",
+            "nm",
+            [1e7 / 111, 1e7 / 223],
+            "cm^-1",
+            id="spectroscopy",
+        ),
+    ],
+)
+def test_mixed_coordinate_conversion_promotes_narrow_dtypes(
+    values, dtype, source_unit, target_values, target_unit
+):
+    source = scp.Coord(values, units=source_unit, rounding=False, dtype=dtype)
+    target = scp.Coord(target_values, units=target_unit, rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+    assert left.x.dtype == np.dtype(dtype)
+
+
+@pytest.mark.parametrize("shape", [(1,), (1, 1)])
+@pytest.mark.parametrize(
+    ("values", "units", "message"),
+    [
+        pytest.param([100], "cm", None, id="equal"),
+        pytest.param([200], "cm", "describe different grids", id="mismatch"),
+        pytest.param([1], "s", "are incompatible", id="incompatible"),
+    ],
+)
+def test_mixed_singleton_last_axes_are_checked_before_broadcast(
+    shape, values, units, message
+):
+    left = _stateful_dataset([[1], [2]], coordset=[None, scp.Coord([1], units="m")])
+    right = _stateful_dataset(
+        np.full(shape, 3),
+        coordset=[None] * (len(shape) - 1) + [scp.Coord(values, units=units)],
+    )
+    left_before = _observable_state(left)
+    right_before = _observable_state(right)
+
+    for first, second in ((left, right), (right, left)):
+        if message is None:
+            np.testing.assert_array_equal((first + second).data, [[4], [5]])
+        else:
+            with pytest.raises(CoordinatesMismatchError, match=message):
+                first + second
+
+    _assert_observable_state(left, left_before)
+    _assert_observable_state(right, right_before)
 
 
 @pytest.mark.parametrize(
@@ -562,6 +647,14 @@ def test_physically_equivalent_coordinates_with_different_units(
             "cm",
             "describe different grids",
             id="mismatching-nan",
+        ),
+        pytest.param(
+            [1, np.inf],
+            "m",
+            [100, -np.inf],
+            "cm",
+            "describe different grids",
+            id="opposite-infinities",
         ),
         pytest.param(
             [0, 1000],

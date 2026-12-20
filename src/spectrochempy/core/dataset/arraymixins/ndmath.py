@@ -3738,11 +3738,10 @@ class NDMath:
 
         Notes
         -----
-        The current policy only checks the **last** (x) dimension when
-        ``other._squeeze_ndim >= 1``.  A previous ``elif other._squeeze_ndim > 1``
-        branch that would have checked all dimensions was unreachable and has been
-        removed.  Multi-dimensional operands are validated against the last
-        dimension only, matching long-standing behaviour.
+        The policy checks only the last dimension of the operands. A last
+        axis that expands during broadcasting is skipped. Scalar-like operands
+        are still checked when both last axes carry numeric grids in different
+        units.
         """
         from spectrochempy.utils.testing import (
             assert_coord_almost_equal,  # noqa: PLC0415
@@ -3757,19 +3756,28 @@ class NDMath:
 
         obc = obj.coordset
         otc = other.coordset
-
-        # Both empty or scalar-like other → skip check
-        if other._squeeze_ndim == 0 or (
-            (obc is None or obc.is_empty) and (otc is None or otc.is_empty)
-        ):
+        if not (obj.dims and other.dims) or obc is None or otc is None:
             return
 
-        # All remaining cases (1-D and multi-D) check only the last dimension.
-        # The previous `elif other._squeeze_ndim > 1` branch was removed because
-        # it was unreachable (``>= 1`` matched first).
+        xobc = obc[obj.dims[-1]]
+        xotc = otc[other.dims[-1]]
+        if (
+            xobc._implements("Coord")
+            and xotc._implements("Coord")
+            and xobc.has_data
+            and xotc.has_data
+            and xobc.dtype.kind in "iuf"
+            and xotc.dtype.kind in "iuf"
+            and xobc.units is not None
+            and xotc.units is not None
+            and xobc.units != xotc.units
+        ):
+            NDMath._check_mixed_coordinate_units(xobc, xotc)
+            return
+        if other._squeeze_ndim == 0 or (obc.is_empty and otc.is_empty):
+            return
+
         try:
-            xobc = obc[obj.dims[-1]]
-            xotc = otc[other.dims[-1]]
             if (
                 xobc._implements("Coord")
                 and xotc._implements("Coord")
@@ -3783,17 +3791,6 @@ class NDMath:
                     xotc.data,
                     decimal=3,
                 )
-            elif (
-                xobc._implements("Coord")
-                and xotc._implements("Coord")
-                and xobc.has_data
-                and xotc.has_data
-                and xobc.dtype.kind in "iuf"
-                and xotc.dtype.kind in "iuf"
-                and xobc.units is not None
-                and xotc.units is not None
-            ):
-                NDMath._check_mixed_coordinate_units(xobc, xotc)
             else:
                 assert_coord_almost_equal(
                     xobc,
@@ -3802,33 +3799,17 @@ class NDMath:
                     data_only=True,
                 )
         except TypeError:
-            xobc = (
-                None if obc is None or obc[obj.dims[-1]].is_empty else obc[obj.dims[-1]]
-            )
-            xotc = (
-                None
-                if otc is None or otc[other.dims[-1]].is_empty
-                else otc[other.dims[-1]]
-            )
-            if xobc is not None and xotc is not None:
+            if not (xobc.is_empty or xotc.is_empty):
                 raise CoordinatesMismatchError(xobc.data, xotc.data) from None
         except AssertionError as err:
-            xobc = (
-                None if obc is None or obc[obj.dims[-1]].is_empty else obc[obj.dims[-1]]
-            )
-            xotc = (
-                None
-                if otc is None or otc[other.dims[-1]].is_empty
-                else otc[other.dims[-1]]
-            )
             raise CoordinatesMismatchError(
-                xobc.data if xobc is not None else None,
-                xotc.data if xotc is not None else None,
+                None if xobc.is_empty else xobc.data,
+                None if xotc.is_empty else xotc.data,
             ) from err
 
     @staticmethod
     def _check_mixed_coordinate_units(left, right) -> None:
-        """Compare stored coordinate values in both units using the same tolerance."""
+        """Compare stored grids in both units with an allowance for roundoff."""
         left_dim = left.units.dimensionality
         right_dim = right.units.dimensionality
         units = f"Last-axis units '{left.units}' and '{right.units}'"
@@ -3844,10 +3825,12 @@ class NDMath:
             contexts = ("spectroscopy",)
 
         for source, target in ((left, right), (right, left)):
+            conversion_dtype = np.result_type(source._data.dtype, np.float64)
+            source_values = source._data.astype(conversion_dtype, copy=False)
             try:
                 with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                     converted = (
-                        Quantity(source._data, source.units)
+                        Quantity(source_values, source.units)
                         .to(target.units, *contexts)
                         .magnitude
                     )
@@ -3859,7 +3842,22 @@ class NDMath:
                 np.testing.assert_array_equal(
                     np.isfinite(source._data), np.isfinite(converted)
                 )
-                np.testing.assert_array_almost_equal(target._data, converted, decimal=3)
+                epsilon = builtins.max(
+                    (
+                        np.finfo(values.dtype).eps
+                        for values in (source._data, target._data, converted)
+                        if values.dtype.kind == "f"
+                    ),
+                    default=0.0,
+                )
+                with np.errstate(over="ignore"):
+                    np.testing.assert_allclose(
+                        converted,
+                        target._data,
+                        atol=1.5e-3,
+                        rtol=epsilon,
+                        equal_nan=True,
+                    )
             except AssertionError as err:
                 raise CoordinatesMismatchError(
                     left._data, right._data, f"{units} describe different grids."
