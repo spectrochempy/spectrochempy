@@ -1,0 +1,68 @@
+name: Publish fork documentation preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Open fork pull request number
+        required: true
+        type: string
+      run_id:
+        description: Successful documentation producer run ID for that PR
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: rtd-html-spectrochempy-docs
+  queue: max
+
+jobs:
+  upload:
+    if: >-
+      github.repository == 'spectrochempy/spectrochempy' &&
+      github.ref == 'refs/heads/master' &&
+      vars.RTD_FORK_PREVIEW_ENABLED == 'true' &&
+      (github.actor_id == '2428474' || github.actor_id == '10098314')
+    environment: spectrochempy-docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require current trusted master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED_SHA: ${{ github.sha }}
+        run: |
+          current=$(gh api repos/spectrochempy/spectrochempy/branches/master --jq .commit.sha)
+          test "$TRUSTED_SHA" = "$current"
+      - name: Verify the actor who started this attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INITIAL_ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: python3 .github/workflows/scripts/check_fork_preview_actor.py
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install RTD upload client
+        run: |
+          python .github/actions/verified-pip/verified_pip.py
+          python -m pip install 'readthedocs-upload==1.0.0a1'
+      - name: Publish fork preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READTHEDOCS_TOKEN: ${{ secrets.SCPY_RTD_UPLOAD_TOKEN }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+        run: |
+          test -n "$READTHEDOCS_TOKEN"
+          python -u .github/workflows/scripts/publish_fork_preview.py \
+            --pull-request "$PR_NUMBER" --run-id "$SOURCE_RUN"
