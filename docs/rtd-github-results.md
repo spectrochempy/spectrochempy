@@ -91,7 +91,30 @@ project. It checks the source commit against GitHub again just before
 publication and uses the artifact digest from that run. It restores HTML into
 a temporary directory and passes only that directory to the RTD upload client.
 The publisher runs from the default branch and uses its own credentials.
-PR build jobs have no RTD upload credential. Forks keep their native previews.
+PR build jobs have no RTD upload credential. Automatic publication still rejects
+forks. The separate **Publish fork documentation preview** workflow is disabled
+by default. It runs only when the repository variable `RTD_FORK_PREVIEW_ENABLED`
+is set to the exact value `true`. Do not enable it until real tests establish
+that RTD isolates preview domains and cookies from trusted documentation and
+credentials. Once enabled, it can publish an explicitly selected successful
+fork PR run to that PR's external version on
+`spectrochempy-docs`. Only the GitHub accounts identified by IDs `2428474` and `10098314`
+(currently `fernandezc` and `atravert`) may start or rerun it;
+select `master` and provide the open PR number and producer run ID. The run
+must match the current fork repository, branch and head SHA. A `docs-full`
+label requires a successful job named as the full render. A fork can change
+its producer workflow, forge that job or artifact, and supply arbitrary HTML.
+The workflow name, job result and artifact digest identify the run and its bytes;
+they do not prove the HTML was produced by an authentic or complete render.
+The workflow rechecks the PR before upload.
+
+Fork HTML is untrusted active web content. Verify that RTD isolates external
+previews from trusted documentation and credentials before using this workflow;
+the checks on source identity and archive paths do not establish web isolation.
+The workflow checks the PR again after upload and fails if it can no longer
+confirm the revision, but cannot retract the published preview. A PR can
+change or close after that check too. Preview cleanup after closure has not
+been demonstrated.
 
 For manual qualification, select either `spectrochempy-artifacts-test` or
 `spectrochempy-docs` and configure a GitHub environment with the same name.
