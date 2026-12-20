@@ -62,7 +62,7 @@ Bug Fixes
 .. Add here new bug fixes (do not delete this comment)
 
 - Adding datasets with and without units now reports the actual unit and explains
-  how to assign or remove units deliberately.
+  how to assign or remove units deliberately (:pr:`2189`).
 
 - Automatic vertical limits on logarithmic 1D plots now use positive finite
   values and multiplicative padding, avoiding non-positive limits for data
