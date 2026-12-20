@@ -795,7 +795,7 @@ Breaking Changes
   now raises an error. Use ``to()`` or ``ito()`` to convert values. To relabel
   without conversion, first set ``units = None``, then assign the new unit.
   Constructing an object with an explicit compatible unit still relabels its
-  inherited values; convert the source first to rescale them instead.
+  inherited values; convert the source first to rescale them instead (:pr:`2184`).
 
 - ``Coord`` rejects complex values with a ``TypeError`` when it is created,
   assigned or produced by an operation. Complex coordinates were accepted
