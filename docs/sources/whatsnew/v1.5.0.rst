@@ -51,10 +51,10 @@ Fitting and physical models
 - ``complex_lorentzian``, ``complex_gaussian``, ``complex_voigt`` and
   ``complex_pseudovoigt`` add continuous complex profiles with
   absorption/dispersion conventions, explicit units and physical widths, signed
-  height or area, and preserved coordinates and masks (:pr:`2124`, :pr:`2126`). The
+  height or area, and copied coordinates and masks (:pr:`2124`, :pr:`2126`). The
   existing real kernels and pure limits are preserved. The documentation specifies
-  the shared dispersion sign and Gaussian area-fraction convention. Dispersion
-  remains representable across extreme scale changes, including near-center
+  the shared dispersion sign and Gaussian area-fraction convention. Representable
+  dispersion is preserved across extreme scale changes, including near-center
   Lorentzians.
 
 - ``Optimize`` accepts explicit ``CONVENTIONS: continuous-1`` scripts for the

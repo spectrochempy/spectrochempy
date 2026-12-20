@@ -369,6 +369,7 @@ def test_final_notes_consolidate_chronological_headings(update_module, tmp_path)
         "Fitting\n^^^^^^^\n\n- Existing fitting feature.\n\n"
         "Additional changes in 1.5.0rc2\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
         "- First later feature.\n\n"
+        "Plotting\n^^^^^^^^\n\n- Plotting feature.\n\n"
         "Additional changes in 1.5.0rc3\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
         "- Second later feature.\n"
     )
@@ -377,6 +378,10 @@ def test_final_notes_consolidate_chronological_headings(update_module, tmp_path)
     update_module.make_release_note_index("1.5.0")
     final = (tmp_path / "v1.5.0.rst").read_text()
     assert "Fitting\n^^^^^^^" in final
+    plotting = final.split("Plotting\n^^^^^^^^", 1)[1].split("Other changes", 1)[0]
+    assert "Plotting feature." in plotting
+    assert "First later feature." not in plotting
+    assert "Second later feature." not in plotting
     assert final.count("Other changes\n^^^^^^^^^^^^^") == 1
     assert "Additional changes in" not in final
     assert "release-candidate cycle" not in final
