@@ -176,6 +176,11 @@ fundamental.amplitude
 # cycle starts and explicitly supply a uniform grid of step T/60. The
 # sample intensities are unchanged. The first sample defines the FFT
 # phase origin.
+# For an acquisition time offset δt, the phase rotation at harmonic k is
+# 360° × k × δt / T. Here the largest absolute offset from this grid is
+# approximately 1.292 s, with T ≈ 187.410 s. It corresponds to a rotation
+# of about 2.48° at the fundamental and 4.96° at the second harmonic for an
+# individual sample, not a bound on the error of the full FFT coefficient.
 #
 
 # %%

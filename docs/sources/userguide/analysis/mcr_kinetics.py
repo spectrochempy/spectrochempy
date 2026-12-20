@@ -21,9 +21,9 @@
 # [short example](../../gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_mcrals_kinetics.rst)
 # focuses on the constrained fit and its rich result.
 #
-# With these retained settings, both fits reach their 50-iteration budget
-# without satisfying convergence. Inspect that status before interpreting
-# the resolved profiles or fitted rates; no budget or tolerance is adjusted here.
+# The soft fit retains its 50-iteration budget and does not converge with
+# these settings. The kinetic fit has a larger budget. Inspect each result's
+# convergence status before interpreting its profiles or fitted rates.
 
 # %% [raw] raw_mimetype="text/restructuredtext"
 #
@@ -144,6 +144,7 @@ ct = scp.constraints
 
 param_to_optimize = {"k[0]": 0.5, "k[1]": 0.05}
 mcr_2 = scp.MCRALS(
+    max_iter=600,
     constraints=[
         ct.ModelProfile(
             "C",
@@ -155,7 +156,7 @@ mcr_2 = scp.MCRALS(
                 "optimizer_kwargs": {"options": {"disp": False}},
             },
         )
-    ]
+    ],
 )
 
 # %% [markdown]
