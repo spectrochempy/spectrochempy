@@ -45,6 +45,34 @@ shape: customline
     return fit.fit(source)
 
 
+@pytest.mark.parametrize("dry", [False, True])
+def test_native_rejects_invalid_common_start_before_model_evaluation(dry):
+    calls = []
+
+    def bounded_line(x, slope=1.0):
+        calls.append(slope)
+        if not 0 <= slope <= 4:
+            raise ValueError(f"Model slope outside domain: {slope}")
+        return slope * x
+
+    data = scp.NDDataset([0.0, 2.0, 4.0], coordset=[scp.Coord([0.0, 1.0, 2.0])])
+    fit = scp.Optimize(
+        script="""COMMON:
+$ slope: -1, 0, 4
+MODEL: line
+shape: boundedline
+> slope: slope
+""",
+        usermodels={"boundedline": bounded_line},
+        dry=dry,
+        bounds_mode="native",
+    )
+
+    with pytest.raises(ValueError, match="finite initial values inside ordered bounds"):
+        fit.fit(data)
+    assert not calls
+
+
 @pytest.mark.parametrize("frontend", ["python", "common"])
 @pytest.mark.parametrize(
     "initial,bounds", [(0, (0, None)), (4, (None, 4)), (0, (0, 4)), (4, (0, 4))]

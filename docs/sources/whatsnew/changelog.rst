@@ -61,6 +61,8 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Native bounded fitting validates free starting values before evaluating the model, including dry runs (:pr:`2193`).
+
 - Adding datasets with and without units now reports the actual unit and explains
   how to assign or remove units deliberately (:pr:`2189`).
 

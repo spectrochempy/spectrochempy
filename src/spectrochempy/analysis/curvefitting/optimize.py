@@ -1616,6 +1616,9 @@ class Optimize(DecompositionAnalysis):
                         log_references,
                     )
 
+        if self.bounds_mode.lower() == "native":
+            _physical_vector(self._model_spec)
+
         # create model data
         modeldata, modelnames, model_A, model_a, model_b = self._get_modeldata(X)
 
