@@ -131,9 +131,8 @@ _ = pca.plot_scree()
 # last observation and extending progressively towards the beginning.
 #
 # The evolution of the significant eigenvalues reflects changes in the local
-# rank of the system. It reveals where chemical components enter and leave the
-# observation window, providing both an estimate of the number of components
-# and approximate bounds for their elution regions.
+# rank of the sampled submatrices. Changes can inform an estimate of component
+# number and elution regions, but do not by themselves identify species.
 
 # %%
 efa = scp.EFA()
@@ -145,14 +144,14 @@ _ = scp.log10(efa.b_ev.clip(1e-4)).T.plot(clear=False, color="limegreen")
 
 # %% [markdown]
 # Four eigenvalues rise clearly above the noise floor.  The forward curve
-# (blue) for each component marks its emergence; the backward curve (green)
-# marks its decline.  The zone where the $k$-th forward curve separates
-# from the noise is the elution window of component $k$.
+# (blue) and backward curve (green) indicate rank changes in growing subsets.
+# Their separation from the noise suggests possible component boundaries, but
+# cannot directly assign an individual curve or window to a species.
 #
-# From these windows, EFA constructs approximate concentration profiles that
-# describe where each component is present along the chromatogram. Although
-# these profiles are only estimates, they provide, in this case, an excellent
-# initialization for MCR-ALS.
+# EFA constructs approximate concentration profiles by taking the pointwise
+# minimum of paired forward and backward eigenvalue curves. These profiles
+# provide an initialization for MCR-ALS in this example; they are not direct
+# measurements of component concentrations.
 
 # %%
 efa.n_components = 4
@@ -231,7 +230,7 @@ mcr_s.result
 # Now run MCR-ALS with the EFA profiles as the initial estimate of $C$,
 # instead of supplying the pure spectra as the initial estimate of $S^T$.
 # %%
-mcr_c = scp.MCRALS()
+mcr_c = scp.MCRALS(max_iter=100)
 _ = mcr_c.fit(X, C0)
 mcr_c.result
 
@@ -252,9 +251,8 @@ _ = mcr_c.plot_merit(offset=5, title="Reconstruction with EFA initialization")
 _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initialization")
 
 # %% [markdown]
-# With the current default budget of 50 iterations, the EFA-initialized
-# fit has not reached its convergence criterion. Its result exposes this
-# status; comparable residuals in the merit plots do not establish convergence.
+# Inspect the EFA-initialized fit's convergence status in its result;
+# comparable residuals in the merit plots alone do not establish convergence.
 # The reconstructed matrices are nevertheless similar in this example. This indicates that the bilinear model describes the experimental
 # data consistently, regardless of whether the initial estimate is supplied
 # for $C$ or for $S^T$.
@@ -274,8 +272,8 @@ _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initializ
 # different distributions of variance between components while producing
 # nearly identical reconstructions of the experimental data. This behaviour is
 # typical of bilinear inverse problems and illustrates why chemically
-# meaningful constraints are often essential to obtain a unique and
-# interpretable solution.
+# meaningful constraints can reduce ambiguity, without guaranteeing a unique
+# solution.
 #
 
 # %% [markdown]
@@ -725,7 +723,7 @@ _ = mcr_h.fit([X_uv, X_cd], C0, augmentation="horizontal")
 mcr_h.result
 
 # %% [markdown]
-# This illustrative fit also reaches its 50-iteration budget without
+# This illustrative fit reaches its 50-iteration budget without
 # satisfying the convergence criteria. Inspect the result before interpreting
 # the resolved profiles; the budget and constraints have not been adjusted here.
 #

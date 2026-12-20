@@ -78,7 +78,11 @@ class EFA(DecompositionAnalysis):
     # Configuration parameters (mostly defined in subclass
     # as they depend on the model estimator)
     # ----------------------------------------------------------------------------------
-    cutoff = tr.Float(default_value=None, allow_none=True, help="Cut-off value.").tag(
+    cutoff = tr.Float(
+        default_value=None,
+        allow_none=True,
+        help="Floor applied to f_ev and b_ev diagnostics; does not alter transform profiles.",
+    ).tag(
         config=True,
     )
 

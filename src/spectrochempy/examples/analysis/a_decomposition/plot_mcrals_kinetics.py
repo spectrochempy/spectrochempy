@@ -12,8 +12,8 @@ Fit the original ``A -> B -> C`` concentration model to the UV-visible data
 from :cite:t:`bijlsma:2001`. See the
 :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>` for preparation,
 EFA, the soft-model comparison and the minute convention of the rate constants.
-The retained 50-iteration fit does not reach convergence; inspect its result
-before interpreting the fitted rates.
+Inspect convergence and the result diagnostics before interpreting the
+fitted rates.
 """
 
 import spectrochempy as scp
@@ -42,6 +42,7 @@ kinetics = scp.ActionMassKinetics(
 )
 initial = kinetics.integrate(D.y)
 model = scp.MCRALS(
+    max_iter=600,
     constraints=[
         ct.ModelProfile(
             "C",
