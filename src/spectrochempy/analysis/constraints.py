@@ -11,19 +11,19 @@ describe scientific prior knowledge about the concentration (``"C"``)
 or spectral (``"St"``) profiles estimated by :class:`MCRALS
 <spectrochempy.analysis.decomposition.mcrals.MCRALS>`.
 
-The classes are declarative containers and validators only. They are
-**not yet connected** to the internal ALS constraint engine.
+Pass the constraints to ``MCRALS(constraints=...)`` to apply them during
+fitting. For example, to fit non-negative concentrations and spectra::
 
-Example::
-
+    import spectrochempy as scp
     from spectrochempy.analysis import constraints
 
-    c = [
+    model = scp.MCRALS(constraints=[
         constraints.NonNegative("C"),
-        constraints.Closure("C"),
-        constraints.ReferenceProfile("St", component=0, data=spectrum),
-        constraints.ModelProfile("C", model=kinetic_model),
-    ]
+        constraints.NonNegative("St"),
+    ])
+
+``ZeroRegion``, ``Selectivity``, ``FixedValues`` and ``ReferenceProfile``
+can be constructed, but fitting with them raises ``NotImplementedError``.
 """
 
 from spectrochempy.analysis.decomposition.mcrals_constraints import (  # noqa: F401

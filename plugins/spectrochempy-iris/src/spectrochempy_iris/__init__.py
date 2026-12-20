@@ -50,9 +50,12 @@ def __dir__() -> list[str]:
         "IRIS",
         "IrisKernel",
         "IrisPlugin",
+        "batch_iris",
         "batch_iris_analysis",
         "compare_kernel_models",
+        "compare_kernels",
         "iris_analysis_report",
+        "iris_report",
         "plot_distribution_grid",
         "plot_iris_distribution",
         "plot_iris_lcurve",
@@ -369,6 +372,12 @@ def iris_analysis_report(iris_object: object) -> dict:
         "q_range": (float(iris_object.q.data[0]), float(iris_object.q.data[-1])),
         "n_channels": iris_object.f.shape[-1],
     }
+
+
+# Keep the public short names available on the first lazy namespace lookup.
+batch_iris = batch_iris_analysis
+compare_kernels = compare_kernel_models
+iris_report = iris_analysis_report
 
 
 def plot_kernel_comparison(

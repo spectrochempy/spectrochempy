@@ -343,3 +343,51 @@ def test_zero_fill_failure_does_not_record_success():
         source.zf_size(size=5, dim="missing", inplace=True)
 
     _assert_snapshot(source, snapshot)
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_zf_preserves_original_time_samples_at_large_offset(descending):
+    start, stop = 1.7e9, 1.7e9 + 0.01
+    if descending:
+        start, stop = stop, start
+    coord = scp.Coord.linspace(start, stop, 1001, rounding=False, units="s")
+    source = scp.NDDataset(np.ones(coord.size), coordset=[coord])
+    source.meta.td = [coord.size]
+    result = source.zf_size(size=2048)
+    np.testing.assert_array_equal(result.x.data[: coord.size], coord.data)
+    assert result.x.size == result.size == 2048
+    assert (
+        abs(result.x.spacing.magnitude - coord.spacing.magnitude)
+        <= np.spacing(start) / 2047
+    )
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("operation", ["zf_size", "zf_double", "fft"])
+def test_padding_rejects_unrepresentable_samples_before_inplace_changes(
+    sign, operation
+):
+    # Crossing |t| = 1 doubles the minimum distance between consecutive floats.
+    coord = scp.Coord.linspace(
+        sign * (1 - 7 * np.spacing(0.5)), sign, 8, rounding=False, units="s"
+    )
+    source = scp.NDDataset(np.ones((8, 3)), coordset=[coord, scp.Coord.arange(3)])
+    source.meta.td = [8, 3]
+    snapshot = _snapshot(source)
+    kwargs = {"n": 1} if operation == "zf_double" else {"size": 16}
+    if operation == "fft":
+        kwargs["sizeff"] = 5
+
+    with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+        getattr(source, operation)(dim="y", inplace=True, **kwargs)
+
+    _assert_snapshot(source, snapshot)
+
+
+def test_zero_fill_unrounded_two_point_axis():
+    coord = scp.Coord.linspace(0, 0.25000001, 2, units="s", rounding=False)
+    source = scp.NDDataset([1.0, 2.0], coordset=[coord])
+    source.meta.td = [2]
+    result = source.zf_size(size=4)
+    assert result.x.linear
+    np.testing.assert_array_equal(result.x.data, np.arange(4) * 0.25000001)

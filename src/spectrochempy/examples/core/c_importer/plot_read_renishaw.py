@@ -19,13 +19,13 @@ import spectrochempy as scp
 # %%
 # Read a single spectrum
 # ----------------------
-dataset = scp.read_wire("ramandata/wire/sp.wdf")
+dataset = scp.wire.read("ramandata/wire/sp.wdf")
 _ = dataset.plot()
 
 # %%
 # Read a depth series
 # --------------------
-dataset = scp.read_wdf("ramandata/wire/depth.wdf")
+dataset = scp.wire.read("ramandata/wire/depth.wdf")
 _ = dataset.plot(method="image")
 
 # %%
@@ -56,7 +56,7 @@ _ = dataset.plot_image()
 # Grid scan data:
 # This sample mapping does not store an explicit map-area type. SpectroChemPy
 # therefore warns and assumes the usual XY column-major scan order.
-dataset = scp.read_wdf("ramandata/wire/mapping.wdf")
+dataset = scp.wire.read("ramandata/wire/mapping.wdf")
 _ = dataset.sum(dim=2).plot_image(equal_aspect=True)
 _ = dataset[..., 1529.0].plot_image(equal_aspect=True)
 

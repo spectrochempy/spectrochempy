@@ -12,21 +12,24 @@ Fit the original ``A -> B -> C`` concentration model to the UV-visible data
 from :cite:t:`bijlsma:2001`. See the
 :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>` for preparation,
 EFA, the soft-model comparison and the minute convention of the rate constants.
-The retained 50-iteration fit does not reach convergence; inspect its result
-before interpreting the fitted rates.
+Inspect convergence and the result diagnostics before interpreting the
+fitted rates.
 """
 
 import spectrochempy as scp
-from spectrochempy.analysis import constraints as ct
+
+ct = scp.constraints
 
 # %%
 # Prepare the same observation and wavelength grids
 # --------------------------------------------------
-datasets = scp.matlab.read("matlabdata/METING9.MAT")
-D = scp.NDDataset(datasets[1][:, 1:].T, dims=["y", "x"])
-D.y = scp.Coord(datasets[0].squeeze(), title="time") / 60
+datasets = scp.matlab.read("matlabdata/METING9.MAT", merge=False)
+time = datasets.select_by_name("RelTime")
+signal = datasets.select_by_name("x9b")
+D = scp.NDDataset(signal[:, 1:].T, dims=["y", "x"])
+D.y = scp.Coord(time.squeeze(), title="time") / 60
 D.y.units = "min"
-D.x = scp.Coord(datasets[1][:, 0].squeeze(), title="wavelength", units="nm")
+D.x = scp.Coord(signal[:, 0].squeeze(), title="wavelength", units="nm")
 D = D[::4]
 X = D[:, 300.0:500.0]
 X
@@ -39,6 +42,7 @@ kinetics = scp.ActionMassKinetics(
 )
 initial = kinetics.integrate(D.y)
 model = scp.MCRALS(
+    max_iter=600,
     constraints=[
         ct.ModelProfile(
             "C",
@@ -50,7 +54,7 @@ model = scp.MCRALS(
                 "optimizer_kwargs": {"options": {"disp": False}},
             },
         )
-    ]
+    ],
 )
 _ = model.fit(X, initial)
 model.result

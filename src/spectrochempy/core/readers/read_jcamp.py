@@ -100,7 +100,9 @@ def read_jcamp(*paths, **kwargs):
         Used only when url are specified. By default, existing files are not replaced
         so not downloaded.
     sortbydate : `bool`, optional, default: `True`
-        Sort multiple filename by acquisition date.
+        Sort spectra by acquisition time, including the blocks within a single
+        infrared JCAMP-DX LINK file. Set to ``False`` to keep the blocks in
+        file order. The option also applies when merging compatible files.
 
     See Also
     --------
@@ -679,7 +681,7 @@ def _read_ir_jcamp(dataset, filename, fid, linked, sortbydate):
             alltimestamps,
             title="acquisition timestamp (GMT)",
             units="s",
-            labels=(alldates, alltitles),
+            labels=list(zip(alldates, alltitles, strict=True)),
         )
         dataset.set_coordset(y=_y, x=_x)
     else:

@@ -17,7 +17,8 @@ explains the augmentation and compares the same fit without this constraint.
 # sphinx_gallery_thumbnail_number = 2
 
 import spectrochempy as scp
-from spectrochempy.analysis import constraints as ct
+
+ct = scp.constraints
 
 # %%
 # Synthetic data

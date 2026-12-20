@@ -69,6 +69,35 @@ def test_to_markdown_report_matches_golden_file_without_mutation():
     assert (dataset.data == before["data"]).all()
 
 
+def test_as_markdown_preserves_report_text_and_relative_links(capsys):
+    report = _dataset().to_markdown_report(
+        title="Rapport",
+        figures=(FigureReference("Spectrum", "figures/my spectrum.png"),),
+    )
+
+    preview = scp.reporting.as_markdown(report)
+
+    assert str(preview) == report
+    assert preview._repr_markdown_() == report
+    assert "figures/my%20spectrum.png" in report
+    print(preview, end="")
+    assert capsys.readouterr().out == report
+
+
+def test_as_markdown_rejects_non_string_input():
+    with pytest.raises(TypeError, match="text must be a string"):
+        scp.reporting.as_markdown(None)
+
+
+def test_as_markdown_provides_the_notebook_mime_type():
+    formatters = pytest.importorskip("IPython.core.formatters")
+    report = "# Équilibre\n\n- **CO**\n"
+
+    data, _ = formatters.DisplayFormatter().format(scp.reporting.as_markdown(report))
+
+    assert data["text/markdown"] == report
+
+
 @pytest.mark.parametrize(
     "target",
     [
@@ -464,10 +493,6 @@ def test_coordinate_extent_ignores_non_finite_values():
         (
             scp.Coord(labels=np.array([True, False, False])),
             "first True; last False",
-        ),
-        (
-            scp.Coord([1 + 2j, 2 + 3j, 3 + 4j], rounding=False),
-            "first (1+2j); last (3+4j)",
         ),
         (
             scp.Coord(

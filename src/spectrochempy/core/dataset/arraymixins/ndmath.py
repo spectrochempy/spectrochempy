@@ -108,6 +108,7 @@ class _from_numpy_method:
             # Delayed import to avoid circular reference
             from spectrochempy.core.dataset.basearrays.ndarray import NDArray
             from spectrochempy.core.dataset.coord import Coord
+            from spectrochempy.core.dataset.coord import _require_real_values
             from spectrochempy.core.dataset.nddataset import NDDataset
 
             method = self.method.__name__
@@ -159,9 +160,16 @@ class _from_numpy_method:
                     continue
                 if par.name == "dim" and par.default is None:
                     dim_pos = len(argpos)
-                argpos.append(
-                    args.pop(0) if args else kwargs.pop(par.name, par.default),
-                )
+                value = args.pop(0) if args else kwargs.pop(par.name, par.default)
+                if issubclass(klass, Coord) and par.name in {
+                    "start",
+                    "stop",
+                    "step",
+                    "base",
+                }:
+                    # NumPy factories may cast these values before building the Coord.
+                    _require_real_values(value)
+                argpos.append(value)
 
             # in principle args should be void at this point
             assert not args  # noqa: S101
@@ -173,6 +181,8 @@ class _from_numpy_method:
                 # separate object keyword from other specific to the function
                 kw = {}
                 keys = klass()._attributes_()
+                if issubclass(klass, Coord):
+                    keys = [*keys, "rounding"]
                 for k in list(kwargs.keys())[:]:
                     if k not in keys:
                         kw[k] = kwargs[k]
@@ -498,7 +508,7 @@ _TITLE_POWER = "power"
 # ``np.true_divide`` and ``np.divide`` share the ufunc name ``divide``;
 # ``np.mod`` and ``np.remainder`` share the ufunc name ``remainder``.
 # In-place operators map to their plain canonical names (``iadd`` -> ``add``).
-_TITLE_CANONICAL_NAME = {
+_CANONICAL_OP_NAME = {
     "add": "add",
     "sub": "subtract",
     "mul": "multiply",
@@ -516,6 +526,41 @@ _TITLE_CANONICAL_NAME = {
     "pos": "positive",
     "abs": "absolute",
 }
+
+
+def _preserves_uniform_coord(coord, fname, operands, data):
+    """Recognize scalar affine operations on an unchanged generated grid."""
+    name = _CANONICAL_OP_NAME.get(fname, fname)
+    if name not in {"negative", "positive"}:
+        if name not in {"add", "subtract", "multiply", "divide"}:
+            return False
+        if operands[0] is coord:
+            other = operands[1]
+        elif name != "divide":
+            other = operands[0]
+        else:
+            return False  # scalar / coordinate is nonlinear
+        magnitude = other.magnitude if isinstance(other, Quantity) else other
+        # Elementwise sums and differences of two uniform axes are affine.
+        if np.ndim(magnitude) != 0 and not (
+            name in {"add", "subtract"}
+            and isinstance(other, type(coord))
+            and other.shape == coord.shape
+            and other._has_uniform_grid()
+        ):
+            return False
+
+    # A shift or scale can exceed the resolution of the output dtype.
+    return (
+        coord._has_uniform_grid()
+        and data.dtype.kind in "iuf"
+        and np.all(np.isfinite(data))
+        and (
+            np.all(data[1:] > data[:-1])
+            or np.all(data[1:] < data[:-1])
+            or np.all(data == data[0])
+        )
+    )
 
 
 class _PreserveTitle:
@@ -630,7 +675,7 @@ def _title_for(fname, operands, reflected=False):
     Operations outside the normed table yield an absent title (``None``):
     nothing is preserved or fabricated silently.
     """
-    fname = _TITLE_CANONICAL_NAME.get(fname, fname)
+    fname = _CANONICAL_OP_NAME.get(fname, fname)
 
     if fname in _TITLE_PRESERVE:
         return _TITLE_PRESERVE_SENTINEL
@@ -1213,36 +1258,28 @@ class NDMath:
             return m
 
         dims = cls.dims
+        if dim is not None:
+            dims, coordset = _reduce_dims(cls, dim, keepdims)
         if hasattr(m, "mask"):
             cls._data = m.data
             cls._mask = m.mask
         else:
             cls._data = m
 
-        # Here we must eventually reduce the corresponding coordinates
-        if hasattr(cls, "coordset"):
+        if dim is not None and hasattr(cls, "coordset"):
+            cls._coordset = coordset
+        elif dim is None and getattr(cls, "coordset", None) is not None:
             coordset = cls.coordset
-            if coordset is not None:
-                if dim is not None:
-                    dim_list = dim if isinstance(dim, list) else [dim]
-                    cs = coordset
-                    for d in dim_list:
-                        cs = cs._reduce_dim(d, keepdims=keepdims)
-                    cls._coordset = cs
-                    if not keepdims:
-                        for d in dim_list:
-                            dims.remove(d)
-                else:
-                    # find the coordinates
-                    idx = np.ma.argmax(dataset)
-                    c = list(np.unravel_index(idx, dataset.shape))
+            # find the coordinates
+            idx = np.ma.argmax(dataset)
+            c = list(np.unravel_index(idx, dataset.shape))
 
-                    coord = {}
-                    for i, item in enumerate(c[::-1]):
-                        dim = dims[-(i + 1)]
-                        id = coordset.names.index(dim)
-                        coord[dim] = coordset.coords[id][item]
-                    cls.set_coordset(coord)
+            coord = {}
+            for i, item in enumerate(c[::-1]):
+                dim = dims[-(i + 1)]
+                id = coordset.names.index(dim)
+                coord[dim] = coordset.coords[id][item]
+            cls.set_coordset(coord)
 
         cls.dims = dims
         return cls
@@ -1297,36 +1334,28 @@ class NDMath:
             return m
 
         dims = cls.dims
+        if dim is not None:
+            dims, coordset = _reduce_dims(cls, dim, keepdims)
         if hasattr(m, "mask"):
             cls._data = m.data
             cls._mask = m.mask
         else:
             cls._data = m
 
-        # Here we must eventually reduce the corresponding coordinates
-        if hasattr(cls, "coordset"):
+        if dim is not None and hasattr(cls, "coordset"):
+            cls._coordset = coordset
+        elif dim is None and getattr(cls, "coordset", None) is not None:
             coordset = cls.coordset
-            if coordset is not None:
-                if dim is not None:
-                    dim_list = dim if isinstance(dim, list) else [dim]
-                    cs = coordset
-                    for d in dim_list:
-                        cs = cs._reduce_dim(d, keepdims=keepdims)
-                    cls._coordset = cs
-                    if not keepdims:
-                        for d in dim_list:
-                            dims.remove(d)
-                else:
-                    # find the coordinates
-                    idx = np.ma.argmin(dataset)
-                    c = list(np.unravel_index(idx, dataset.shape))
+            # find the coordinates
+            idx = np.ma.argmin(dataset)
+            c = list(np.unravel_index(idx, dataset.shape))
 
-                    coord = {}
-                    for i, item in enumerate(c[::-1]):
-                        dim = dims[-(i + 1)]
-                        id = coordset.names.index(dim)
-                        coord[dim] = coordset.coords[id][item]
-                    cls.set_coordset(coord)
+            coord = {}
+            for i, item in enumerate(c[::-1]):
+                dim = dims[-(i + 1)]
+                id = coordset.names.index(dim)
+                coord[dim] = coordset.coords[id][item]
+            cls.set_coordset(coord)
 
         cls.dims = dims
         return cls
@@ -2098,6 +2127,19 @@ class NDMath:
         array([       0,        1,        4,        9,       16])
 
         """
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+        from spectrochempy.core.dataset.coord import (
+            _require_real_values,  # noqa: PLC0415
+        )
+
+        if issubclass(cls, Coord):
+
+            def checked_items(items):
+                for item in items:
+                    _require_real_values(item)
+                    yield item
+
+            iterable = checked_items(iterable)
         return cls(np.fromiter(iterable, dtype=dtype, count=count), **kwargs)
 
     @_from_numpy_method
@@ -2360,7 +2402,25 @@ class NDMath:
             Size of spacing between samples.
 
         """
-        return cls(np.linspace(start, stop, num, endpoint, retstep, dtype), **kwargs)
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+        values = np.linspace(start, stop, num, endpoint, retstep, dtype)
+        result = cls(values, **kwargs)
+        if (
+            isinstance(result, Coord)
+            and not result._rounding
+            and not result.linear
+            and values.dtype.kind == "f"
+            and values.shape[0] == result.size
+            and result.size > 1
+            and np.all(np.isfinite(values))
+            and np.all(values[1:] != values[:-1])
+        ):
+            # Fine time grids at large offsets can have visibly unequal stored
+            # differences even though their samples came directly from linspace.
+            result._remember_uniform_grid()
+            result._linear = True
+        return result
 
     @_from_numpy_method
     def logspace(
@@ -3336,11 +3396,28 @@ class NDMath:
                 objunits.add(ur.get_dimensionality(obj.units))
                 if len(objunits) > 1 and compatible_units:
                     objunits = list(objunits)
-                    raise DimensionalityError(
-                        *objunits[::-1],
-                        extra_msg=f", Units must be compatible "
-                        f"for the `{fname}` operator",
-                    )
+                    message = f", Units must be compatible for the `{fname}` operator"
+                    if (
+                        fname in {"add", "iadd", "subtract", "sub", "isub"}
+                        and len(inputs) == 2
+                        and type(inputs[0]).__name__ == "NDDataset"
+                        and type(inputs[1]).__name__ == "NDDataset"
+                        and (inputs[0].units is None) != (inputs[1].units is None)
+                    ):
+                        unitful = (
+                            inputs[0] if inputs[0].units is not None else inputs[1]
+                        )
+                        unit = f"{unitful.units:~}"
+                        with_units = "left" if inputs[0].units is not None else "right"
+                        without_units = "right" if with_units == "left" else "left"
+                        message += (
+                            f". The {with_units} dataset has units {unit}; the "
+                            f"{without_units} dataset has no units. If its values "
+                            f"are already in {unit}, assign those units to it. "
+                            f"To remove the {with_units} dataset's units without "
+                            "converting its values, set its `units` to None."
+                        )
+                    raise DimensionalityError(*objunits[::-1], extra_msg=message)
 
             # returntype
             if objtype == "NDDataset":
@@ -3514,8 +3591,8 @@ class NDMath:
             last_axis_expanded=expanded_axes[-1] if expanded_axes else False,
         )
 
-    @staticmethod
     def _prepare_operation_quantities(
+        self,
         obj,
         other,
         d,
@@ -3528,7 +3605,7 @@ class NDMath:
         broadcast_geometry=None,
     ):
         """
-        Build probe quantities *q*, *otherqs* and operand *args* list.
+        Prepare operand magnitudes and matching probe quantities.
 
         Parameters
         ----------
@@ -3553,6 +3630,8 @@ class NDMath:
 
         Returns
         -------
+        d : np.ndarray
+            First operand magnitudes in the units required by the operation.
         q : Quantity or scalar
             Probe quantity for unit calculation.
         otherqs : list
@@ -3569,17 +3648,38 @@ class NDMath:
                 "NDDataset for correction vectors or signal-like operands."
             )
 
-        def reduce_(magnitude):
+        required_units = self.__require_units.get(fname)
+
+        def prepare_operand(data, units):
+            if required_units is not None and units is not None:
+                if not units.dimensionless:
+                    requirement = (
+                        "DIMENSIONLESS input"
+                        if required_units == DIMENSIONLESS
+                        else f"`{required_units}` units"
+                    )
+                    raise DimensionalityError(
+                        units,
+                        required_units,
+                        extra_msg=f"\nFunction `{fname}` requires {requirement}",
+                    )
+                if units != required_units:
+                    data = Quantity(data, units).to(required_units).magnitude
+                    units = required_units
+
+            magnitude = data
             if hasattr(magnitude, "dtype"):
                 if magnitude.dtype in TYPE_COMPLEX:
                     magnitude = magnitude.real
                 magnitude = magnitude.max()
-            return magnitude
+            if units is not None:
+                magnitude = Quantity(magnitude, units)
+                magnitude = (
+                    magnitude.values if hasattr(magnitude, "values") else magnitude
+                )
+            return data, magnitude
 
-        q = reduce_(d)
-        if hasattr(obj, "units") and obj.units is not None:
-            q = Quantity(q, obj.units)
-            q = q.values if hasattr(q, "values") else q
+        d, q = prepare_operand(d, getattr(obj, "units", None))
 
         args: list = []
         otherqs: list = []
@@ -3610,15 +3710,11 @@ class NDMath:
             else:
                 arg = other.m if isinstance(other, Quantity) else other
 
+            arg, otherq = prepare_operand(arg, getattr(other, "units", None))
             args.append(arg)
-
-            otherq = reduce_(arg)
-            if hasattr(other, "units") and other.units is not None:
-                otherq = Quantity(otherq, other.units)
-                otherq = otherq.values if hasattr(otherq, "values") else otherq
             otherqs.append(otherq)
 
-        return q, otherqs, args
+        return d, q, otherqs, args
 
     # ------------------------------------------------------------------
     # Helper: coordinate compatibility check
@@ -3731,8 +3827,8 @@ class NDMath:
     # Helper: resolve operation units
     # ------------------------------------------------------------------
 
+    @staticmethod
     def _resolve_operation_units(
-        self,
         fname: str,
         f: Callable,
         q,
@@ -3765,36 +3861,13 @@ class NDMath:
             Resolved unit string, or UNITLESS (None) if units are stripped.
         """
 
-        def check_require_units(fname, _units):
-            if fname in self.__require_units:
-                requnits = self.__require_units[fname]
-                if (
-                    requnits in (DIMENSIONLESS, "radian", "degree")
-                    and _units.dimensionless
-                ):
-                    _units = DIMENSIONLESS
-                else:
-                    if requnits == DIMENSIONLESS:
-                        s = "DIMENSIONLESS input"
-                    else:
-                        s = f"`{requnits}` units"
-                    raise DimensionalityError(
-                        _units,
-                        requnits,
-                        extra_msg=f"\nFunction `{fname}` requires {s}",
-                    )
-            return _units
-
         units = UNITLESS
 
         if not remove_units:
-            if hasattr(q, "units"):
-                q = q.to(check_require_units(fname, q.units))
-
             for i, otherq in enumerate(otherqs[:]):
                 if hasattr(otherq, "units"):
                     otherqm = otherq.m.data if np.ma.isMaskedArray(otherq) else otherq.m
-                    otherqs[i] = otherqm * check_require_units(fname, otherq.units)
+                    otherqs[i] = otherqm * otherq.units
                 elif fname in [
                     "add",
                     "sub",
@@ -4046,7 +4119,7 @@ class NDMath:
         d = obj.data
 
         # Prepare probe quantities and operand data
-        q, otherqs, args = self._prepare_operation_quantities(
+        d, q, otherqs, args = self._prepare_operation_quantities(
             obj,
             other,
             d,
@@ -4220,7 +4293,12 @@ class NDMath:
             if returntype != "Coord":
                 title = _title_for(fname, [self, other], reflected)
 
+            uniform = returntype == "Coord" and _preserves_uniform_coord(
+                self, fname, [self, other], data
+            )
             self._apply_inplace_result(data, units, mask, title, history)
+            if uniform:
+                self._remember_uniform_grid()
 
             return self
 
@@ -4281,6 +4359,10 @@ class NDMath:
             new = NDDataset(new)
 
         new._data = cpy.deepcopy(data)
+        if returntype == "Coord" and _preserves_uniform_coord(
+            self, fname, operands, data
+        ):
+            new._remember_uniform_grid()
 
         if geometry is not None:
             new._dims = list(geometry.dims)

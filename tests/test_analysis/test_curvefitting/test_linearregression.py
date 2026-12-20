@@ -6,6 +6,11 @@
 
 """Tests for the coefficient and intercept outputs of LSTSQ and NNLS."""
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from threading import Event
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -209,3 +214,217 @@ def test_mutating_dataset_outputs_does_not_change_fitted_model(model, output):
     assert_allclose(fitted.intercept.data, intercept)
     assert_allclose(fitted.predict().data, prediction)
     assert fitted.score() == pytest.approx(score)
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_dataset_output_history_names_fitted_model(model, pure_and_mixtures):
+    spectra, mixtures = pure_and_mixtures
+    fitted = model(fit_intercept=True).fit(spectra.T, mixtures.T)
+
+    for output in (fitted.coef, fitted.intercept, fitted.predict()):
+        assert any(f"{model.__name__} model" in entry for entry in output.history)
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_evaluation_preserves_training_data(model, pure_and_mixtures):
+    spectra, mixtures = pure_and_mixtures
+    x, y = spectra.T, mixtures.T
+    fitted = model(fit_intercept=False).fit(x, y)
+    training_prediction = fitted.predict()
+    training_score = fitted.score()
+    x_test, y_test = x[::2], y[::2]
+
+    prediction = fitted.predict(x_test)
+    assert_allclose(prediction.data, y_test.data, atol=1e-10)
+    assert prediction.coord(0) == y_test.coord(0)
+    assert prediction.coord(1) == y.coord(1)
+    assert fitted.score(x_test, y_test) == pytest.approx(1.0)
+    assert fitted.score(Y=y * 2) < training_score
+    with pytest.raises(ValueError):
+        fitted.score(x_test, y)
+
+    assert_allclose(fitted.X.data, x.data)
+    assert_allclose(fitted.Y.data, y.data)
+    assert_allclose(fitted.predict().data, training_prediction.data)
+    assert fitted.score() == pytest.approx(training_score)
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_array_prediction_failure_preserves_fitted_inputs(model):
+    x = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+    y = np.array([2.0, 3.0, 5.0])
+    fitted = model(fit_intercept=False).fit(x, y)
+    assert_allclose(fitted.predict([[2.0, 1.0]]), [7.0])
+    assert fitted.score(x, y, sample_weight=[1.0, 2.0, 1.0]) == pytest.approx(1.0)
+    with pytest.raises(ValueError):
+        fitted.predict([[1.0, 2.0, 3.0]])
+    assert_allclose(fitted.predict(), y)
+    assert_allclose(fitted.X, x)
+
+
+def test_evaluation_uses_fitted_model_preprocessing():
+    from traitlets import observe
+
+    class ScaledInputs(scp.LSTSQ):
+        @observe("_X")
+        def _preprocess_as_X_changed(self, change):
+            self._X_preprocessed = 2 * change.new.data
+
+        @observe("_Y")
+        def _preprocess_as_Y_changed(self, change):
+            self._Y_preprocessed = 3 * change.new.data
+
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = ScaledInputs(fit_intercept=False).fit(x, y)
+    assert_allclose(fitted.predict(), 3 * y)
+    assert_allclose(fitted.predict(x[:2]), 3 * y[:2])
+    assert fitted.score(x[:2], y[:2]) == pytest.approx(1.0)
+    assert fitted.score() == pytest.approx(1.0)
+    assert_allclose(fitted.X, x)
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_evaluation_preserves_instance_preprocessing(model):
+    class WithCallback(model):
+        def scale_predictors(self, change):
+            self._X_preprocessed = 2 * change.new.data
+
+    fitted = WithCallback(fit_intercept=False)
+    fitted.observe(fitted.scale_predictors, names="_X")
+    fitted.observe(
+        lambda change: setattr(change.owner, "_Y_preprocessed", 3 * change.new.data),
+        names="_Y",
+    )
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted.fit(x, y)
+    assert_allclose(fitted.predict(x[:2]), 3 * y[:2])
+    assert fitted.score(x[:2], y[:2]) == pytest.approx(1.0)
+    assert_allclose(fitted.predict(), 3 * y)
+
+
+def test_evaluation_callbacks_can_reference_the_fitted_instance():
+    class WithCallback(scp.LSTSQ):
+        def scale(self, change, *, factor):
+            self._X_preprocessed = factor * change.new.data
+
+    fitted = WithCallback(fit_intercept=False)
+    fitted.observe(partial(fitted.scale, factor=2), names="_X")
+
+    def scale_target(change):
+        fitted._Y_preprocessed = 3 * change.new.data
+        if change.new.shape == (1,):
+            raise ValueError("unusable target")
+
+    fitted.observe(scale_target, names="_Y")
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted.fit(x, y)
+
+    assert_allclose(fitted.predict(x[:2]), 3 * y[:2])
+    assert fitted.score(x[:2], y[:2]) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="unusable target"):
+        fitted.score(x[:1], y[:1])
+    assert_allclose(fitted.predict(), 3 * y)
+    assert fitted.score() == pytest.approx(1.0)
+
+
+def test_concurrent_prediction_observes_training_inputs():
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = scp.LSTSQ(fit_intercept=False).fit(x, y)
+    started, resume = Event(), Event()
+
+    def pause(change):
+        started.set()
+        assert resume.wait(timeout=10)
+
+    fitted.observe(pause, names="_X")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        prediction = pool.submit(fitted.predict, x[:2])
+        try:
+            assert started.wait(timeout=10)
+            assert_allclose(fitted.X, x)
+            assert_allclose(fitted.predict(), y)
+        finally:
+            resume.set()
+        assert_allclose(prediction.result(), y[:2])
+
+
+def test_deferred_observer_reads_training_inputs_after_prediction():
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = scp.LSTSQ(fit_intercept=False).fit(x, y)
+
+    async def predict_and_read_back():
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+
+        def read_back():
+            result.set_result(fitted.predict())
+
+        fitted.observe(lambda change: loop.call_soon(read_back), names="_X")
+        assert_allclose(fitted.predict(x[:2]), y[:2])
+        return await result
+
+    assert_allclose(asyncio.run(predict_and_read_back()), y)
+
+
+def test_evaluation_isolates_reused_preprocessing_buffers():
+    from traitlets import observe
+
+    class BufferRegression(scp.LSTSQ):
+        @observe("_X", "_Y")
+        def _reuse_buffer(self, change):
+            name = change.name + "_preprocessed"
+            buffer = self._trait_values.get(name)
+            if buffer is None or buffer.shape != change.new.shape:
+                setattr(self, name, change.new.data.copy())
+            else:
+                np.copyto(buffer, change.new.data)
+
+        _preprocess_as_X_changed = _preprocess_as_Y_changed = None  # noqa: N815
+
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = BufferRegression(fit_intercept=False).fit(x, y)
+    assert_allclose(fitted.predict(2 * x), 2 * y)
+    assert fitted.score(2 * x, 2 * y) == pytest.approx(1.0)
+    assert_allclose(fitted.predict(), y)
+    assert_allclose(fitted.Y, y)
+    assert fitted.score() == pytest.approx(1.0)
+
+
+def test_evaluation_preserves_observer_side_effects():
+    import traitlets as tr
+
+    class CountingRegression(scp.LSTSQ):
+        observations_seen = tr.Int()
+
+        @tr.observe("_X")
+        def count_observations(self, change):
+            self.observations_seen += change.new.shape[0]
+
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = CountingRegression().fit(x, y)
+    fitted.predict(x[:1])
+    fitted.score(x[:2], y[:2])
+    assert fitted.observations_seen == 7
+
+
+@pytest.mark.parametrize("model", [scp.NNLS, scp.LSTSQ])
+def test_builtin_evaluation_does_not_copy_training_buffers(model):
+    class TrainingBuffer(np.ndarray):
+        def copy(self, *args, **kwargs):
+            pytest.fail("evaluation copied a training buffer")
+
+    x = np.arange(1.0, 5.0)[:, None]
+    y = 3 * x[:, 0]
+    fitted = model().fit(x, y)
+    for name in ("_X_preprocessed", "_Y_preprocessed"):
+        fitted._trait_values[name] = fitted._trait_values[name].view(TrainingBuffer)
+
+    assert_allclose(fitted.predict(x[:1]), y[:1])
+    assert fitted.score(x[:2], y[:2]) == pytest.approx(1.0)

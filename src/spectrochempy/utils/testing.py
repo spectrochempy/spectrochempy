@@ -791,9 +791,6 @@ class catch_warnings(warnings.catch_warnings):
                 warnings.simplefilter("always", cls)
         return warning_list
 
-    def __exit__(self, type, value, traceback):
-        pass
-
 
 # --------------------------------------------------------------------------------------
 # Matplotlib testing utilities

@@ -22,6 +22,9 @@ carroucell = "spectrochempy_carroucell:CarroucellPlugin"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+spectrochempy_carroucell = ["_namespace.pyi", "py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

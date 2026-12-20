@@ -245,7 +245,22 @@ class NDArray(tr.HasTraits):
         if "dims" in kwargs:
             self.dims = kwargs.pop("dims")
 
-        self.units = kwargs.pop("units", None)
+        if (units := kwargs.pop("units", None)) is not None:
+            if self.has_units:
+                target = ur.Unit(units) if isinstance(units, str) else units
+                if isinstance(target, Quantity):
+                    raise TypeError(
+                        "Units or string representation of unit is expected, not Quantity"
+                    )
+                if target != self._units:
+                    try:
+                        self.to(target)
+                    except Exception as exc:
+                        raise TypeError(
+                            f"Provided units {target} do not match data units {self._units}."
+                        ) from exc
+                    self._units = None
+            self.units = units
 
         self.meta = (
             kwargs.pop("meta", {}) if isinstance(kwargs.get("meta", {}), dict) else {}
@@ -482,6 +497,66 @@ class NDArray(tr.HasTraits):
 
     def __str__(self):
         return repr(self)
+
+    def to_string(self, format_spec: str = "") -> str:
+        """
+        Format array values as plain text.
+
+        Parameters
+        ----------
+        format_spec : str, optional
+            Python format specification applied to each unmasked value.
+            Use ``.3f`` for three decimal places, ``.3g`` for up to three
+            significant digits, or ``.3e`` for scientific notation with three
+            decimal places. The empty specification uses each value's default
+            format.
+
+        Returns
+        -------
+        str
+            All values in a bracketed array layout, or a single value for a
+            scalar array. Masked values appear as ``--`` and units appear once
+            as a suffix when they have a symbol. An array without data is
+            displayed as ``[]``.
+
+        Notes
+        -----
+        Formatting leaves the array unchanged. Fixed-point formatting can
+        display very small nonzero values as ``0.000``. NaN and infinity follow
+        Python's formatting rules. The format specification must be supported
+        by the dtype of the displayed values.
+
+        Examples
+        --------
+        >>> import spectrochempy as scp
+        >>> dataset = scp.NDDataset([12.34567, 0.000012345], units="percent")
+        >>> print(dataset.to_string(".3f"))
+        [12.346 0.000] %
+        >>> coord = scp.Coord(
+        ...     [2222.567, 2191.912], units="cm^-1", rounding=False
+        ... )
+        >>> print(coord.to_string(".1f"))
+        [2222.6 2191.9] cm⁻¹
+        """
+        data = self.masked_data
+        if data is None:
+            data = np.empty(0)
+
+        def format_value(value):
+            return "--" if value is np.ma.masked else format(value, format_spec)
+
+        if data.ndim == 0:
+            values = format_value(data[()])
+        else:
+            values = np.array2string(
+                data,
+                formatter={"all": format_value},
+                threshold=data.size,
+                max_line_width=150,
+                legacy=False,
+            )
+        units = f"{self.units:~P}" if self.has_units else ""
+        return f"{values} {units}" if units else values
 
     # ----------------------------------------------------------------------------------
     # Private methods and properties
@@ -2284,6 +2359,7 @@ class NDArray(tr.HasTraits):
     @units.setter
     def units(self, units):
         if units is None:
+            self._units = None
             return
         if isinstance(units, str):
             units = ur.Unit(units)
@@ -2292,14 +2368,11 @@ class NDArray(tr.HasTraits):
                 "Units or string representation of unit is expected, not Quantity",
             )
         if self.has_units and units != self._units:
-            # first try to cast
-            try:
-                self.to(units)
-            except Exception as e:
-                raise TypeError(
-                    f"Provided units {units} does not match data units: {self._units}.\nTo force a change, "
-                    f"use the to() method, with force flag set to True",
-                ) from e
+            raise TypeError(
+                f"Cannot assign units {units} to data with units {self._units}. "
+                "Use to() or ito() to convert the data, or set units to None "
+                "before assigning new units to relabel without conversion.",
+            )
         self._units = units
 
     @property

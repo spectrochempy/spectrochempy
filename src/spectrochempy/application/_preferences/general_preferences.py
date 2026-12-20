@@ -31,6 +31,13 @@ class GeneralPreferences(MetaConfigurable):
     # Configuration entries
     # ----------------------------------------------------------------------------------
     # General options --------------------------------------------------------------
+    traceback_mode = tr.Enum(
+        ["auto", "compact", "full"],
+        default_value="auto",
+        help="Show compact SpectroChemPy errors in Jupyter (auto), "
+        "everywhere (compact), or keep full tracebacks (full).",
+    ).tag(config=True, gui=True)
+
     show_info_on_loading = tr.Bool(True, help="Display info on loading").tag(
         config=True,
     )

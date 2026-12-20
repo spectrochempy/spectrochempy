@@ -20,6 +20,41 @@ from spectrochempy.application.preferences import preferences as prefs
 from spectrochempy.utils.exceptions import UnsupportedOriginError
 
 
+def test_tga_header_preserves_historical_relabel():
+    dataset = scp.read_csv(
+        {"tga.csv": b"time / min,weight / percent\n1,2\n3,4\n5,6\n"},
+        origin="tga",
+    )
+    assert dataset.x.units == scp.ur.hour
+    assert dataset.x.data.tolist() == pytest.approx([1, 3, 5])
+    assert dataset.x.linear
+
+
+def test_tga_units_keyword_preserves_historical_relabel():
+    dataset = scp.read_csv(
+        {"tga.csv": b"1,0.2\n3,0.4\n5,0.6\n"}, origin="tga", units=""
+    )
+    assert dataset.units == scp.ur.percent
+    assert dataset.data.squeeze().tolist() == pytest.approx([0.2, 0.4, 0.6])
+
+
+@pytest.mark.parametrize("origin", ["tga", "omnic"])
+def test_csv_incompatible_units_keyword_preserves_error(origin):
+    with pytest.raises(TypeError) as error:
+        scp.read_csv({"sample.csv": b"1,2\n3,4\n5,6\n"}, origin=origin, units="m")
+    assert error.value.__cause__ is not None
+
+
+def test_omnic_header_preserves_historical_relabel():
+    dataset = scp.read_csv(
+        {"sample.csv": b"wn / nm,y / absorbance\n1000,1\n1001,2\n1002,3\n"},
+        origin="omnic",
+    )
+    assert dataset.x.units == scp.ur("cm^-1")
+    assert dataset.x.data.tolist() == pytest.approx([1000, 1001, 1002])
+    assert dataset.x.title == "wn"
+
+
 def test_read_csv():
     """Test CSV reading with synthetic data (no external test data required)."""
     prefs.csv_delimiter = ","

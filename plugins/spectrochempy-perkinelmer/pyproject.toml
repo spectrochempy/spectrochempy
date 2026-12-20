@@ -21,6 +21,9 @@ perkinelmer = "spectrochempy_perkinelmer:PerkinElmerPlugin"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+spectrochempy_perkinelmer = ["_namespace.pyi", "py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

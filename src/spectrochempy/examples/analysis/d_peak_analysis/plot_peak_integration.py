@@ -17,7 +17,7 @@ import spectrochempy as scp
 # %%
 # Load and prepare the dataset
 # -----------------------------
-dataset = scp.read_omnic("irdata/nh4y-activation.spg")
+dataset = scp.omnic.read("irdata/nh4y-activation.spg")
 band = dataset[:20, 1250.0:1800.0]
 band.y -= band.y[0]
 band.y.ito("min")
@@ -59,9 +59,8 @@ _ = scp.plot_multiple(
 
 # %%
 # For this dataset both numerical methods are very close:
-relative_difference = (trapz_area - simpson_area) * 100.0 / simpson_area
+relative_difference = ((trapz_area - simpson_area) / simpson_area).to("percent")
 relative_difference.title = "relative difference"
-relative_difference.units = "percent"
 _ = relative_difference.plot(scatter=True, ms=5)
 
 # %%

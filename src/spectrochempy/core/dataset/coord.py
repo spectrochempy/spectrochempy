@@ -33,6 +33,25 @@ from spectrochempy.utils.typeutils import is_iterable
 from spectrochempy.utils.typeutils import is_number
 
 
+def _require_real_values(value):
+    """Check before NumPy can cast a complex value into a real buffer."""
+    if isinstance(value, Quantity):
+        value = value.magnitude
+    elif isinstance(value, NDArray):
+        value = value._data
+    if isinstance(value, (tuple, list)):
+        for item in value:
+            _require_real_values(item)
+    elif isinstance(value, np.ndarray) and value.dtype.kind == "O":
+        for item in np.asarray(value).flat:
+            _require_real_values(item)
+    elif np.iscomplexobj(value):
+        raise TypeError(
+            "Coordinates must be real: got complex values. "
+            "Use their real or imaginary part."
+        )
+
+
 # ======================================================================================
 # Coord
 # ======================================================================================
@@ -115,6 +134,12 @@ class Coord(NDMath, NDArray):
         The size of the axis. This is used to generate an evenly values spaced axis
         together with `offset` and `increment`.
 
+    Raises
+    ------
+    TypeError
+        If numeric coordinate values are provided and either the values or the
+        requested `dtype` are complex.
+
     See Also
     --------
     NDDataset : Main SpectroChemPy object: an array with masks, units and coordinates.
@@ -128,12 +153,11 @@ class Coord(NDMath, NDArray):
     `sigdigits`-th significant digit of their spacing (e.g., to 1e-3 for a
     spacing of 1 with the default ``sigdigits=4``). A shift is thus rounded to
     the coarser of these two precisions (a shift below half of it is lost). To
-    keep it, create the coordinate from an array with ``rounding=False``. For evenly spaced values,
-    this is not enough, as they are still linearized at the given `sigdigits`:
-    increase it too, e.g. ``Coord(values, rounding=False, sigdigits=8)`` keeps
-    a shift of 1e-5 for a spacing of 1. These options apply to a coordinate
-    created from an array: ``Coord(coord, rounding=False, sigdigits=8)``, with
-    ``coord`` an existing `Coord`, keeps the settings and values of ``coord``.
+    preserve the endpoints of a uniform grid, pass ``rounding=False`` to
+    ``Coord`` or ``Coord.linspace``. Near-uniform data can still be linearized
+    between those endpoints. When constructing from an existing coordinate,
+    the rounding setting is inherited unless explicitly overridden. Only the
+    values still stored on the source coordinate are available.
 
     Examples
     --------
@@ -177,6 +201,7 @@ class Coord(NDMath, NDArray):
     _linear = tr.Bool(False)
     _sigdigits = tr.Int(4)
     _rounding = tr.Bool(True)
+    _uniform_grid = None
 
     # ----------------------------------------------------------------------------------
     # initialization
@@ -201,7 +226,7 @@ class Coord(NDMath, NDArray):
 
         # if data is a Coord, rounding may have been set already
         if isinstance(data, Coord):
-            self._rounding = data._rounding
+            self._rounding = kwargs.pop("rounding", data._rounding)
             self._zpd = data._zpd
             self._use_time = data._use_time
         else:
@@ -244,7 +269,7 @@ class Coord(NDMath, NDArray):
 
         Notes
         -----
-        The data are always returned as a 1D array of float rounded to the number
+        With rounding enabled, the returned 1D array is rounded to the number
         of significant digits given by the `sigdigits` parameter. Nonlinear
         coordinates with at least three points are rounded independently per
         value, preserving small values on axes spanning several decades. The
@@ -279,10 +304,22 @@ class Coord(NDMath, NDArray):
                 ).reshape(data.shape)
         return data
 
+    def _set_data(self, data):
+        _require_real_values(data)
+        super()._set_data(data)
+
     @data.setter
     def data(self, data):
-        # set the data
         self._set_data(data)
+        self._uniform_grid = None
+        if (
+            isinstance(data, Coord)
+            and not self._rounding
+            and data._uniform_grid is not None
+        ):
+            self._uniform_grid = data._uniform_grid
+            self._linear = data._linear
+            return
 
         # check if data is 1D
         if self.has_data and self._data.ndim > 1:
@@ -301,6 +338,17 @@ class Coord(NDMath, NDArray):
             self.linearize(self._sigdigits)
             if self._linear:
                 return
+
+    @tr.validate("_data")
+    def _data_validate(self, proposal):
+        _require_real_values(proposal["value"])
+        data = super()._data_validate(proposal)
+        _require_real_values(data)
+        return data
+
+    def __setitem__(self, items, value):
+        _require_real_values(value)
+        return super().__setitem__(items, value)
 
     @property
     def default(self):
@@ -360,16 +408,38 @@ class Coord(NDMath, NDArray):
         """
         new = super().to(other, force=force)
 
+        source_uniform = self._has_uniform_grid()
+        uniform = source_uniform and np.array_equal(self._data, new._data)
+        if (
+            source_uniform
+            and not uniform
+            and self.has_units
+            and new.has_units
+            and self.units.dimensionality == new.units.dimensionality
+        ):
+            offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
+            values = new._data
+            # Temperature scales are affine, including conversions routed via
+            # kelvin whose intermediate rounding differs from this expression.
+            affine = self.units.dimensionality == "[temperature]" or np.array_equal(
+                values, self._data * (one - offset) + offset
+            )
+            uniform = affine and (
+                np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
+            )
+
+        if uniform:
+            new._remember_uniform_grid()
+            new._linear = True
+        else:
+            new.data = new._data  # Reclassify nonlinear conversions.
         if inplace:
-            # update the current object
-            self.data = new._data  # here we assign to the data attribute to fire
-            # the linearisation (eventually) and the rounding
-            # the _linear attribute is set to True if the data are linearized
+            self._data = new._data
+            self._linear = new._linear
+            self._uniform_grid = new._uniform_grid
             self._units = new._units
             self._title = new._title
             return None
-        new.data = new._data  # here we assign to the data attribute to fire
-        # the linearisation (eventually) and the rounding
         return new
 
     @property
@@ -384,6 +454,9 @@ class Coord(NDMath, NDArray):
     def linear(self):
         """Whether the coordinates axis is linear (i.e. regularly spaced)."""
         if self.has_data and self.dtype.kind not in "M":
+            if self._uniform_grid is not None and not self._has_uniform_grid():
+                intervals = np.diff(self._data)
+                return bool(intervals.size and np.all(intervals == intervals[0]))
             return self._linear
         return False
 
@@ -621,6 +694,7 @@ class Coord(NDMath, NDArray):
     def copy(self, deep=True, keepname=False, **kwargs):
         """Copy this coordinate, including calibration and display rounding policy."""
         result = super().copy(deep=deep, keepname=keepname, **kwargs)
+        result._uniform_grid = self._uniform_grid
         result._rounding = self._rounding
         result._zpd = self._zpd
         result._use_time = self._use_time
@@ -679,7 +753,20 @@ class Coord(NDMath, NDArray):
 
         # slicing by index of all internal array
         if new.data is not None:
+            if new._uniform_grid is not None and new._uniform_grid.shape != new.shape:
+                new._uniform_grid = None
             new._data = new.data[keys]
+            if new._uniform_grid is not None:
+                if isinstance(keys, tuple) and isinstance(keys[0], slice):
+                    new._uniform_grid = new._uniform_grid[keys]
+                else:
+                    indices = np.arange(new._uniform_grid.size)[keys]
+                    strides = np.diff(indices)
+                    if strides.size and np.all(strides == strides[0]):
+                        new._uniform_grid = new._uniform_grid[keys]
+                    else:
+                        new._uniform_grid = None
+                        new._linear = False
 
         if self.is_labeled:
             # case only of 1D dataset such as Coord
@@ -896,6 +983,19 @@ class Coord(NDMath, NDArray):
             self._units = ur.mm
             self.title = "optical path difference"
 
+        if not self._rounding:
+            self._uniform_grid = None
+            self._linear = bool(
+                self.size > 1
+                and np.all(np.isfinite(self._data))
+                and (
+                    np.all(self._data[1:] > self._data[:-1])
+                    or np.all(self._data[1:] < self._data[:-1])
+                )
+            )
+            if self._linear:
+                self._remember_uniform_grid()
+
     @property
     def _use_time_axis(self):
         # private property
@@ -912,10 +1012,11 @@ class Coord(NDMath, NDArray):
     @property
     def show_datapoints(self):
         """Bool : True if axis must discard values and show only datapoints."""
-        if "laser_frequency" not in self.meta or self.units.dimensionality not in [
-            "[time]",
-            "[length]",
-        ]:
+        if (
+            not self.has_units
+            or "laser_frequency" not in self.meta
+            or self.units.dimensionality not in ["[time]", "[length]"]
+        ):
             return False
 
         return self._show_datapoints
@@ -986,12 +1087,12 @@ class Coord(NDMath, NDArray):
         if makeitlinear:
             if data.dtype.kind == "u":
                 data = data.astype(float)
-            # single spacing with this precision
-            # we set the number with their full precision
-            # rounding will be made if necessary when reading the data property
-            nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
-            data = np.around(data, nd)
+            if self._rounding:
+                nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
+                data = np.around(data, nd)
             self._data = np.linspace(data[0], data[-1], data.size)
+            if not self._rounding:
+                self._remember_uniform_grid()
             self._linear = True
         else:
             # from spectrochempy.application.application import debug_
@@ -1018,6 +1119,17 @@ class Coord(NDMath, NDArray):
     def sigdigits(self, val):
         self._sigdigits = val
 
+    def _remember_uniform_grid(self):
+        # The public data array is writable. Keep an independent reference so
+        # even edits through ndarray views are visible to spacing.
+        self._uniform_grid = self._data.copy()
+        self._uniform_grid.flags.writeable = False
+
+    def _has_uniform_grid(self):
+        return self._uniform_grid is not None and np.array_equal(
+            self._data, self._uniform_grid
+        )
+
     @property
     def spacing(self):
         """
@@ -1028,11 +1140,25 @@ class Coord(NDMath, NDArray):
 
         Notes
         -----
-        The spacing is returned in the units of the coordinate.
+        The spacing is returned in the units of the coordinate. For a uniform
+        numeric axis with ``rounding=False``, it is calculated from the stored
+        endpoints and the number of intervals.
 
         """
         units = self.units if self.units is not None else 1
+        if self.has_units and self.units.dimensionality == "[temperature]":
+            units = (Quantity(1, self.units) - Quantity(0, self.units)).units
         if self.has_data:
+            if not self._rounding and self.dtype.kind in "iuf" and self.size > 1:
+                if self.size == 2 or self._has_uniform_grid():
+                    values = self._data
+                    step = (values[-1].item() - values[0].item()) / (self.size - 1)
+                    return step * units
+                if self._uniform_grid is not None:
+                    # An edited generated grid can differ by less than the
+                    # significant-digit rounding used for ordinary coordinates.
+                    intervals = np.unique(np.diff(self._data))
+                    return (intervals[0] if intervals.size == 1 else intervals) * units
             return spacings(self._data) * units
         return None
 

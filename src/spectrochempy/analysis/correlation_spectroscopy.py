@@ -155,8 +155,8 @@ def correlation_spectroscopy(
         If *dataset* is not an NDDataset or its values are not real numeric data.
     ValueError
         If the input is not two-dimensional, has fewer than two perturbation
-        points, contains masked or non-finite values, or has a complex
-        or non-monotonic perturbation coordinate.
+        points, contains masked or non-finite values, or has a non-monotonic
+        perturbation coordinate.
 
     Notes
     -----
@@ -206,8 +206,6 @@ def correlation_spectroscopy(
     perturbation_coord = dataset.coord(perturbation_dim)
     if not isinstance(perturbation_coord, Coord):
         raise ValueError("perturbation dimension must have a single Coord")
-    if np.iscomplexobj(perturbation_coord.data):
-        raise ValueError("perturbation coordinate must be real numeric data")
     try:
         perturbation_values = np.asarray(perturbation_coord.data, dtype=float)
     except (AttributeError, TypeError, ValueError) as exc:

@@ -17,7 +17,7 @@ Here we load an experimental Bruker OPUS files and plot it.
 # ----------------------------
 import spectrochempy as scp
 
-Z = scp.read_opus(
+Z = scp.opus.read(
     ["test.0000", "test.0001", "test.0002", "test.0003"], directory="irdata/OPUS"
 )
 Z

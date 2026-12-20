@@ -339,6 +339,30 @@ def test_nddataset_add_mismatch_units():
     )
 
 
+@pytest.mark.parametrize("unit_first", [True, False])
+@pytest.mark.parametrize("operation", ["add", "iadd", "numpy_add"])
+def test_add_dataset_with_and_without_units_has_actionable_error(unit_first, operation):
+    unitful = NDDataset([1.0, 2.0], units="V")
+    unitless = NDDataset([3.0, 4.0])
+    left, right = (unitful, unitless) if unit_first else (unitless, unitful)
+    before = left.data.copy()
+    with pytest.raises(DimensionalityError) as error:
+        if operation == "add":
+            left + right
+        elif operation == "iadd":
+            left += right
+        else:
+            np.add(left, right)
+    message = str(error.value)
+    with_units = "left" if unit_first else "right"
+    without_units = "right" if unit_first else "left"
+    assert f"The {with_units} dataset has units V" in message
+    assert f"the {without_units} dataset has no units" in message
+    assert "If its values are already in V" in message
+    assert "set its `units` to None" in message
+    np.testing.assert_array_equal(left.data, before)
+
+
 def test_nddataset_add_units_with_different_scale():
     """Test addition with different unit scales."""
     d1 = NDDataset(np.ones((5, 5)), units="m")
@@ -400,6 +424,46 @@ def test_require_units_dimensionless():
     for func in (np.log10, np.log, np.log2, np.exp, np.expm1):
         with pytest.raises(DimensionalityError, match="requires DIMENSIONLESS"):
             func(ds)
+
+
+@pytest.mark.parametrize("func", [np.log, np.log10, np.log1p, np.exp, np.sin])
+def test_ufunc_normalizes_scaled_dimensionless_data(func):
+    coord = Coord([1100.0, 1000.0], units="cm^-1")
+    ds = NDDataset([50.0, 25.0], units="percent", mask=[False, True], coordset=[coord])
+
+    result = func(ds)
+    expected = func(ds.values)
+
+    np.testing.assert_allclose(result.data[~result.mask], expected.magnitude[~ds.mask])
+    assert result.units == expected.units
+    assert_array_equal(result.mask, ds.mask)
+    assert_array_equal(result.x.data, coord.data)
+    assert result.x.units == coord.units
+    assert_array_equal(ds.data, [50.0, 25.0])
+    assert ds.units == ur.percent
+
+
+def test_log10_of_reciprocal_transmittance_matches_absorbance():
+    ds = NDDataset([50.0, 25.0], units="transmittance")
+
+    np.testing.assert_allclose(np.log10(1 / ds).data, ds.to("absorbance").data)
+
+
+def test_logaddexp_normalizes_both_operands():
+    left = NDDataset([50.0, 25.0], units="percent")
+    right = NDDataset([500.0, 1000.0], units="ppm")
+
+    result = np.logaddexp(left, right)
+
+    np.testing.assert_allclose(
+        result.data, np.logaddexp(left.values, right.values).magnitude
+    )
+
+
+def test_sin_converts_degrees_to_radians():
+    ds = NDDataset([30.0, 90.0], units="degree")
+
+    np.testing.assert_allclose(np.sin(ds).data, np.sin(ds.values).magnitude)
 
 
 def test_require_units_radian():

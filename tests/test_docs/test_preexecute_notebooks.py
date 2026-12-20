@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,6 +37,81 @@ def _notebook(source="print('executed')", **metadata):
     return nbformat.v4.new_notebook(
         cells=[nbformat.v4.new_code_cell(source)], metadata=metadata
     )
+
+
+def test_scope_detects_unicode_notebook_and_its_rename(tmp_path):
+    bash = shutil.which("bash")
+    git = shutil.which("git")
+    if bash is None or git is None:
+        pytest.skip("This GitHub Actions classifier requires Bash and Git")
+
+    def commit(*args):
+        return subprocess.check_output(
+            [git, "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *args],
+            cwd=tmp_path,
+            text=True,
+        )
+
+    selector = (
+        Path(__file__).resolve().parents[2]
+        / ".github/workflows/scripts/docs_execution_scope.sh"
+    )
+    commit("init", "-q")
+    commit("commit", "--allow-empty", "-qm", "base")
+    path = tmp_path / "docs/sources/notebook-é.ipynb"
+    path.parent.mkdir(parents=True)
+    path.touch()
+    commit("add", ".")
+    commit("commit", "-qm", "notebook")
+    assert (
+        subprocess.check_output(
+            [bash, str(selector), "HEAD^", "HEAD"], cwd=tmp_path, text=True
+        ).strip()
+        == "true"
+    )
+
+    commit("mv", "docs/sources/notebook-é.ipynb", "moved.ipynb")
+    commit("commit", "-qm", "move")
+    assert (
+        subprocess.check_output(
+            [bash, str(selector), "HEAD^", "HEAD"], cwd=tmp_path, text=True
+        ).strip()
+        == "true"
+    )
+
+
+def test_static_notebook_render_overrides_execution_metadata(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "conf.py").write_text(
+        'extensions = ["nbsphinx"]\n'
+        'master_doc = "index"\n'
+        'nbsphinx_custom_formats = {".ipynb": '
+        '"docs.preexecute_notebooks.read_unexecuted_notebook"}\n',
+        encoding="utf-8",
+    )
+    notebook = _notebook(
+        "raise AssertionError('must not execute')", nbsphinx={"execute": "always"}
+    )
+    notebook.cells.insert(0, nbformat.v4.new_markdown_cell("# Static notebook"))
+    nbformat.write(notebook, source / "index.ipynb")
+
+    output = tmp_path / "html"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "sphinx",
+            "-W",
+            "-b",
+            "html",
+            str(source),
+            str(output),
+        ],
+        check=True,
+    )
+
+    assert "must not execute" in (output / "index.html").read_text(encoding="utf-8")
 
 
 def _write_manifest(sources, notebooks, **settings):
@@ -243,16 +320,23 @@ def test_metadata_overrides_and_skipped_notebooks(workspace, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("enabled", "version_type", "use_artifacts"),
-    [("", "branch", False), ("1", "external", False), ("1", "branch", True)],
+    ("version", "version_type", "use_artifacts"),
+    [
+        ("prerelease", "branch", False),
+        ("stable", "branch", False),
+        ("42", "external", False),
+        ("42", "external", True),
+        ("latest", "branch", False),
+        ("latest", "branch", True),
+    ],
 )
-def test_rtd_commands_select_the_build_mode(enabled, version_type, use_artifacts):
+def test_rtd_commands_select_the_build_mode(version, version_type, use_artifacts):
     root = Path(__file__).resolve().parents[2]
     config = yaml.safe_load((root / ".readthedocs.yaml").read_text())
     commands = config["build"]["jobs"]["build"]["html"]
     env = {
         **os.environ,
-        "SCPY_RTD_DOCS_ARTIFACTS": enabled,
+        "READTHEDOCS_VERSION": version,
         "READTHEDOCS_VERSION_TYPE": version_type,
         "SCPY_RTD_GITHUB_RESULTS": "",
     }
@@ -275,6 +359,11 @@ def test_rtd_commands_select_the_build_mode(enabled, version_type, use_artifacts
         for command in commands
     ]
     selected = [command for command in selected if command]
+    if version_type == "external" or (version == "latest" and not use_artifacts):
+        assert selected == [
+            "-u docs/make.py html --no-exec --warning-is-error --no-data -j auto",
+        ]
+        return
     if use_artifacts:
         assert selected == ["-u -m docs.rtd_build"]
         return

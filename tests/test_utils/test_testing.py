@@ -4,12 +4,42 @@
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
 import copy
+import warnings
 
 import pytest
 
 from spectrochempy.core.dataset.basearrays.ndarray import NDArray
 from spectrochempy.core.units import ur
 from spectrochempy.utils import testing
+
+
+def test_catch_warnings_restores_nested_capture():
+    with testing.catch_warnings() as outer:
+        warnings.warn("outer before", UserWarning, stacklevel=1)
+        with testing.catch_warnings() as inner:
+            warnings.warn("inner", UserWarning, stacklevel=1)
+        warnings.warn("outer after", UserWarning, stacklevel=1)
+
+    assert [str(warning.message) for warning in inner] == ["inner"]
+    assert [str(warning.message) for warning in outer] == [
+        "outer before",
+        "outer after",
+    ]
+
+
+def test_catch_warnings_restores_capture_after_exception():
+    def warn_then_raise():
+        with testing.catch_warnings():
+            warnings.warn("inner", UserWarning, stacklevel=1)
+            raise RuntimeError("expected")
+
+    with warnings.catch_warnings(record=True) as outer:
+        warnings.simplefilter("always")
+        with pytest.raises(RuntimeError, match="expected"):
+            warn_then_raise()
+        warnings.warn("outer", UserWarning, stacklevel=1)
+
+    assert [str(warning.message) for warning in outer] == ["outer"]
 
 
 @pytest.mark.data
@@ -144,6 +174,7 @@ def test_compare_dataset(IR_dataset_1D):
     # Test data_only parameter
     nd6 = nd1.copy()
     nd6.title = "different_title"
+    nd6.units = None
     nd6.units = "km"
     with testing.raises(AssertionError):
         testing.assert_dataset_equal(nd1, nd6)

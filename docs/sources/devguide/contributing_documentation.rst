@@ -341,11 +341,19 @@ users may point ``SCPY_CORN_DATA`` and ``SCPY_CORN_ZIP`` to their real Corn file
 Readers, executable examples and tutorials use the same processing paths with
 either input; real-Corn checksums and scientific reference results are unchanged.
 
-Production uses native RTD execution: notebooks are preexecuted on RTD before
-the HTML render. The documentation artifact workflow is disabled in GitHub,
-and its source only accepts manual dispatch for future experiments. It is
-not a prerequisite for publishing the documentation. If explicitly re-enabled,
-its tutorial and gallery jobs check out the workflow commit.
+Pull requests validate the Sphinx site and API reference without running the
+tutorial notebooks or gallery scripts. Changes to executable documentation
+trigger the complete validation on GitHub Actions. Add the ``docs-full`` label
+to request the complete validation on any pull request. Use it when a Core or
+plugin change can affect examples or tutorials whose sources are unchanged.
+Check the gallery, tutorial and integrated Sphinx jobs, and record the result
+in the PR checklist. The label also applies to subsequent commits until removed.
+Read the Docs pull request previews render without execution.
+
+The Documentation artifact prototype workflow executes the tutorials and
+gallery nightly on the default branch and on manual dispatch. Read the Docs
+can publish these results for the matching master commit. The release
+documentation channels continue to execute notebooks and examples on RTD.
 The tutorial job saves executed notebooks. The gallery job saves generated
 reStructuredText, figures, thumbnails, downloads, and API backreferences.
 The final job checks the commit and file hashes of both artifacts before

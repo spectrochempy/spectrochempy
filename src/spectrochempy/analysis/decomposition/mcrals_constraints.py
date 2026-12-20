@@ -31,17 +31,12 @@ against this set.
 
 Example::
 
-    from spectrochempy import NonNegative, Closure, Monotonic, ModelProfile
+    from spectrochempy.analysis.constraints import Closure, Monotonic, NonNegative
 
     constraints = [
         NonNegative("C"),
         Closure("C"),
         Monotonic("C", "increasing", components=[0]),
-        ModelProfile(
-            "C",
-            components=[0, 1],
-            model=my_model,
-        ),
     ]
 
 Not all constraints are connected to the engine yet.  The following are
@@ -52,7 +47,7 @@ enforced during :meth:`MCRALS.fit`:
 - :class:`Unimodal` — ``"C"`` and ``"St"``
 - :class:`Monotonic` — ``"C"`` only
 - :class:`ComponentPresence` — ``"C"`` in vertically augmented data
-- :class:`Trilinear` — ``"St"`` in vertically augmented data
+- :class:`Trilinear` — ``"C"`` in vertically augmented data
 - :class:`ModelProfile` — ``"C"`` and ``"St"``
 
 The remaining constraint classes (:class:`ZeroRegion`, :class:`Selectivity`,
@@ -711,11 +706,8 @@ class Constraint:
 
     Notes
     -----
-    Constraint objects are *declarative*. They store the user intent
-    and validate it; they do not perform any numerical computation. The
-    actual enforcement (projection, regularised least squares, profile
-    generation, ...) is the responsibility of the internal ALS engine
-    and is added in subsequent PRs.
+    Constraint objects store and validate the user's settings.
+    During fitting, the ALS engine applies the constraints it supports.
 
     See Also
     --------
@@ -819,7 +811,7 @@ class NonNegative(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import NonNegative
+    >>> from spectrochempy.analysis.constraints import NonNegative
     >>> NonNegative("C")
     NonNegative(profile='C', components=None)
     >>> NonNegative("St", components=[0, 2])
@@ -846,14 +838,14 @@ class Closure(Constraint):
     """
     Closure (constant sum) constraint.
 
-    States that the selected components of a profile must sum to a
-    target value across the constrained axis (typically the
-    concentration rows summing to ``1.0``).
+    Fit the sum of the selected components to a target, typically a total
+    concentration of one per observation.
 
     Parameters
     ----------
     profile : str
-        ``"C"`` (concentrations) or ``"St"`` (spectra).
+        Use ``"C"`` for fitting. The constructor also accepts ``"St"``,
+        but ``MCRALS.fit`` supports this constraint only on concentrations.
     components : list[int], optional
         Component indices included in the closure. ``None`` (default)
         means "all components".
@@ -866,15 +858,17 @@ class Closure(Constraint):
         interpretation.
         Default is ``1.0``.
     method : str, optional
-        Closure enforcement method.  Must be ``"scaling"`` (rescale the
-        selected components to sum to the target while preserving their
-        relative proportions) or ``"constantSum"`` (add a constant offset
-        to each selected component so that the sum equals the target).
-        Default is ``"scaling"``.
+        With ``"scaling"`` (default), fit one multiplier per selected component
+        by least squares across observations. Individual row sums can differ
+        from their targets. With ``"constantSum"``, multiply the selected
+        components in each row by the target divided by their sum. For a
+        nonzero sum this enforces the target while preserving the proportions
+        within the row, as in the equality closure of MCR-ALS 2.0. A zero
+        sum stays zero.
 
     Examples
     --------
-    >>> from spectrochempy import Closure
+    >>> from spectrochempy.analysis.constraints import Closure
     >>> Closure("C")
     Closure(profile='C', components=None, target=1.0)
     >>> Closure("C", components=[0, 1], target=100.0)
@@ -947,9 +941,8 @@ class Unimodal(Constraint):
     """
     Unimodality constraint.
 
-    States that each selected component has a single maximum along the
-    constrained axis. Useful for chromatographic / kinetic profiles
-    where one peak is expected per chemical species.
+    Use when a selected concentration or spectral profile is expected to have
+    one peak along the constrained axis.
 
     Parameters
     ----------
@@ -959,18 +952,20 @@ class Unimodal(Constraint):
         Component indices to which the constraint applies. ``None``
         (default) means "all components".
     tolerance : float, optional
-        Admissibility tolerance for the unimodality constraint.
-        Must be ``>= 1.0``.  ``1.0`` makes the constraint strict (every
-        decrease after the global maximum is a violation).  Values above
-        ``1.0`` allow small local reversals before enforcing a strict
-        decrease. Default is ``1.1``.
+        Must be at least ``1.0``. Moving outwards from the maximum on each side,
+        a point is corrected if it exceeds the preceding value times
+        ``tolerance``.
+        With ``1.0``, any outward increase triggers a correction. With the
+        default ``1.1``, successive small increases can accumulate because the
+        comparison uses the preceding point. The MCR-ALS 2.0 toolbox instead
+        compares with the lowest value encountered on that side.
     mod : str, optional
-        Unimodal modality: ``"strict"`` (single maximum, default) or
-        ``"smooth"`` (allow a flat-topped region).
+        How to correct a violation. ``"strict"`` (default) copies the preceding
+        value. ``"smooth"`` averages the two values and revisits the profile.
 
     Examples
     --------
-    >>> from spectrochempy import Unimodal
+    >>> from spectrochempy.analysis.constraints import Unimodal
     >>> Unimodal("C")
     Unimodal(profile='C', components=None, mod='strict')
     >>> Unimodal("St", components=[0], mod="smooth")
@@ -1026,7 +1021,8 @@ class Monotonic(Constraint):
     Parameters
     ----------
     profile : str
-        ``"C"`` (concentrations) or ``"St"`` (spectra).
+        Use ``"C"`` for fitting. The constructor also accepts ``"St"``,
+        but ``MCRALS.fit`` supports this constraint only on concentrations.
     direction : str
         Either ``"increasing"`` or ``"decreasing"``.
     components : list[int], optional
@@ -1040,7 +1036,7 @@ class Monotonic(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import Monotonic
+    >>> from spectrochempy.analysis.constraints import Monotonic
     >>> Monotonic("C", "increasing")
     Monotonic(profile='C', direction='increasing', components=None, tolerance=1.1)
     >>> Monotonic("C", "decreasing", components=[0], tolerance=1.0)
@@ -1096,6 +1092,9 @@ class ZeroRegion(Constraint):
     be absent before a given observation index or outside a given
     spectral window).
 
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
+
     Parameters
     ----------
     profile : str
@@ -1110,7 +1109,7 @@ class ZeroRegion(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import ZeroRegion
+    >>> from spectrochempy.analysis.constraints import ZeroRegion
     >>> ZeroRegion("C", region=(0, 5))
     ZeroRegion(profile='C', region=(0, 5), components=None)
     >>> ZeroRegion("St", region=(40, 60), components=[1])
@@ -1153,6 +1152,9 @@ class Selectivity(Constraint):
     workflows (e.g. one species dominates a portion of the elution
     window).
 
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
+
     Parameters
     ----------
     profile : str
@@ -1167,7 +1169,7 @@ class Selectivity(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import Selectivity
+    >>> from spectrochempy.analysis.constraints import Selectivity
     >>> Selectivity("C", region=(0, 5), component=0)
     Selectivity(profile='C', region=(0, 5), component=0)
     """
@@ -1211,22 +1213,22 @@ class FixedValues(Constraint):
     fixed values (e.g. a measured spectrum known to be noise-free, or a
     known concentration profile on a subset of observations).
 
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
+
     Parameters
     ----------
     profile : str
         ``"C"`` (concentrations) or ``"St"`` (spectra).
     values : array-like
-        The fixed values to impose. The shape must be compatible with
-        the constrained profile subset at enforcement time (validated
-        lazily; the skeleton API does not know the number of components
-        or the data shape).
+        The fixed values for the selected components.
     components : list[int], optional
         Component indices to which the fixed values apply. ``None``
         (default) means "all components".
 
     Examples
     --------
-    >>> from spectrochempy import FixedValues
+    >>> from spectrochempy.analysis.constraints import FixedValues
     >>> FixedValues("St", values=[[0.1, 0.2], [0.3, 0.4]])
     FixedValues(profile='St', values=[[0.1, 0.2], [0.3, 0.4]], components=None)
     """
@@ -1281,9 +1283,10 @@ class ReferenceProfile(Constraint):
 
     States that a selected component profile must remain close to
     a known reference (e.g. a measured kinetic trace for concentrations,
-    or a pure-component spectrum measured independently). The actual
-    enforcement (projection vs. regularised least squares) is chosen by
-    the engine; this object only carries the intent.
+    or a pure-component spectrum measured independently).
+
+    The constructor validates this specification. Passing it to
+    ``MCRALS.fit`` raises ``NotImplementedError``.
 
     Parameters
     ----------
@@ -1296,7 +1299,7 @@ class ReferenceProfile(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import ReferenceProfile
+    >>> from spectrochempy.analysis.constraints import ReferenceProfile
     >>> ReferenceProfile("C", component=0, data=[0.1, 0.2, 0.7, 0.5])
     ReferenceProfile(profile='C', component=0, data=[0.1, 0.2, 0.7, 0.5])
     >>> ReferenceProfile("St", component=1, data=[0.1, 0.9, 0.5, 0.2])
@@ -1722,7 +1725,7 @@ class ModelProfile(Constraint):
 
     Examples
     --------
-    >>> from spectrochempy import ModelProfile
+    >>> from spectrochempy.analysis.constraints import ModelProfile
     >>> def my_model(C):
     ...     return C
     >>> ModelProfile("C", components=[0, 1], model=my_model)

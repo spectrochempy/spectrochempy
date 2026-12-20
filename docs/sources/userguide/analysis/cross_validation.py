@@ -46,6 +46,7 @@ band = scp.exp(
 )
 noise = scp.normal(scale=0.015, size=(sample.size, wavenumber.size), seed=7)
 X = concentration.reshape((sample.size, 1), dims=("y", "x")) * band + noise
+X.units = None
 X.units = "absorbance"
 X.title = "spectra"
 y = concentration.copy()
@@ -130,6 +131,17 @@ result.oof_predictions
 # scores is subject to selection bias; use a separate design, such as nested
 # cross-validation, when model selection itself must be evaluated.
 #
+# For unmasked data, folds run on plain arrays when the estimator is a
+# `PLSRegression`, or a `Pipeline` ending in `PLSRegression` whose other steps
+# are `CenterTransformer`, `AutoscaleTransformer`, `ParetoScaleTransformer`,
+# `RangeScaleTransformer` or `RobustScaleTransformer` along the observation
+# dimension, `SNVTransformer`, `NormalizeTransformer`, `MSCTransformer`,
+# `LogTransformer`, `SavGolTransformer` or `SpectralWindowTransformer`. Leading
+# steps that learn nothing from other spectra are applied once. Results are the
+# same up to floating-point rounding; other configurations, masked data and
+# `return_estimators=True` use the slower dataset-based execution. When a step
+# cannot run on arrays in its configuration, an information message names it.
+#
 # The real-data comparison below preserves the original two fixed models
 # and their shared folds. The
 # [short gallery example](../../gettingstarted/examples/gallery/auto_examples_analysis/b_crossdecomposition/plot_cross_validation.rst)
@@ -166,11 +178,11 @@ result.oof_predictions
 
 # %% tags=["requires-corn"]
 datasets = scp.read(
-    "https://www.eigenvector.com/data/Corn/corn.mat",
+    "https://eigenvector.com/wp-content/uploads/2019/06/corn.mat_.zip",
     merge=False,
 )
-corn_X = next(dataset for dataset in datasets if dataset.name == "m5spec").copy()
-properties = next(dataset for dataset in datasets if dataset.name == "propvals").copy()
+corn_X = datasets.select_by_name("m5spec").copy()
+properties = datasets.select_by_name("propvals").copy()
 corn_y = properties[:, "Moisture"].squeeze()
 
 # The ``corn.mat`` archive does not record whether the intensities are stored

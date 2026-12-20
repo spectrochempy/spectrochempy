@@ -58,7 +58,7 @@ import spectrochempy as scp
 # Source: [Multivariate Curve Resolution
 # Homepage](https://mcrals.wordpress.com/download/example-data-sets).
 # %%
-A = scp.read_matlab("matlabdata/als2004dataset.MAT")
+A = scp.matlab.read("matlabdata/als2004dataset.MAT")
 
 # %% [markdown]
 # The .mat file contains 6 matrices which are thus returned in A as a list of 6
@@ -242,8 +242,9 @@ scp.Meta(
 # same 99.9% variance threshold, as shown below. The masked interval (882 to
 # 1280 cm^-1) is dominated by a strongly saturated (truncated) detector
 # response: masking it removes a large, non-informative source of variance, so
-# the number of retained components decreases accordingly. The saturated band
-# is not chemically meaningful, so it must be excluded before the analysis.
+# the number of retained components decreases accordingly. The framework bands
+# have chemical meaning, but their truncated detector signal is unusable and
+# is excluded before this analysis.
 #
 # A variance threshold retains components until their cumulative explained
 # variance reaches the requested fraction. It is not the effective matrix

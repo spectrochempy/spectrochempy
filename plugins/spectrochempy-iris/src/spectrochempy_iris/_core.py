@@ -26,6 +26,7 @@ from spectrochempy.application.application import warning_
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.coordset import CoordSet
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.core.units import ur
 from spectrochempy.extern.traittypes import Array
 from spectrochempy.utils.constants import EPSILON
 from spectrochempy.utils.decorators import signature_has_configurable_traits
@@ -50,6 +51,7 @@ class IrisKernel(tr.HasTraits):
     function `K`\ ``(p, q)`` or a function returning a `~numpy.ndarray` can be passed.
     `p` and `q` contain the values of an external experimental variable and an internal
     physico-chemical parameter, respectively.
+
 
     Parameters
     ----------
@@ -246,6 +248,14 @@ class IrisKernel(tr.HasTraits):
                     # change default values and units
                     p.name = "time"
                     p.title = "$t$"
+                    if p.has_units and p.units != ur.s:
+                        try:
+                            p.to("s")
+                        except Exception as exc:
+                            raise TypeError(
+                                f"Provided units s do not match data units: {p.units}"
+                            ) from exc
+                    p.units = None
                     p.units = "s"
 
                 if K.lower() == "reactant-first-order":

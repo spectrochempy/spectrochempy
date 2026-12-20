@@ -68,6 +68,43 @@ rather than in the generated class summary. For example, ``dataset.savgol(...)``
 operation documented under :func:`savgol`; consult that function's reference
 for its parameters.
 
+Formatting array values
+-----------------------
+
+Use :meth:`NDDataset.to_string` or :meth:`Coord.to_string` to print values
+with a Python format specification. For example, after fitting an SVD model::
+
+    print("Explained variance:", svd.ev_ratio[:6].to_string(".3f"))
+    print("Cumulated:", svd.ev_cum[:6].to_string(".3f"))
+
+The ``.3f`` specification displays three decimal places, so small nonzero
+values can appear as ``0.000``. Use ``.3g`` for up to three significant digits
+or ``.3e`` for scientific notation with three decimal places. The method
+returns text and leaves the array unchanged. For example, format detected peak
+positions directly from their coordinate::
+
+    peak_positions = scp.Coord(
+        [2222.567, 2191.912], units="cm^-1", rounding=False
+    )
+    print("Peak positions / cm-1:", peak_positions.to_string(".1f"))
+
+To display the same formatted values as rich output in a notebook,
+embed the text in Markdown and pass it to :func:`reporting.as_markdown`::
+
+    values = svd.ev_ratio[:6].to_string(".3f")
+    scp.reporting.as_markdown(f"**Explained variance:** `{values}`")
+
+``as_markdown()`` displays the Markdown supplied to it. For a scientific
+report with dataset dimensions, coordinates and history, use
+:meth:`NDDataset.to_markdown_report`.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    NDDataset.to_string
+    Coord.to_string
+
 
 Coordinates-related objects
 ===========================
@@ -75,6 +112,9 @@ Coordinates-related objects
 `NDDataset` in `SpectroChemPy` in contrast to numpy nd-arrays can have coordinates for each dimension.
 The individual coordinates are represented by a specific object: `Coord`.
 All coordinates of a `NDDataset` are grouped in a particular object: `CoordSet`.
+
+Use :meth:`Coord.to_string` to format numeric coordinate values while
+preserving their units.
 
 .. autosummary::
     :nosignatures:
@@ -478,6 +518,7 @@ Scientific reporting
     :toctree: generated/
 
     reporting.FigureReference
+    reporting.as_markdown
     reporting.render_dataset_markdown
 
 
@@ -768,12 +809,20 @@ Integration
     :nosignatures:
     :toctree: generated/
 
+    integrate
     trapezoid
     simpson
     integrate_region
     integrate_regions
     RegionIntegrationResults
     RegionIntegrationResult
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+    :template: autosummary/result-class.rst
+
+    IntegrationResult
 
 
 Lineshape models
@@ -916,20 +965,25 @@ Multivariate Curve Resolution - Alternating Least Squares
 MCRALS Constraints
 ==================
 
-These public classes describe scientific prior knowledge about the
-concentration (``"C"``) or spectral (``"St"``) profiles estimated by
-:class:`MCRALS`. They form the foundation of the future constraint-based
-API for ``MCRALS`` and are currently declarative containers and
-validators only — they are not yet connected to the internal ALS
-constraint engine. See the project RFC for the planned migration path.
+Use ``scp.constraints`` to find the MCR-ALS profile constraint classes.
+Pass a list of instances to :class:`MCRALS` to apply prior knowledge during
+the fit. For example, to require non-negative concentrations and spectra::
 
-Import them from the :mod:`spectrochempy.analysis.constraints` submodule::
+    import spectrochempy as scp
+    constraints = scp.constraints
+    model = scp.MCRALS(constraints=[
+        constraints.NonNegative("C"),
+        constraints.NonNegative("St"),
+    ])
 
-    from spectrochempy.analysis import constraints
-
-    constraints.NonNegative("C")
-    constraints.Closure("C")
-    constraints.ReferenceProfile("St", component=0, data=reference)
+``NonNegative``, ``Unimodal`` and ``ModelProfile`` support concentrations
+(``"C"``) and spectra (``"St"``). ``Closure`` and ``Monotonic`` apply to
+concentrations. For vertically augmented data, ``ComponentPresence`` and
+``Trilinear`` constrain concentration profiles across blocks.
+The same classes are available from ``spectrochempy.analysis.constraints``.
+See the :doc:`MCR-ALS tutorial </userguide/analysis/mcr_als>` for worked examples.
+For bounds, fixed values and linked parameters in ``Optimize``, see
+the :doc:`Python fitting models guide </userguide/analysis/python_models>`.
 
 .. autosummary::
     :nosignatures:
@@ -937,13 +991,24 @@ Import them from the :mod:`spectrochempy.analysis.constraints` submodule::
 
     analysis.constraints.Constraint
     analysis.constraints.Closure
-    analysis.constraints.FixedValues
+    analysis.constraints.ComponentPresence
+    analysis.constraints.ModelProfile
     analysis.constraints.Monotonic
     analysis.constraints.NonNegative
-    analysis.constraints.ModelProfile
+    analysis.constraints.Trilinear
+    analysis.constraints.Unimodal
+
+The following classes validate their arguments at construction. If the
+constraint list contains one of them, ``MCRALS.fit`` raises
+``NotImplementedError``.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    analysis.constraints.FixedValues
     analysis.constraints.ReferenceProfile
     analysis.constraints.Selectivity
-    analysis.constraints.Unimodal
     analysis.constraints.ZeroRegion
 
 

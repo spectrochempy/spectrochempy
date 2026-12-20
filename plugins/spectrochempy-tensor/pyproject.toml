@@ -21,6 +21,9 @@ tensor = "spectrochempy_tensor:TensorPlugin"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+spectrochempy_tensor = ["_namespace.pyi", "py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

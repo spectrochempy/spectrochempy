@@ -3,10 +3,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -14,7 +12,6 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request
 from urllib.request import urlopen
-from zipfile import ZipFile
 
 from docs import rtd_transfer
 from docs.build_diagnostics import _diagnostics
@@ -55,7 +52,8 @@ def _find_artifacts(commit, token, unavailable):
     runs = [
         run
         for run in runs
-        if run["head_sha"] == commit and run["event"] in ("push", "workflow_dispatch")
+        if run["head_sha"] == commit
+        and run["event"] in ("push", "workflow_dispatch", "schedule")
     ]
     names = {f"docs-{kind}-{commit}": kind for kind in ci_artifacts.KINDS}
     for run in runs:
@@ -85,20 +83,8 @@ def _find_artifacts(commit, token, unavailable):
 
 
 def _download(artifact, token, destination):
-    archive = destination.with_suffix(".zip")
-    with (
-        urlopen(rtd_transfer.storage_url(artifact["transfer_url"]), timeout=60)
-        if "transfer_url" in artifact
-        else _request(f"artifacts/{int(artifact['id'])}/zip", token) as response,
-        archive.open("wb") as output,
-    ):
-        shutil.copyfileobj(response, output)
-    with archive.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if artifact.get("digest") != f"sha256:{digest}":
-        raise RuntimeError("GitHub Actions artifact ZIP checksum mismatch")
-    with ZipFile(archive) as bundle:
-        bundle.extractall(destination)
+    with _request(f"artifacts/{int(artifact['id'])}/zip", token) as response:
+        rtd_transfer.extract_verified(response, artifact["digest"], destination)
 
 
 def _render_from_actions(token):
@@ -148,19 +134,10 @@ def _render_from_actions(token):
 
 def _render_public_results():
     commit = ci_artifacts._commit()
-    selection = rtd_transfer.verified_inputs(commit)
-    if selection is None:
-        raise RuntimeError(
-            "No fresh GitHub download links are available for this revision"
-        )
-    run_id, artifacts = selection
-    with tempfile.TemporaryDirectory(prefix="scp-rtd-results-") as directory:
-        root = Path(directory)
-        for kind, artifact in artifacts.items():
-            with _phase(f"download and verify {kind} from GitHub run {run_id}"):
-                _download(artifact, None, root / kind)
-        with _phase(f"render prepared GitHub results from run {run_id}"):
-            ci_artifacts.render(root)
+    root = rtd_transfer.prepared_directory(commit)
+    if not root.is_dir():
+        raise RuntimeError(f"Missing locally prepared RTD inputs for {commit}")
+    ci_artifacts.render(root)
 
 
 def main():

@@ -21,9 +21,9 @@
 # [short example](../../gettingstarted/examples/gallery/auto_examples_analysis/a_decomposition/plot_mcrals_kinetics.rst)
 # focuses on the constrained fit and its rich result.
 #
-# With these retained settings, both fits reach their 50-iteration budget
-# without satisfying convergence. Inspect that status before interpreting
-# the resolved profiles or fitted rates; no budget or tolerance is adjusted here.
+# The soft fit retains its 50-iteration budget and does not converge with
+# these settings. The kinetic fit has a larger budget. Inspect each result's
+# convergence status before interpreting its profiles or fitted rates.
 
 # %% [raw] raw_mimetype="text/restructuredtext"
 #
@@ -36,8 +36,6 @@
 # Source: Biosystems Data Analysis Group, University of Amsterdam.
 
 # %%
-# sphinx_gallery_thumbnail_number = 6
-
 import spectrochempy as scp
 
 # %% [raw] raw_mimetype="text/restructuredtext"
@@ -58,18 +56,20 @@ ds = scp.matlab.read("matlabdata/METING9.MAT")
 scp.Meta(datasets={dataset.name: dataset.shape for dataset in ds})
 
 # %% [raw] raw_mimetype="text/restructuredtext"
-# We load the experimental spectra (in ``ds[1]``), add the ``y`` (time) and ``x``
+# We select the experimental spectra and time arrays by name, add the ``y`` (time) and ``x``
 # (wavelength) coordinates, and keep one spectrum out of 4:
 
 # %%
-D = scp.NDDataset(ds[1][:, 1:].T, dims=["y", "x"])
+time = ds.select_by_name("RelTime")
+signal = ds.select_by_name("x9b")
+D = scp.NDDataset(signal[:, 1:].T, dims=["y", "x"])
 # The time values stored in the file are in seconds since the start of the
 # reaction; converting them to minutes gives the ``y`` coordinate below.
-D.y = scp.Coord(ds[0].squeeze(), title="time") / 60
+D.y = scp.Coord(time.squeeze(), title="time") / 60
 D.y.units = "min"
-# The first column of ``ds[1]`` holds the wavelength axis of the UV-Vis spectra
+# The first column of ``signal`` holds the wavelength axis of the UV-Vis spectra
 # (in nm):
-D.x = scp.Coord(ds[1][:, 0].squeeze(), title="wavelength")
+D.x = scp.Coord(signal[:, 0].squeeze(), title="wavelength")
 D.x.units = "nm"
 D = D[::4]
 D
@@ -78,11 +78,24 @@ D
 _ = D.plot()
 
 # %% [raw] raw_mimetype="text/restructuredtext"
-# A first estimate of the concentrations can be obtained by EFA:
+# Each row of ``X`` is a time point and each column is a wavelength.
+# Inspect the variance captured by the first three principal components in
+# the selected wavelength interval. The reaction model supplies the choice
+# of three species.
+
+# %%
+X = D[:, 300.0:500.0]
+pca = scp.PCA(n_components=3)
+_ = pca.fit(X)
+pca.result.explained_variance_ratio
+
+# %% [markdown]
+# Fit EFA on the same matrix, in acquisition order. Its initial concentration
+# matrix `C0` has one row per time point and one column per component.
 
 # %%
 efa = scp.EFA()
-_ = efa.fit(D[:, 300.0:500.0])
+_ = efa.fit(X)
 efa.n_components = 3
 C0 = efa.transform()
 C0 = C0 / C0.max(dim="y") * 5.0
@@ -103,7 +116,7 @@ _ = mcr_1.St.plot()
 
 # %% [raw] raw_mimetype="text/restructuredtext"
 # Kinetic constraints can be added, i.e., imposing that the concentration profiles obey
-# a kinetic model. To do so we first define an ActionMAssKinetics object with
+# a kinetic model. To do so we first define an ActionMassKinetics object with
 # roughly estimated rate constants. Because the ``y`` time coordinate is in
 # minutes, these rate constants are expressed per minute (min\ :sup:`-1`):
 
@@ -127,11 +140,11 @@ _ = Ckin.T.plot(clear=False, cmap=None)
 # using the public ``ModelProfile`` constraint:
 
 # %%
-import spectrochempy.analysis.constraints as ct
+ct = scp.constraints
 
-X = D[:, 300.0:500.0]
 param_to_optimize = {"k[0]": 0.5, "k[1]": 0.05}
 mcr_2 = scp.MCRALS(
+    max_iter=600,
     constraints=[
         ct.ModelProfile(
             "C",
@@ -143,9 +156,27 @@ mcr_2 = scp.MCRALS(
                 "optimizer_kwargs": {"options": {"disp": False}},
             },
         )
-    ]
+    ],
 )
 
+# %% [markdown]
+# Here the kinetic model supplies initial concentrations. The rows of
+# `Ckin` must match the rows of `X`. Initial spectra have one row per
+# component and one column per wavelength. To reuse both profiles from the
+# soft fit, keep its component order and select the wavelengths in `X`.
+
+# %%
+Csoft = mcr_1.C
+St0 = mcr_1.St[:, 300.0:500.0]
+scp.Meta(data=X.shape, concentrations=Csoft.shape, spectra=St0.shape)
+
+# %% [markdown]
+# With both estimates available, the call would be `mcr_2.fit(X, (Csoft, St0))`.
+# Here we pass only the kinetic concentrations and let MCR-ALS estimate the
+# initial spectra. The [MCR-ALS guide](mcr_als.ipynb) compares the profiles
+# and reconstructions obtained by starting from EFA concentrations or pure spectra.
+
+# %%
 _ = mcr_2.fit(X, Ckin)
 mcr_2.result
 
@@ -153,7 +184,7 @@ mcr_2.result
 # Now, let's compare the concentration profile of the hard-soft modeling with
 # the previous one:
 
-# %%
+# %% tags=["nbsphinx-thumbnail"]
 _ = mcr_2.C.T.plot()
 _ = mcr_1.C_constrained.T.plot(clear=False, ls="--")
 

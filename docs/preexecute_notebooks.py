@@ -24,6 +24,13 @@ MANIFEST = BUILDDIR / "preexecuted-notebooks.json"
 SOURCES = DOCS / "sources"
 
 
+def read_unexecuted_notebook(source):
+    """Render a notebook without letting its metadata request execution."""
+    notebook = nbformat.reads(source, as_version=4)
+    notebook.metadata.setdefault("nbsphinx", {})["execute"] = "never"
+    return notebook
+
+
 def _report(message):
     sys.stdout.write(f"{message}\n")
     sys.stdout.flush()

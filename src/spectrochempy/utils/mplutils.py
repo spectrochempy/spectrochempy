@@ -18,6 +18,7 @@ Responsibilities:
 """
 
 from contextlib import suppress
+from contextvars import ContextVar
 from os import PathLike
 
 __all__ = [
@@ -28,6 +29,10 @@ __all__ = [
     "figure",  # backward compatibility
     "make_label",
 ]
+
+_preserve_save_warnings = ContextVar(
+    "spectrochempy_preserve_save_warnings", default=False
+)
 
 
 # ----------------------------------------------------------------------
@@ -516,6 +521,11 @@ def _save_figure(fig, output):
 
     try:
         fig.savefig(path, **savefig_options)
+    except Warning as exc:
+        if _preserve_save_warnings.get():
+            raise
+        message = f"Could not save the figure to '{path}': {exc}"
+        raise OSError(message) from exc
     except Exception as exc:
         message = f"Could not save the figure to '{path}': {exc}"
         error_type = type(exc) if isinstance(exc, OSError) else OSError
@@ -552,7 +562,7 @@ def _add_secondary_x(ax, secondary_x, *, parent=None):
     return ax
 
 
-def _finalize_plot(target, *, show=True, output=None):
+def _finalize_plot(target, *, show=True, output=None, preserve_warning_errors=False):
     """
     Shared final step of a plotting call: optional saving, then optional display.
 
@@ -572,7 +582,11 @@ def _finalize_plot(target, *, show=True, output=None):
         once the plot is complete - after all panels, legends, and colorbars.
     """
     if output is not None:
-        _save_figure(_resolve_save_figure(target), output)
+        token = _preserve_save_warnings.set(preserve_warning_errors)
+        try:
+            _save_figure(_resolve_save_figure(target), output)
+        finally:
+            _preserve_save_warnings.reset(token)
 
     _maybe_show(show)
 

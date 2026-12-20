@@ -510,7 +510,7 @@ def test_write_jcamp_link_uses_first_text_label_for_spectrum_titles(
     assert "?" in " ".join(blocks[1]["xydata"])
 
     back = scp.read_jcamp(path, sortbydate=False)
-    assert list(back.y.labels[1]) == expected_titles
+    assert list(back.y.labels[:, 1]) == expected_titles
     np.testing.assert_allclose(
         back.data,
         np.array([[1.0, 2.0, 3.0], [4.0, np.nan, 6.0]]),
@@ -553,7 +553,30 @@ def test_write_jcamp_link_uses_first_datetime_label(tmp_path):
     assert [block["TIME"] for block in blocks] == ["12:00:00", "13:01:00"]
 
     back = scp.read_jcamp(path, sortbydate=False)
-    assert list(back.y.labels[0]) == first_datetimes
+    assert list(back.y.labels[:, 0]) == first_datetimes
+
+
+@pytest.mark.parametrize("sortbydate", [False, True])
+def test_two_block_link_keeps_labels_with_spectra_on_reexport(tmp_path, sortbydate):
+    later = datetime(2024, 1, 2, 12, 0, tzinfo=UTC)
+    earlier = datetime(2024, 1, 1, 13, 0, tzinfo=UTC)
+    dataset = _linked_label_dataset([[later, "late"], [earlier, "early"]])
+    original = dataset.write_jcamp(tmp_path / "source.jdx", confirm=False)
+    readback = scp.read_jcamp(original, sortbydate=sortbydate)
+    second = readback.write_jcamp(tmp_path / "copy.jdx", confirm=False)
+    blocks = _parse_jcamp_blocks(second.read_text())
+
+    order = [1, 0] if sortbydate else [0, 1]
+    expected = dataset.y.labels[order]
+    np.testing.assert_array_equal(readback.y.labels, expected)
+    np.testing.assert_allclose(readback.data[:, 0], dataset.data[order, 0])
+    assert [b["TITLE"] for b in blocks] == list(expected[:, 1])
+    assert [b["LONGDATE"] for b in blocks] == [
+        d.strftime("%Y/%m/%d") for d in expected[:, 0]
+    ]
+    assert [b["TIME"] for b in blocks] == [
+        d.strftime("%H:%M:%S") for d in expected[:, 0]
+    ]
 
 
 def test_write_jcamp_link_uses_same_unit_policy_as_singletons(tmp_path):

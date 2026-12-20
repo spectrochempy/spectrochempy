@@ -21,7 +21,7 @@ import spectrochempy as scp
 # %%
 # Load and prepare an IR spectrum
 # --------------------------------
-nd = scp.read_omnic("irdata/nh4y-activation.spg")
+nd = scp.omnic.read("irdata/nh4y-activation.spg")
 
 # %%
 # Select the OH region and mask a noisy interval:

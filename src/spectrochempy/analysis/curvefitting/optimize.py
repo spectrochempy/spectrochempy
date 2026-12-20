@@ -1066,6 +1066,7 @@ class Optimize(DecompositionAnalysis):
         shared_parameters=None,
         model=None,
         params=None,
+        initial_params=None,
         parameters=None,
         linear_amplitudes=False,
         solver_options=None,
@@ -1099,7 +1100,7 @@ class Optimize(DecompositionAnalysis):
             and ``unit``. This option requires ``peaks``.
         model : Model, callable or str, optional
             A composable Model enables the canonical 1D fitting path, configured
-            with params. Untyped functions use numerical coordinates without
+            with initial_params. Untyped functions use numerical coordinates without
             rescaling. A complete Model input_units/output_unit contract instead
             converts explicit dataset units at the function boundary; every
             parameter then requires unit/backend_unit metadata and every free
@@ -1122,10 +1123,12 @@ class Optimize(DecompositionAnalysis):
             A scalar tau has a positive lower bound by default. Explicit bounds
             must also be positive. Named laws do not use ``linear_amplitudes``
             or ``solver_options``.
-        params : Parameters, optional
+        initial_params : Parameters, optional
             Initial configuration for a composable Model, copied on entry.
             Defaults to model.make_params(). Adjusted values are exposed through
-            result.fitted_parameters; params remains an initial configuration.
+            result.fitted_parameters; initial_params remains an initial configuration.
+        params : Parameters, optional
+            Compatibility alias for initial_params. Do not provide both.
         parameters : mapping, optional
             Named values for model. Each scalar is initially free. A definition
             can contain value, bounds, fixed, unit and a positive scale for free
@@ -1190,6 +1193,11 @@ class Optimize(DecompositionAnalysis):
 
         # call the super class for initialisation of the configuration parameters
         # to do before anything else!
+        if params is not None and initial_params is not None:
+            raise ValueError("Pass only one of initial_params and params")
+        if initial_params is not None:
+            params = initial_params
+
         self._continuous_definition = None
         self._initial_script = None
         self._script_kind = None
@@ -1475,6 +1483,7 @@ class Optimize(DecompositionAnalysis):
             for name in (
                 "model",
                 "params",
+                "initial_params",
                 "parameters",
                 "parameter_coordinates",
                 "solver_options",

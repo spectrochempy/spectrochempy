@@ -53,11 +53,15 @@ This module serves as the main entry point for the SpectroChemPy package, provid
 
 import lazy_loader as _lazy_loader
 
+from spectrochempy.lazyimport.root_symbols import _submodule_names
+
 # --------------------------------------------------------------------------------------
 # Lazy loading of sub-packages
 # --------------------------------------------------------------------------------------
 # Store the original __getattr__ and __dir__ from lazy_loader
-original_getattr, original_dir, *_ = _lazy_loader.attach_stub(__name__, __file__)
+original_getattr, original_dir, *_ = _lazy_loader.attach(
+    __name__, submodules=_submodule_names()
+)
 
 # Dictionary mapping top-level objects to their module paths
 
@@ -98,8 +102,7 @@ from spectrochempy.lazyimport.root_symbols import reserved_root_symbols
 
 def __dir__():
     names = set(original_dir()) if callable(original_dir) else set()
-    names.update(_PLOT_PROFILE_FUNCTIONS)
-    names.update(_io_namespace_names())
+    names.update(reserved_root_symbols())
     # Include already-discovered plugin readers, extensions, namespaces and
     # root exports without triggering entry-point scanning (dir() must be
     # side-effect free).  Plugin-provided names that collide with a reserved
@@ -122,12 +125,6 @@ def _namespace_names():
 
     names = set(KNOWN_PLUGIN_NAMESPACES) | set(EXPERIMENTAL_PLUGIN_NAMESPACES)
     return names - reserved_root_symbols()
-
-
-def _io_namespace_names():
-    from spectrochempy.core.io_namespaces import _CORE_IO_NAMESPACES
-
-    return set(_CORE_IO_NAMESPACES)
 
 
 def _extension_names():

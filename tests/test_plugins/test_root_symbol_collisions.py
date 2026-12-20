@@ -21,10 +21,13 @@ Two complementary guarantees are tested:
   access always resolves a public core symbol first.
 """
 
+import ast
+import os
 import subprocess
 import sys
 import textwrap
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -34,12 +37,15 @@ from spectrochempy.core.io_namespaces import _CORE_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import _PLUGIN_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import _REJECTED_IO_NAMESPACES
 from spectrochempy.core.io_namespaces import register_io_namespace
+from spectrochempy.lazyimport.api_methods import _LAZY_IMPORTS
+from spectrochempy.lazyimport.dataset_methods import _LAZY_DATASETS_IMPORTS
+from spectrochempy.lazyimport.plot_profile import _PLOT_PROFILE_FUNCTIONS
 from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
 
 
 def _fresh_interpreter(code: str) -> str:
     """Run *code* in a clean subprocess and return combined stdout+stderr."""
-    env = {"PYTHONPATH": ":".join(sys.path)}
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
@@ -171,6 +177,96 @@ def test_reserved_set_covers_plot_profiles():
     assert is_reserved_root_symbol("set_plot_profile")
 
 
+def test_root_stub_reexports_match_importable_core_exports():
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    reexports = {}
+    for node in ast.parse(stub.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                assert alias.name == alias.asname
+                assert alias.name not in reexports
+                reexports[alias.name] = f"spectrochempy.{node.module}"
+    assert reexports == _LAZY_IMPORTS | _PLOT_PROFILE_FUNCTIONS
+
+
+@pytest.mark.parametrize(
+    "namespace", ["carroucell", "iris", "nmr", "perkinelmer", "tensor"]
+)
+def test_root_stub_exposes_optional_namespace_without_reserving_it(namespace):
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    declarations = ast.parse(stub.read_text(encoding="utf-8")).body
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module == f"spectrochempy_{namespace}"
+        and any(
+            alias.name == "_namespace" and alias.asname == namespace
+            for alias in node.names
+        )
+        for node in declarations
+    )
+    assert not is_reserved_root_symbol(namespace)
+
+
+def test_root_stub_aliases_match_dataset_method_exports():
+    stub = Path(scp.__file__).with_suffix(".pyi")
+    methods = {}
+    for node in ast.parse(stub.read_text(encoding="utf-8")).body:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "NDDataset"
+        ):
+            (target,) = node.targets
+            assert isinstance(target, ast.Name)
+            assert target.id not in methods
+            methods[target.id] = node.value.attr
+    expected = (
+        _LAZY_DATASETS_IMPORTS.keys()
+        - _LAZY_IMPORTS.keys()
+        - _PLOT_PROFILE_FUNCTIONS.keys()
+    )
+    assert methods == {name: name for name in expected}
+    for name in methods:
+        assert getattr(scp, name) is getattr(scp.NDDataset, name)
+
+
+def test_dir_lists_lazy_core_symbols_without_loading():
+    code = textwrap.dedent(
+        """
+        import sys
+        import spectrochempy as scp
+        from spectrochempy.lazyimport.root_symbols import reserved_root_symbols
+
+        lazy_modules = {
+            "spectrochempy.analysis.decomposition.pca",
+            "spectrochempy.analysis.curvefitting.optimize",
+            "spectrochempy.analysis.peakfinding.peakfinding",
+        }
+        assert lazy_modules.isdisjoint(sys.modules)
+
+        def reject_discovery(*args, **kwargs):
+            raise AssertionError("dir(scp) triggered plugin discovery")
+
+        scp.plugin_manager.discover = reject_discovery
+        before = set(sys.modules)
+        names = set(dir(scp))
+        assert set(sys.modules) == before
+        assert {"PCA", "Optimize", "find_peaks"} <= names
+        assert reserved_root_symbols() <= names
+        assert "SpectroChemPyMagics" not in names
+        assert "PCA" not in vars(scp)
+        assert callable(scp.PCA)
+        assert callable(scp.Optimize)
+        assert callable(scp.find_peaks)
+        print("B16_OK")
+        """
+    )
+    output = _fresh_interpreter(code)
+    assert "B16_OK" in output, output
+
+
 def test_unrelated_name_not_reserved():
     assert not is_reserved_root_symbol("nmrtestanalysis")
 
@@ -235,15 +331,10 @@ def test_subprocess_integration_does_not_block_reader():
 # -----------------------------------------------------------------------------
 
 
-def test_dir_does_not_advertise_rejected_namespace(clean_plugin_namespaces):
+def test_dir_lists_core_function_after_rejecting_namespace(clean_plugin_namespaces):
     register_io_namespace("simpson", "nmr.read_simpson", plugin="nmr-test")
-    # `simpson` is a lazy top-level integration function (like `fft`/`smooth`)
-    # and, following the existing convention, is not advertised in ``dir()``.
-    # The essential invariant is that it resolves to the callable integration
-    # function and is never exposed as an ambiguous I/O namespace.
-    ns = getattr(scp, "simpson", None)
-    assert callable(ns)
-    assert not callable(getattr(ns, "read", None))
+    assert "simpson" in dir(scp)
+    assert scp.simpson.__module__ == "spectrochempy.analysis.integration.integrate"
 
 
 def test_dir_read_simpson_present():

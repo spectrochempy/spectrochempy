@@ -21,6 +21,7 @@ from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.readers.importer import Importer
 from spectrochempy.core.readers.importer import _importer_method
 from spectrochempy.core.readers.importer import _openfid
+from spectrochempy.core.units import ur
 from spectrochempy.utils._logging import warning_
 from spectrochempy.utils.exceptions import UnsupportedOriginError
 
@@ -529,12 +530,24 @@ def _english_dates():
         locale.setlocale(locale.LC_TIME, previous)
 
 
+def _relabel_legacy_units(array, units):
+    if array.has_units and array.units != ur.Unit(units):
+        try:
+            array.to(units)
+        except Exception as exc:
+            raise TypeError(
+                f"Provided units {units} do not match data units: {array.units}."
+            ) from exc
+        array.units = None
+    array.units = units
+
+
 def _add_omnic_info(dataset, **kwargs):
     # get the time and name
     name = desc = dataset.name
 
     # modify the dataset metadata
-    dataset.units = "absorbance"
+    _relabel_legacy_units(dataset, "absorbance")
     dataset.title = "absorbance"
     dataset.name = name
     dataset.description = f"Dataset from .csv file: {desc}\n"
@@ -542,7 +555,7 @@ def _add_omnic_info(dataset, **kwargs):
     dataset.origin = "omnic"
 
     # x axis
-    dataset.x.units = "cm^-1"
+    _relabel_legacy_units(dataset.x, "cm^-1")
 
     # y axis ?
     if "_" in name:
@@ -585,8 +598,8 @@ def _add_omnic_info(dataset, **kwargs):
 def _add_tga_info(dataset, **kwargs):
     # for TGA, some information are needed.
     # we add them here
-    dataset.x.units = "hour"
-    dataset.units = "percent"
+    _relabel_legacy_units(dataset.x, "hour")
+    _relabel_legacy_units(dataset, "percent")
     dataset.x.title = "time-on-stream"
     dataset.title = "mass change"
     dataset.origin = "tga"

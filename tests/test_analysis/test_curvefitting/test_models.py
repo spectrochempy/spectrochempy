@@ -505,6 +505,21 @@ class TestAsymmetricVoigt:
         assert plus[16] > plus[112]
         assert minus[16] < minus[112]
 
+    def test_script_template_produces_an_asymmetric_peak(self):
+        script = scp.asymmetricvoigtmodel.script % {
+            "id": 1,
+            "ampl": 1.0,
+            "pos": self.POS,
+            "width": 1.0,
+            "poslb": 1.0,
+            "poshb": 3.0,
+        }
+        x = scp.Coord(self.X)
+        data = scp.NDDataset(np.ones(x.size), coordset=[x])
+        fit = scp.Optimize(script=script, dry=True).fit(data)
+        peak = fit.result.components.data.squeeze()
+        assert peak[48] > peak[80]
+
     def test_optimize_dry_run_honours_negative_asym(self):
         x = scp.Coord(self.X, title="wavenumbers", units="cm^-1")
         Y = scp.gaussian(x, pos=self.POS, width=1.0, normalized=False)

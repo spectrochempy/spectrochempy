@@ -42,6 +42,7 @@ concurrency:
 
 jobs:
   classify-pr-scope:
+    if: github.repository == 'spectrochempy/spectrochempy' || github.event_name == 'workflow_dispatch'
     name: Classify PR scope
     runs-on: ubuntu-latest
     outputs:
@@ -89,6 +90,7 @@ jobs:
           PY
 
   detect-release-scope:
+    if: github.repository == 'spectrochempy/spectrochempy' || github.event_name == 'workflow_dispatch'
     name: Detect release scope
     runs-on: ubuntu-latest
     outputs:

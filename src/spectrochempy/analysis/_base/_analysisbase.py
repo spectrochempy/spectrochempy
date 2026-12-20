@@ -7,16 +7,21 @@
 
 import copy
 import warnings
+from collections import ChainMap
 from contextlib import suppress
+from threading import local
 from types import SimpleNamespace
 
 import numpy as np
 import traitlets as tr
+from pint.facets.nonmultiplicative.definitions import OffsetConverter
 from sklearn import linear_model
 
 from spectrochempy.application.application import app
 from spectrochempy.core.dataset.basearrays.ndarray import NDArray
 from spectrochempy.core.dataset.nddataset import NDDataset
+from spectrochempy.core.units import Quantity
+from spectrochempy.core.units import ur
 from spectrochempy.extern.traittypes import Array
 from spectrochempy.utils._estimator import parameter_values_equal
 from spectrochempy.utils.baseconfigurable import BaseConfigurable
@@ -27,6 +32,26 @@ from spectrochempy.utils.exceptions import NotFittedError
 from spectrochempy.utils.exceptions import SpectroChemPyError
 from spectrochempy.utils.meta import Meta
 from spectrochempy.utils.traits import NDDatasetType
+
+
+def _regression_interval_unit(unit):
+    """Return the unit of a difference in the fitted input scale."""
+    if unit is not None and len(unit._units) == 1:
+        name, exponent = next(iter(unit._units.items()))
+        definition = ur._units[name]
+        converter = definition.converter
+        if exponent == 1 and isinstance(converter, OffsetConverter):
+            return (Quantity(1, unit) - Quantity(0, unit)).units
+        if (
+            exponent == 1
+            and converter.is_logarithmic
+            and definition.reference != ur._units["decibel"].reference
+        ):
+            # A difference in dBm or dBW is measured in dB.
+            if converter.logbase == 10 and converter.logfactor == 10:
+                return ur.decibel
+            raise ValueError(f"Unknown logarithmic interval unit for {unit}")
+    return unit
 
 
 def _check_n_components(n_components):
@@ -1902,6 +1927,30 @@ class CrossDecompositionAnalysis(DecompositionAnalysis):
 # ======================================================================================
 # Base class LinearRegressionAnalysis
 # ======================================================================================
+class _EvaluationTraits(ChainMap):
+    """Route evaluation input writes locally and other writes to the model."""
+
+    inputs = frozenset(
+        {
+            "_X",
+            "_Y",
+            "_X_preprocessed",
+            "_Y_preprocessed",
+            "_X_original_ndim",
+            "_X_shape",
+            "_X_mask",
+            "_X_coordset",
+        }
+    )
+
+    def __setitem__(self, key, value):
+        local_values, fitted_values = self.maps
+        if key in self.inputs:
+            local_values[key] = value
+        else:
+            fitted_values[key] = value
+
+
 class LinearRegressionAnalysis(AnalysisConfigurable):
     _pipeline_contract_managed = True
 
@@ -1997,8 +2046,8 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         return self._linear_regression.fit(X, Y, sample_weight=sample_weight)
 
     @staticmethod
-    def _last_axis_dim_and_coord(dataset):
-        dim = dataset.dims[-1]
+    def _axis_dim_and_coord(dataset, axis=-1):
+        dim = dataset.dims[axis]
         coord = None
         coordset = dataset.coordset
         if coordset is not None:
@@ -2110,38 +2159,37 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         If multiple targets are passed during the fit (Y 2D), this is a 2D array of
         shape (:term:`n_targets`, :term:`n_features`), while if only one target
         is passed, this is a 1D array of length :term:`n_features`.
+        A single coefficient is returned as a scalar. For dataset inputs,
+        coefficients have units of Y divided by units of X, treating an
+        unspecified unit as dimensionless. Temperature and decibel-level slopes
+        use interval units (e.g. delta_degC or dB).
         """
+        units = None
+        if self._is_dataset:
+            units = _regression_interval_unit(self._Y.units)
+            predictor_unit = _regression_interval_unit(self._X.units)
+            if predictor_unit is not None:
+                units = predictor_unit**-1 if units is None else units / predictor_unit
+
         if self._linear_regression.coef_.size == 1:
-            # this is the result of the single equation, so only one value
-            # should be returned
-            if self._linear_regression.coef_.ndim == 0:
-                A = float(self._linear_regression.coef_)
-            else:
-                A = float(self._linear_regression.coef_[0])
-            if self._is_dataset and self._Y.has_units and self._X.has_units:
-                A = A * self._Y.units / self._X.units
+            A = float(self._linear_regression.coef_.item())
+            if units is not None:
+                A = Quantity(A, units)
         elif not self._is_dataset:
             A = self._linear_regression.coef_.copy()
         else:
-            unitsX = self._X.units if self._X.units is not None else 1.0
-            unitsY = self._Y.units if self._Y.units is not None else 1.0
-            if unitsX != 1 or unitsY != 1:
-                units = self._Y.units / self._X.units
-            else:
-                units = None
-
             A = type(self._X)(
                 data=self._linear_regression.coef_.copy(),
                 units=units,
                 title=f"{self._Y.title} / {self._X.title}",
-                history="Computed from the LSTSQ model",
+                history=f"Computed from the {type(self).__name__} model",
             )
-            feature_dim, feature_coord = self._last_axis_dim_and_coord(self._X)
+            feature_dim, feature_coord = self._axis_dim_and_coord(self._X)
             if A.ndim == 1:
                 dims = [feature_dim]
                 coords = [feature_coord]
             else:
-                target_dim, target_coord = self._last_axis_dim_and_coord(self._Y)
+                target_dim, target_coord = self._axis_dim_and_coord(self._Y)
                 dims = [target_dim, feature_dim]
                 if target_dim == feature_dim:
                     dims = list(A.dims)
@@ -2171,12 +2219,67 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
                 data=self._linear_regression.intercept_.copy(),
                 units=self._Y.units,
                 title=f"{self._Y.title} at origin",
-                history="Computed from the LSTSQ model",
+                history=f"Computed from the {type(self).__name__} model",
             )
-            target_dim, target_coord = self._last_axis_dim_and_coord(self._Y)
+            target_dim, target_coord = self._axis_dim_and_coord(self._Y)
             B.dims = [target_dim]
             B.set_coordset({target_dim: target_coord})
         return B
+
+    # Observers may hold the fitted instance directly (e.g. in a closure).
+    # Keep temporary storage on the synchronous evaluation stack, so deferred
+    # callbacks and concurrent predictions read the fitted inputs.
+    _evaluation_traits = local()
+
+    @property
+    def _trait_values(self):
+        evaluations = getattr(self._evaluation_traits, "values", None)
+        if evaluations is not None and id(self) in evaluations:
+            return evaluations[id(self)]
+        return self.__dict__["_trait_values"]
+
+    @_trait_values.setter
+    def _trait_values(self, values):
+        # Keep Traitlets' regular storage and serialization layout.
+        self.__dict__["_trait_values"] = values
+
+    def _has_custom_input_callbacks(self):
+        # The concrete estimators import this base class.
+        from spectrochempy.analysis.curvefitting import (  # noqa: PLC0415
+            linearregression,
+        )
+
+        if type(self) not in (linearregression.LSTSQ, linearregression.NNLS):
+            return True
+        # Exact built-in classes may still have per-instance observers.
+        return self._trait_notifiers != {
+            tr.All: {"change": [BaseConfigurable._anytrait_changed]},
+            "config": {"change": [BaseConfigurable._config_changed]},
+            "_X": {"change": [BaseConfigurable._preprocess_as_X_changed]},
+            "_Y": {"change": [LinearRegressionAnalysis._preprocess_as_Y_changed]},
+        }
+
+    def _evaluation_inputs(self, X, Y=None):
+        """Apply fit-time validators and preprocessing to evaluation inputs."""
+        if X is None and Y is None:
+            return self._X, self._X_preprocessed, self._Y_preprocessed
+
+        previous = getattr(self._evaluation_traits, "values", {})
+        traits = _EvaluationTraits({}, self._trait_values)
+        # Built-in callbacks replace the preprocessing arrays. User callbacks
+        # can instead write into an existing buffer, including the other input.
+        if self._has_custom_input_callbacks():
+            for name in ("_X_preprocessed", "_Y_preprocessed"):
+                traits[name] = traits[name].copy()
+        self._evaluation_traits.values = {**previous, id(self): traits}
+        try:
+            if X is not None:
+                self._X = X
+            if Y is not None:
+                self._Y = Y
+            return self._X, self._X_preprocessed, self._Y_preprocessed
+        finally:
+            self._evaluation_traits.values = previous
 
     def predict(self, X=None):
         r"""
@@ -2196,24 +2299,24 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         if not self._fitted:
             raise NotFittedError()
 
-        # Fire the validation and preprocessing
-        if X is not None:
-            # _is_dataset = hasattr(X, "_implements") and X._implements("NDDataset")
-            self._X = X
-
-        # Get the processed ndarray data
-        newX = self._X_preprocessed
-
-        predicted = self._linear_regression.predict(newX)
+        predictors, preprocessed, _ = self._evaluation_inputs(X)
+        predicted = self._linear_regression.predict(preprocessed)
 
         if self._is_dataset:
+            coords = self._Y.coordset
+            if X is not None:
+                _, observations = self._axis_dim_and_coord(predictors, 0)
+                coords = [observations]
+                if self._Y.ndim == 2:
+                    _, targets = self._axis_dim_and_coord(self._Y)
+                    coords.append(targets)
             predicted = type(self._X)(
                 predicted,
-                coordset=self._Y.coordset,
+                coordset=coords,
                 dims=self._Y._dims,
                 units=self._Y.units,
                 title=self._Y.title,
-                history="Computed from a LSTSQ model",
+                history=f"Computed from a {type(self).__name__} model",
             )
 
         return predicted
@@ -2251,12 +2354,9 @@ class LinearRegressionAnalysis(AnalysisConfigurable):
         if not self._fitted:
             raise NotFittedError()
 
-        # Fire the validation and preprocessing
-        self._X = X if X is not None else self.X
-        self._Y = Y if X is not None else self.Y
-
-        # Get the processed ndarray data
-        newX = self._X_preprocessed
-        newY = self._Y_preprocessed
-
-        return self._linear_regression.score(newX, newY, sample_weight=sample_weight)
+        _, predictors, targets = self._evaluation_inputs(X, Y)
+        return self._linear_regression.score(
+            predictors,
+            targets,
+            sample_weight=sample_weight,
+        )

@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib
+import threading
 from contextlib import redirect_stderr
 from io import BytesIO
 from io import StringIO
@@ -182,7 +183,7 @@ def test_selects_both_artifacts_from_one_successful_run(monkeypatch):
         {"id": 1, "head_sha": "b" * 40, "event": "push"},
         {"id": 2, "head_sha": commit, "event": "push"},
         {"id": 3, "head_sha": commit, "event": "push"},
-        {"id": 4, "head_sha": commit, "event": "workflow_dispatch"},
+        {"id": 4, "head_sha": commit, "event": "schedule"},
     ]
     for run in runs:
         run.update(status="completed", conclusion="success")
@@ -389,26 +390,29 @@ def test_gallery_failure_traceback_escapes_captured_stderr(
     assert captured.getvalue() == ""
 
 
-def test_watchdog_is_cancelled_after_failure(monkeypatch):
+def test_watchdog_reports_and_stops_after_failure(monkeypatch, capfd):
     from docs import build_diagnostics as diagnostics
 
-    calls = []
-    monkeypatch.setattr(
-        diagnostics.faulthandler,
-        "dump_traceback_later",
-        lambda delay, **kwargs: calls.append((delay, kwargs)),
-    )
-    monkeypatch.setattr(
-        diagnostics.faulthandler,
-        "cancel_dump_traceback_later",
-        lambda: calls.append("cancel"),
-    )
-    with pytest.raises(RuntimeError), diagnostics._diagnostics():
-        raise RuntimeError("test")
-    assert calls == [
-        (120, {"repeat": True, "file": diagnostics.sys.__stderr__}),
-        "cancel",
-    ]
+    reported = threading.Event()
+    workers = []
+
+    def dump(*, file, all_threads):
+        workers.append((threading.current_thread(), file, all_threads))
+        reported.set()
+
+    monkeypatch.setattr(diagnostics.faulthandler, "dump_traceback", dump)
+    with (
+        pytest.raises(RuntimeError, match="sentinel"),
+        diagnostics._diagnostics(interval=0.01),
+    ):
+        assert reported.wait(5)
+        raise RuntimeError("sentinel")
+
+    assert "Still running" in capfd.readouterr().err
+    for worker, stream, all_threads in workers:
+        assert stream is diagnostics.sys.__stderr__
+        assert all_threads
+        assert not worker.is_alive()
 
 
 def test_public_mode_does_not_require_or_retain_github_credentials(monkeypatch):
@@ -424,3 +428,20 @@ def test_public_mode_does_not_require_or_retain_github_credentials(monkeypatch):
     monkeypatch.setattr(rtd_build, "_render_public_results", render)
     rtd_build.main()
     assert called == [True]
+
+
+def test_public_render_uses_local_inputs_after_links_expire(tmp_path, monkeypatch):
+    transfer = rtd_build.rtd_transfer
+    monkeypatch.setattr(rtd_build.ci_artifacts, "_commit", lambda: "commit")
+    root = tmp_path / "commit"
+    root.mkdir()
+    monkeypatch.setattr(
+        transfer, "prepared_directory", lambda commit: tmp_path / commit
+    )
+    monkeypatch.setattr(
+        transfer, "verified_inputs", lambda *_: pytest.fail("unexpected network lookup")
+    )
+    rendered = []
+    monkeypatch.setattr(rtd_build.ci_artifacts, "render", rendered.append)
+    rtd_build._render_public_results()
+    assert rendered == [root]

@@ -7,9 +7,19 @@
 
 import argparse
 import os
+import runpy
 from pathlib import Path
 
 excluded_packages = ["examples", "ci", "data", "lazyimport"]
+# These optional packages provide their own namespace stubs. Absolute imports
+# keep the aliases out of the runtime lazy loader's list of core submodules.
+_ROOT_PLUGIN_STUBS = {
+    "carroucell": "spectrochempy_carroucell",
+    "iris": "spectrochempy_iris",
+    "nmr": "spectrochempy_nmr",
+    "perkinelmer": "spectrochempy_perkinelmer",
+    "tensor": "spectrochempy_tensor",
+}
 
 
 def extract_copyright_header(file_path):
@@ -49,8 +59,10 @@ def check_and_update_init_py(package_path):
     with open(init_py_path) as f:
         content = f.read()
 
-    # Check if lazy_loader is already imported and attach_stub is used
-    if "import lazy_loader" in content and "attach_stub" in content:
+    # Keep packages that already configure their lazy loader.
+    if "import lazy_loader" in content and (
+        "attach_stub(" in content or "_lazy_loader.attach(" in content
+    ):
         return False  # Already using lazy loading, no update needed
 
     # Extract existing copyright header
@@ -114,6 +126,33 @@ def should_skip_package(package_path):
         return True
 
     return False
+
+
+def _root_stub_reexports(package_path):
+    """Render Core root exports without importing SpectroChemPy."""
+    registry = package_path / "lazyimport"
+    api = runpy.run_path(str(registry / "api_methods.py"))["_LAZY_IMPORTS"]
+    dataset_methods = runpy.run_path(str(registry / "dataset_methods.py"))[
+        "_LAZY_DATASETS_IMPORTS"
+    ]
+    profiles = runpy.run_path(str(registry / "plot_profile.py"))[
+        "_PLOT_PROFILE_FUNCTIONS"
+    ]
+    exports = sorted((api | profiles).items(), key=lambda item: (item[1], item[0]))
+    lines = []
+    for name, path in exports:
+        prefix = f"from .{path.removeprefix('spectrochempy.')} import "
+        alias = f"{name} as {name}"
+        if len(prefix + alias) <= 88:
+            lines.append(prefix + alias)
+        else:
+            lines.extend([prefix + "(", f"    {alias},", ")"])
+    lines.append("")
+    lines.extend(
+        f"{name} = NDDataset.{name}"
+        for name in sorted(dataset_methods.keys() - api.keys() - profiles.keys())
+    )
+    return lines
 
 
 def generate_init_pyi(package_path):
@@ -189,8 +228,9 @@ def generate_init_pyi(package_path):
         "__all__ = [",
     ]
 
+    plugin_stubs = _ROOT_PLUGIN_STUBS if package_path.name == "spectrochempy" else {}
     # Add modules to __all__
-    for module in modules:
+    for module in sorted([*modules, *plugin_stubs]):
         content.append(f'    "{module}",')
 
     content.append("]\n")
@@ -198,6 +238,15 @@ def generate_init_pyi(package_path):
     # Add import statements
     for module in modules:
         content.append(f"from . import {module}")
+
+    if package_path.name == "spectrochempy":
+        content.extend(["", *_root_stub_reexports(package_path)])
+        content.append("")
+        for namespace, package in plugin_stubs.items():
+            content.append(
+                f"from {package} import _namespace as {namespace}"
+                "  # type: ignore[import-not-found]"
+            )
 
     # Write the file
     with open(init_pyi_path, "w") as f:

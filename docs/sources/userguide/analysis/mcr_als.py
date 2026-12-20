@@ -131,9 +131,8 @@ _ = pca.plot_scree()
 # last observation and extending progressively towards the beginning.
 #
 # The evolution of the significant eigenvalues reflects changes in the local
-# rank of the system. It reveals where chemical components enter and leave the
-# observation window, providing both an estimate of the number of components
-# and approximate bounds for their elution regions.
+# rank of the sampled submatrices. Changes can inform an estimate of component
+# number and elution regions, but do not by themselves identify species.
 
 # %%
 efa = scp.EFA()
@@ -145,14 +144,14 @@ _ = scp.log10(efa.b_ev.clip(1e-4)).T.plot(clear=False, color="limegreen")
 
 # %% [markdown]
 # Four eigenvalues rise clearly above the noise floor.  The forward curve
-# (blue) for each component marks its emergence; the backward curve (green)
-# marks its decline.  The zone where the $k$-th forward curve separates
-# from the noise is the elution window of component $k$.
+# (blue) and backward curve (green) indicate rank changes in growing subsets.
+# Their separation from the noise suggests possible component boundaries, but
+# cannot directly assign an individual curve or window to a species.
 #
-# From these windows, EFA constructs approximate concentration profiles that
-# describe where each component is present along the chromatogram. Although
-# these profiles are only estimates, they provide, in this case, an excellent
-# initialization for MCR-ALS.
+# EFA constructs approximate concentration profiles by taking the pointwise
+# minimum of paired forward and backward eigenvalue curves. These profiles
+# provide an initialization for MCR-ALS in this example; they are not direct
+# measurements of component concentrations.
 
 # %%
 efa.n_components = 4
@@ -231,7 +230,7 @@ mcr_s.result
 # Now run MCR-ALS with the EFA profiles as the initial estimate of $C$,
 # instead of supplying the pure spectra as the initial estimate of $S^T$.
 # %%
-mcr_c = scp.MCRALS()
+mcr_c = scp.MCRALS(max_iter=100)
 _ = mcr_c.fit(X, C0)
 mcr_c.result
 
@@ -252,9 +251,8 @@ _ = mcr_c.plot_merit(offset=5, title="Reconstruction with EFA initialization")
 _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initialization")
 
 # %% [markdown]
-# With the current default budget of 50 iterations, the EFA-initialized
-# fit has not reached its convergence criterion. Its result exposes this
-# status; comparable residuals in the merit plots do not establish convergence.
+# Inspect the EFA-initialized fit's convergence status in its result;
+# comparable residuals in the merit plots alone do not establish convergence.
 # The reconstructed matrices are nevertheless similar in this example. This indicates that the bilinear model describes the experimental
 # data consistently, regardless of whether the initial estimate is supplied
 # for $C$ or for $S^T$.
@@ -274,8 +272,8 @@ _ = mcr_s.plot_merit(offset=5, title="Reconstruction with pure spectra initializ
 # different distributions of variance between components while producing
 # nearly identical reconstructions of the experimental data. This behaviour is
 # typical of bilinear inverse problems and illustrates why chemically
-# meaningful constraints are often essential to obtain a unique and
-# interpretable solution.
+# meaningful constraints can reduce ambiguity, without guaranteeing a unique
+# solution.
 #
 
 # %% [markdown]
@@ -345,7 +343,7 @@ _ = mcr_nc.C.T.plot(title="Non-constrained concentration profiles")
 # This approach is computationally inexpensive. Here we demonstrate this
 # for concentrations:
 # %%
-from spectrochempy.analysis import constraints as ct
+ct = scp.constraints
 
 mcr_nn = scp.MCRALS(constraints=[ct.NonNegative("C")])
 _ = mcr_nn.fit(X, C0)
@@ -373,8 +371,6 @@ _ = mcr_nn.C.T.plot(title="Non-negative concentration profiles (projection)")
 #
 # Here we demonstrate the `nnls` solver for concentrations:
 # %%
-from spectrochempy.analysis import constraints as ct
-
 mcr_nnl = scp.MCRALS(solver_C="nnls", constraints=[])
 
 _ = mcr_nnl.fit(X, C0)
@@ -423,11 +419,16 @@ mcr = scp.MCRALS(
 # %% [markdown]
 # #### `Unimodality`
 #
-# In chromatography or kinetics each concentration profile typically has a single maximum.
+# Use unimodality when you expect a component to have a single peak. Starting
+# at the maximum, SpectroChemPy checks neighbouring points on each side. With
+# the default tolerance of 1.1, a tail such as `20, 10, 10.5, 11, 11.5`
+# passes because each rise is within 10% of the preceding value. The MCR-ALS
+# 2.0 toolbox compares with the lowest value reached (10 here), so it corrects
+# 11.5. Use `tolerance=1.0` to correct every outward rise.
 
 # %%
-_ = ct.Unimodal("C", mod="strict")  # strict single maximum (default)
-_ = ct.Unimodal("C", mod="smooth")  # allows a flat-topped region
+_ = ct.Unimodal("C", mod="strict")  # copy the preceding value on a violation (default)
+_ = ct.Unimodal("C", mod="smooth")  # average the two values on a violation
 _ = ct.Unimodal("C", tolerance=1.0)  # no allowance for local violations
 
 # %% [markdown]
@@ -448,11 +449,14 @@ _ = ct.Unimodal("St", components=[1])  # only the second component
 # %% [markdown]
 # #### `Closure`
 #
-# Useful when the total concentration of the mixture is known.
+# Use closure when the total concentration is known. The default method fits
+# one multiplier per component across observations, so individual row sums may
+# differ from the target. For an exact total in each row with a nonzero sum,
+# choose `method="constantSum"`.
 
 # %%
-_ = ct.Closure("C")  # rows sum to 1.0
-_ = ct.Closure("C", target=100.0)  # custom constant sum
+_ = ct.Closure("C")  # least-squares target of 1.0
+_ = ct.Closure("C", method="constantSum", target=100.0)  # row-wise rescaling
 _ = ct.Closure("C", target=[1.0, 0.9, 0.8])  # per-row targets
 
 # %% [markdown]
@@ -719,7 +723,7 @@ _ = mcr_h.fit([X_uv, X_cd], C0, augmentation="horizontal")
 mcr_h.result
 
 # %% [markdown]
-# This illustrative fit also reaches its 50-iteration budget without
+# This illustrative fit reaches its 50-iteration budget without
 # satisfying the convergence criteria. Inspect the result before interpreting
 # the resolved profiles; the budget and constraints have not been adjusted here.
 #

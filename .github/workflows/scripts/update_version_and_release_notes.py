@@ -331,15 +331,29 @@ def _make_cumulative_release_notes(revision, current_notes):
         kind = "development version"
     else:
         kind = "release candidate" if parsed.is_prerelease else "stable release"
-    parts = [
-        header,
-        marker,
-        (
+    parts = [header, marker]
+    if parsed.is_prerelease:
+        parts.append(
             f"This {kind} consolidates the changes published during the "
             f"release-candidate cycle{' (' + candidates + ')' if candidates else ''} "
             "and any changes made after the last candidate."
-        ),
-    ]
+        )
+    else:
+        # Candidate archives can contain chronological headings inside an
+        # already themed section. Collect those entries in one neutral group,
+        # without implying they belong to the preceding thematic subsection.
+        heading = re.compile(
+            r"(?m)^(?:Additional changes in \d+\.\d+\.\d+(?:rc\d+)?|Other changes)\n\^{3,}\n+"
+        )
+        for title in section_order:
+            body = "\n\n".join(combined[title])
+            chunks = heading.split(body)
+            if len(chunks) > 1:
+                combined[title] = [
+                    chunks[0].rstrip(),
+                    "Other changes\n^^^^^^^^^^^^^\n\n"
+                    + "\n\n".join(chunk.strip() for chunk in chunks[1:]),
+                ]
     for title in section_order:
         parts.extend(
             [

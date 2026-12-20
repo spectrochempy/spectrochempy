@@ -2,21 +2,71 @@ name: Documentation artifact prototype
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * *"
   push:
     branches: [master]
+  release:
+    types: [published]
   pull_request:
     branches: [master]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Select documentation build
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'docs-full') &&
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'spectrochempy-v')) &&
+      (github.event_name != 'push' ||
+       (github.repository == 'spectrochempy/spectrochempy' &&
+        vars.RTD_DIRECT_UPLOAD_PROJECT != '' &&
+        contains(fromJSON(vars.RTD_DIRECT_UPLOAD_CHANNELS || '[]'), 'latest'))) &&
+      (github.event_name != 'release' ||
+       (github.repository == 'spectrochempy/spectrochempy' &&
+        vars.RTD_DIRECT_UPLOAD_PROJECT != '' &&
+        contains(fromJSON(vars.RTD_DIRECT_UPLOAD_CHANNELS || '[]'),
+                 github.event.release.prerelease && 'prerelease' || 'stable')))
+    runs-on: ubuntu-24.04
+    outputs:
+      execute: ${{ steps.scope.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate published release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python .github/workflows/scripts/release_version.py published-event "$GITHUB_EVENT_PATH"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/live-release.json"
+          python .github/workflows/scripts/release_version.py published-event \
+            "$GITHUB_EVENT_PATH" --live "$RUNNER_TEMP/live-release.json"
+      - id: scope
+        env:
+          FULL_DOCS: ${{ contains(github.event.pull_request.labels.*.name, 'docs-full') }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          execute=true
+          if [[ "$EVENT" == pull_request && "$FULL_DOCS" != true ]]; then
+            execute=$(bash .github/workflows/scripts/docs_execution_scope.sh "$BASE" "$HEAD")
+          fi
+          echo "execute=$execute" >> "$GITHUB_OUTPUT"
+
   execute:
+    needs: scope
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.repository == 'spectrochempy/spectrochempy') ||
-      vars.RTD_RESULTS_PROJECT != ''
+      (github.repository == 'spectrochempy/spectrochempy' &&
+       needs.scope.outputs.execute == 'true')
     name: Execute ${{ matrix.kind }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -45,16 +95,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes pandoc
           python .github/actions/verified-pip/verified_pip.py
-          python -m pip install -e ".[docs,wavelets]"
+          if [[ "$GITHUB_REF" == refs/tags/spectrochempy-v* ]]; then
+            export READTHEDOCS_VERSION="${GITHUB_REF_NAME#spectrochempy-v}"
+          fi
+          python .github/workflows/scripts/rtd_core_install.py install
           python -m pip install "ipython==9.17.1" "jupyterlab==4.6.4" "notebook==7.6.3"
           names=$(python -m spectrochempy.ci.install_plugins --list-names)
           for name in $names; do
             python -m pip install --no-deps -e "plugins/$name"
           done
-          python -m pip install "spectrochempy-nmr>=0.2,<1" osqp scipy tensorly
+          python -m pip install -c build/rtd-core-constraints.txt "spectrochempy-nmr>=0.3,<1"
+          python -m pip install osqp scipy tensorly xlrd
+          python .github/workflows/scripts/rtd_core_install.py check
+          python -m pip check
           python -c 'from importlib.metadata import version; import spectrochempy as scp; assert callable(scp.nmr.read); print("NMR plugin", version("spectrochempy-nmr"))'
       - name: Prepare private Corn data
-        if: ${{ github.repository == 'spectrochempy/spectrochempy' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
+        if: ${{ github.repository == 'spectrochempy/spectrochempy' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'release') && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/spectrochempy-v')) }}
         uses: ./.github/actions/private-corn-data
         with:
           ssh-key: ${{ secrets.SCPY_CORN_DATA_SSH_KEY }}
@@ -77,6 +133,8 @@ jobs:
 
   render:
     name: Render integrated Sphinx site
+    env:
+      SCPY_DOCS_CONTEXT: ${{ github.event_name == 'pull_request' && 'preview' || (startsWith(github.ref, 'refs/tags/spectrochempy-v') && (contains(github.ref_name, 'rc') && 'prerelease' || 'stable')) || 'development' }}
     needs: execute
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -112,12 +170,39 @@ jobs:
       - name: Check integrated site entry points
         run: |
           test -s "$READTHEDOCS_OUTPUT/html/index.html"
+          test -s "$READTHEDOCS_OUTPUT/html/reference/index.html"
           test -s "$READTHEDOCS_OUTPUT/html/userguide/index.html"
           test -s "$READTHEDOCS_OUTPUT/html/userguide/plotting/plot_types.html"
           test -s "$READTHEDOCS_OUTPUT/html/gettingstarted/examples/index.html"
           test -s "$READTHEDOCS_OUTPUT/html/gettingstarted/examples/gallery/auto_examples_core/a_nddataset/plot_a_create_dataset.html"
           test -s "$READTHEDOCS_OUTPUT/html/objects.inv"
           python -m pytest --noconftest -o addopts= tests/test_docs/test_gallery_artifact.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs-html-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/docs-output/html
+          if-no-files-found: error
+          retention-days: 90
+
+  reference:
+    name: Build API reference without executing notebooks or examples
+    env:
+      SCPY_DOCS_CONTEXT: preview
+    needs: scope
+    if: needs.scope.outputs.execute == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - name: Build documentation and check API output
+        env:
+          READTHEDOCS_OUTPUT: ${{ runner.temp }}/docs-output
+        run: |
+          time python -u docs/make.py html --no-exec --no-data --warning-is-error -j auto
+          test -s "$READTHEDOCS_OUTPUT/html/reference/index.html"
+          test -s "$READTHEDOCS_OUTPUT/html/objects.inv"
       - uses: actions/upload-artifact@v7
         with:
           name: docs-html-${{ github.event.pull_request.head.sha || github.sha }}

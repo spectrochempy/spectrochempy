@@ -17,6 +17,18 @@ import pint
 # ======================================================================================
 # Warning subclasses
 # ======================================================================================
+class SpectroChemPyWarning(UserWarning):
+    """Base category for SpectroChemPy user warnings."""
+
+
+class SpectroChemPyImportWarning(SpectroChemPyWarning):
+    """Imported datasets could not be combined into one group."""
+
+    def __init__(self, message, *, origin=None):
+        super().__init__(message)
+        self.origin = origin
+
+
 class KeyErrorWarning(UserWarning):
     """Warning raised when an issue arise regarding units."""
 

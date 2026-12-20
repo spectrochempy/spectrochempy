@@ -43,6 +43,7 @@ from spectrochempy.utils._logging import warning_
 from spectrochempy.utils.exceptions import DimensionsCompatibilityError
 from spectrochempy.utils.exceptions import ProtocolError
 from spectrochempy.utils.exceptions import SpectroChemPyError
+from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
 from spectrochempy.utils.exceptions import UnsupportedOriginError
 from spectrochempy.utils.exceptions import WrongFileFormatError
 from spectrochempy.utils.file import check_filename_to_open
@@ -259,7 +260,7 @@ class Importer(HasTraits):
                 )
 
         datasets = []
-        files[key] = sorted(files[key])  # sort the files according their names
+        files[key] = sorted(files[key], key=str)
         for filename in files[key]:
             read_ = getattr(self, f"_read_{key[1:]}")
 
@@ -272,14 +273,15 @@ class Importer(HasTraits):
                 local_only = kwargs.get("local_only", False)
                 is_url = _is_url(filename)
 
-                # Given contents, existing local paths and errors already reported
+                # Explicit URLs, given contents, existing local paths and errors reported
                 # by a nested read cannot be found remotely: preserve the reader
                 # error instead of obscuring it with a remote download attempt.
                 # Only a missing file within an existing path of the data directory
                 # (partially downloaded test or plugin data) is looked for remotely.
                 local_path = None if is_url else pathclean(filename)
                 if (
-                    kwargs.get("content") is not None
+                    is_url
+                    or kwargs.get("content") is not None
                     or getattr(exc, "_scp_read_failure", False)
                     or (
                         local_path is not None
@@ -293,8 +295,8 @@ class Importer(HasTraits):
                     self._reraise_or_skip(filename, exc)
                     continue
 
-                # An explicitly local request or URL cannot use the fallback.
-                if is_url or local_only:
+                # An explicitly local request cannot use the fallback.
+                if local_only:
                     raise FileNotFoundError from exc
 
                 # else, we try on github
@@ -306,12 +308,6 @@ class Importer(HasTraits):
                         "the GitHub repository `spectrochempy_data`...",
                     )
                     dataset = _read_remote(self.objtype(), filename, **kwargs)
-
-                except FileNotFoundError as exc:
-                    raise (FileNotFoundError) from exc
-
-                except requests.RequestException as e:
-                    warning_(str(e))
 
                 except Exception as e:
                     self._reraise_or_skip(filename, e)
@@ -717,9 +713,10 @@ def _read_(*args, **kwargs):
 def _is_call_error(exc):
     # Errors on the requested protocol, origin or format, and the explicit opt-in
     # required for unsafe legacy files, are not skipped among several files.
-    # Neither are failures of scientific import validation in nested reads.
+    # Neither are scientific validation failures or warnings promoted to errors.
     return (
-        getattr(exc, "_scp_import_identity_failure", False)
+        isinstance(exc, Warning)
+        or getattr(exc, "_scp_import_identity_failure", False)
         or isinstance(
             exc, ProtocolError | UnsupportedOriginError | WrongFileFormatError
         )
@@ -802,20 +799,14 @@ def _get_url_content_and_save(url, dst, replace, read_only=False):
     if not replace and dst.exists():
         return None
 
-    try:
-        r = requests.get(url, allow_redirects=True, timeout=10)
+    r = requests.get(url, allow_redirects=True, timeout=10)
+    if r.status_code == 404:
+        raise FileNotFoundError(f"Not found locally or at url: {url}")
+    r.raise_for_status()
 
-        r.raise_for_status()
-
-        # write downloaded file
-        if not read_only:
-            _write_downloaded_file(r.content, dst)
-
-        # in all case return the content
-        return r.content
-
-    except OSError:
-        raise FileNotFoundError(f"Not found locally or at url: {url}") from None
+    if not read_only:
+        _write_downloaded_file(r.content, dst)
+    return r.content
 
 
 def _download_full_testdata_directory():
@@ -826,6 +817,7 @@ def _download_full_testdata_directory():
     url = "https://github.com/spectrochempy/spectrochempy_data/archive/refs/heads/master.zip"
 
     resp = requests.get(url, timeout=10)
+    resp.raise_for_status()
     zipfile = ZipFile(io.BytesIO(resp.content))
     files = [zipfile.open(file_name) for file_name in zipfile.namelist()]
 
@@ -850,6 +842,8 @@ def _download_from_github(path, dst, replace=False):
     # first determine if it is a directory
     r = requests.get(path + "/__index__", allow_redirects=True, timeout=10)
     index = None
+    if r.status_code != 404:
+        r.raise_for_status()
     if r.status_code == 200:
         index = yaml.safe_load(r.content)
 
@@ -1158,6 +1152,15 @@ def _import_merge_mismatch(first, second, identities):
     return None
 
 
+def _grouping_warning(datasets, reason):
+    origin = datasets[0].origin
+    if not all(ds.origin == origin for ds in datasets):
+        origin = None
+    return SpectroChemPyImportWarning(
+        "Imported datasets kept in separate groups: " + reason, origin=origin
+    )
+
+
 def _compatible_import_groups(datasets, identities, *, report=True):
     """Partition inputs without changing their spectral order or coordinates."""
     groups = []
@@ -1175,8 +1178,7 @@ def _compatible_import_groups(datasets, identities, *, report=True):
             groups.append([dataset])
     if report and len(groups) > 1:
         warn(
-            "Imported datasets kept in separate groups: " + "; ".join(sorted(reasons)),
-            UserWarning,
+            _grouping_warning(datasets, "; ".join(sorted(reasons))),
             stacklevel=3,
         )
     return groups
@@ -1280,8 +1282,7 @@ def merge_datasets(datasets, **kwargs):
             )
             if mismatch:
                 warn(
-                    "Imported datasets kept in separate groups: " + mismatch,
-                    UserWarning,
+                    _grouping_warning(datasets, mismatch),
                     stacklevel=2,
                 )
                 raise DimensionsCompatibilityError(mismatch)
@@ -1312,6 +1313,9 @@ def merge_datasets(datasets, **kwargs):
 
             return [dataset]
 
+        except Warning:
+            # Respect the caller's warning filters before trying smaller groups.
+            raise
         except Exception:  # noqa: S110
             pass  # warn(str(e), stacklevel=2)
 
@@ -1330,13 +1334,14 @@ def merge_datasets(datasets, **kwargs):
             shape_groups[shape].append(ds)
 
         # Try to merge each shape group
-        compatible_groups = [
-            compatible
-            for shape_group in shape_groups.values()
-            for compatible in _compatible_import_groups(
-                shape_group, identities, report=not kwargs.get("merge", False)
+        # A comprehension adds a frame on Python 3.11, shifting warning locations.
+        compatible_groups = []
+        for shape_group in shape_groups.values():
+            compatible_groups.extend(
+                _compatible_import_groups(
+                    shape_group, identities, report=not kwargs.get("merge", False)
+                )
             )
-        ]
         for shape_group in compatible_groups:
             if len(shape_group) == 1:
                 merged_datasets.extend(shape_group)
@@ -1357,6 +1362,8 @@ def merge_datasets(datasets, **kwargs):
                 if merged.coordset is not None and kwargs.get("sortbydate", True):
                     merged.sort(dim=0, inplace=True)
                 merged_datasets.append(merged)
+            except Warning:
+                raise
             except Exception as e:
                 warn(str(e), stacklevel=2)
                 merged_datasets.extend(shape_group)

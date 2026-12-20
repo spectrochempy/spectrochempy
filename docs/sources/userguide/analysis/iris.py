@@ -45,8 +45,8 @@
 # `stelmachowski:2013`{.interpreted-text role="cite:p"}`[#iris-history]_`{=rst}.
 # The result is a map
 # with the spectroscopic channel on one axis and the parameter $q$ on the
-# other: a slice at a given $q$ shows the spectrum of the species with that
-# parameter, and a slice at a given channel shows how the signal is
+# other: a slice at a given $q$ shows the recovered spectral contribution at
+# that parameter, and a slice at a given channel shows how the signal is
 # distributed over $q$.
 #
 # Note that this model, and therefore any inversion of it, assumes that
@@ -346,9 +346,10 @@ _ = adaptive.plot_merit(index=selected_index)
 # %% [markdown]
 # ### 5. Interpret the distribution
 #
-# Each spot of the map is a CO species: its wavenumber gives its band, and
-# its $q$ its binding strength (the more negative, the stronger). From the
-# weakest to the strongest bound `oliviero:2021`{.interpreted-text role="cite:p"}:
+# Features in the map indicate CO absorption bands and their distribution
+# over $q$, a measure of binding strength (the more negative, the stronger).
+# A feature alone does not establish a unique chemical species. The following
+# assignments use the interpretation of `oliviero:2021`{.interpreted-text role="cite:p"}:
 #
 # * physisorbed CO (~2145 cm$^{-1}$, $q \approx -1.5$) and CO on alumina OH
 #   groups (~2155 cm$^{-1}$, $q \approx -3$);
@@ -360,10 +361,10 @@ _ = adaptive.plot_merit(index=selected_index)
 #   (~2175 cm$^{-1}$, $q \approx -3.5$) to stronger ones (~2200 cm$^{-1}$
 #   and above, $q \approx -5.5$).
 #
-# Note that the weaker aluminum sites give an arc rather than a spot: their
-# band shifts with pressure because the sites are not all identical and
-# because adsorbed CO molecules interact with each other as the surface
-# fills up (see the note below). On cobalt-promoted catalysts, additional
+# The feature assigned to weaker aluminum sites forms an arc. Heterogeneous
+# sites and interactions between adsorbed CO molecules are possible causes
+# of a pressure-dependent band shift, but the arc alone does not distinguish
+# these from inversion effects (see the note below). On cobalt-promoted catalysts, additional
 # bands of the promoted sulfide phase appear below about 2090 cm$^{-1}$ at
 # more negative values of $q$.
 #
@@ -371,10 +372,12 @@ _ = adaptive.plot_merit(index=selected_index)
 # (`plot_merit`). Above about 0.1 Torr, the residuals are only a few percent
 # of the signal. At the lowest pressures, where coverage is low, the
 # deviations are much larger (about 30 % of a weak signal) and vary
-# systematically with pressure rather than randomly. They may reflect a
-# departure from the Langmuir model at low coverage or a larger uncertainty
-# on the lowest pressures; their detailed analysis is beyond the scope of
-# this tutorial. The recovered amplitude describes a spectral contribution.
+# systematically with pressure rather than randomly. The two measurements
+# below 0.009 Torr are retained here. In the related raw-data analysis, the
+# corresponding early spectra are treated as recorded before usable
+# equilibrium pressures were established and are excluded from the fit.
+# This difference in selection should be considered when interpreting these
+# residuals. The recovered amplitude describes a spectral contribution.
 # Converting it to an absolute population requires calibration or an
 # independent quantitative measure.
 
@@ -388,15 +391,16 @@ _ = adaptive.plot_merit(index=selected_index)
 # separate them, but a few checks help:
 #
 # * invert synthetic data for one ideal species, with the same values of
-#   $p$, a similar noise level and the same $\lambda$: only the width in
-#   excess of this reference is meaningful;
+#   $p$, a similar noise level and the same $\lambda$, to obtain a reference
+#   width for this simulated case;
 # * repeat the fit for neighboring values of $\lambda$ and grids: features
-#   that change with these choices come from the inversion, not from the
-#   sample;
+#   that change are sensitive to the inversion settings and need further
+#   evidence before attribution to the sample;
 # * look at the shape: a spot elongated along $q$ at a fixed wavenumber
-#   reflects a distribution of affinities, whereas a tilted or curved spot,
-#   like the arc of the aluminum sites, means that the band shifts as the
-#   concentration changes;
+#   can be compatible with a distribution of affinities, whereas a tilted or
+#   curved spot can be compatible with a band shift as concentration changes.
+#   These interpretations require the resolution and stability checks above
+#   and independent chemical evidence;
 # * use chemical knowledge and complementary experiments to decide between
 #   heterogeneity and non-ideality.
 #

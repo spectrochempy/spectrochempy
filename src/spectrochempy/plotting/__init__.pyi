@@ -10,6 +10,7 @@ __all__ = [
     "_colorbar_utils",
     "_kwargs",
     "_legacy_stylesheets",
+    "_log_locator",
     "_methods",
     "_mpl_assets",
     "_projections",
@@ -29,6 +30,7 @@ __all__ = [
 from . import _colorbar_utils
 from . import _kwargs
 from . import _legacy_stylesheets
+from . import _log_locator
 from . import _methods
 from . import _mpl_assets
 from . import _projections

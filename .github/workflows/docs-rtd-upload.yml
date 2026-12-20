@@ -1,0 +1,74 @@
+name: Upload HTML documentation to RTD
+
+on:
+  workflow_run:
+    workflows: [Documentation artifact prototype]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful official documentation workflow run ID
+        required: true
+        type: string
+      project:
+        description: RTD project used for manual qualification
+        type: choice
+        options: [spectrochempy-artifacts-test, spectrochempy-docs]
+        default: spectrochempy-artifacts-test
+      smoke:
+        description: Publish current master to an isolated version on the RTD test project
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: rtd-html-${{ github.event_name == 'workflow_dispatch' && inputs.project || vars.RTD_DIRECT_UPLOAD_PROJECT }}
+  queue: max
+
+jobs:
+  upload:
+    if: >-
+      github.repository == 'spectrochempy/spectrochempy' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.RTD_DIRECT_UPLOAD_PROJECT != '' &&
+        vars.RTD_DIRECT_UPLOAD_CHANNELS != '' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.project || vars.RTD_DIRECT_UPLOAD_PROJECT }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install RTD upload client
+        run: |
+          python .github/actions/verified-pip/verified_pip.py
+          python -m pip install 'readthedocs-upload==1.0.0a1'
+      - name: Publish verified HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READTHEDOCS_TOKEN: ${{ secrets.SCPY_RTD_UPLOAD_TOKEN }}
+          SOURCE_RUN: ${{ inputs.run_id || github.event.workflow_run.id }}
+          RTD_PROJECT: ${{ github.event_name == 'workflow_dispatch' && inputs.project || vars.RTD_DIRECT_UPLOAD_PROJECT }}
+          SMOKE: ${{ inputs.smoke }}
+          EVENT: ${{ github.event_name }}
+          CHANNELS: ${{ vars.RTD_DIRECT_UPLOAD_CHANNELS }}
+        run: |
+          test -n "$READTHEDOCS_TOKEN"
+          args=()
+          if [[ "$SMOKE" == true ]]; then args+=(--smoke); fi
+          if [[ "$EVENT" == workflow_run ]]; then
+            args+=(--skip-obsolete --channels "$CHANNELS")
+          fi
+          python -u .github/workflows/scripts/verify_docs_upload.py \
+            --run-id "$SOURCE_RUN" --project "$RTD_PROJECT" "${args[@]}"

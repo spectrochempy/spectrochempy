@@ -414,6 +414,7 @@ def test_plain_pls_rejects_reordered_features_and_changed_signal_units():
     with pytest.raises(SpectroChemPyError, match="Predictor feature"):
         pipeline.evaluate(X[10:, ::-1], y[10:])
     changed = X[10:].copy()
+    changed.units = None
     changed.units = "V"
     with pytest.raises(SpectroChemPyError, match="signal units"):
         pipeline.evaluate(changed, y[10:])

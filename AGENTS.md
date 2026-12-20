@@ -171,6 +171,13 @@ there and leave it available for review. Follow the preview instructions in
 If execution is blocked, build with `--no-exec` when possible and report that
 the code and figures could not be verified.
 
+On ordinary PRs, CI renders the site and API reference without executing notebooks
+or gallery scripts. Changes to executable examples and tutorials trigger the full
+documentation build. For an indirect impact from a Core or plugin change, use
+the `docs-full` label to request that build on the PR. Report which documentation
+checks ran and their outcome. Full execution also runs nightly and on release
+documentation channels.
+
 ## References
 
 * `CONTRIBUTING.md` — Commit/PR prefixes, full PR workflow, developer guide

@@ -12,6 +12,7 @@ import sys
 import traceback
 import warnings
 from contextlib import contextmanager
+from contextvars import ContextVar
 from os import environ
 from pathlib import Path
 
@@ -24,6 +25,75 @@ from traitlets.config.manager import BaseJSONConfigManager
 
 from spectrochempy.application.config import SpectroChemPyJSONConfigManager
 from spectrochempy.utils._logging import _apply_loglevel
+from spectrochempy.utils._plot_warnings import _matplotlib_warning_method
+
+_active_warning_message = ContextVar(
+    "spectrochempy_active_warning_message", default=None
+)
+
+
+def _install_warning_message_context():
+    """Expose the original WarningMessage to the legacy showwarning hook."""
+    original = getattr(warnings, "_showwarnmsg", None)
+    if original is None or getattr(original, "_spectrochempy_context_wrapper", False):
+        return
+
+    def show_warning_message(message):
+        token = _active_warning_message.set(message)
+        try:
+            default_hook = getattr(warnings, "_showwarning_orig", None)
+            recorder = getattr(warnings, "_showwarnmsg_impl", None)
+            recording = isinstance(getattr(recorder, "__self__", None), list)
+            if getattr(sys.flags, "context_aware_warnings", False):
+                get_context = getattr(warnings, "_get_context", None)
+                if get_context is not None:
+                    recording = getattr(get_context(), "log", None) is not None
+            if (
+                not recording
+                and default_hook is not None
+                and getattr(warnings, "showwarning", None) is default_hook
+                and not _has_custom_warning_formatter()
+            ):
+                method = _matplotlib_warning_method()
+                if method is not None:
+                    app._custom_warning(
+                        message.message,
+                        message.category,
+                        message.filename,
+                        message.lineno,
+                        message.file,
+                        message.line,
+                    )
+                    return None
+            return original(message)
+        finally:
+            _active_warning_message.reset(token)
+
+    show_warning_message._spectrochempy_context_wrapper = True
+    warnings._showwarnmsg = show_warning_message
+
+
+def _current_warning_message(message, category, filename, lineno, file, line):
+    warning_message = _active_warning_message.get()
+    if (
+        warning_message is not None
+        and warning_message.message is message
+        and warning_message.category is category
+        and warning_message.filename == filename
+        and warning_message.lineno == lineno
+    ):
+        return warning_message
+    return warnings.WarningMessage(message, category, filename, lineno, file, line)
+
+
+def _has_custom_warning_formatter():
+    default_formatter = getattr(warnings, "_formatwarning_orig", None)
+    return (
+        default_formatter is not None
+        and getattr(warnings, "formatwarning", default_formatter)
+        is not default_formatter
+    )
+
 
 __all__ = [
     "DEBUG",
@@ -113,6 +183,23 @@ def get_log_dir():
 # ======================================================================================
 # Application
 # ======================================================================================
+class _ConsoleHandler(logging.StreamHandler):
+    """Render contextual warnings after the console's level and filters run."""
+
+    def emit(self, record):
+        details = getattr(record, "scp_warning_details", None)
+        if details is not None and getattr(get_ipython(), "kernel", None) is not None:
+            from spectrochempy.application.jupyter import _display_warning
+
+            try:
+                _display_warning(**details)
+            except Exception:
+                # A disconnected frontend must not interrupt a successful read.
+                super().emit(record)
+            return
+        super().emit(record)
+
+
 class SpectroChemPy(Application):
     """
     SpectroChemPy is the main class, containing most of the setup.
@@ -168,6 +255,9 @@ class SpectroChemPy(Application):
     logging_config = tr.Dict(
         {
             "handlers": {
+                "console": {
+                    "class": "spectrochempy.application.application._ConsoleHandler",
+                },
                 "string": {
                     "class": "logging.StreamHandler",
                     "formatter": "console",
@@ -194,31 +284,71 @@ class SpectroChemPy(Application):
     # ----------------------------------------------------------------------------------
     # Error/warning capture
     # ----------------------------------------------------------------------------------
+    def _compact_caller(self, tb, *, notebook=False):
+        """Find the caller of the final contiguous block of Core frames."""
+        prefs = getattr(self, "general_preferences", None)
+        mode = getattr(prefs, "traceback_mode", "auto")
+        if mode == "full" or (mode == "auto" and not notebook):
+            return None
+
+        caller = None
+        while tb is not None:
+            module = tb.tb_frame.f_globals.get("__name__") or ""
+            if module.partition(".")[0] != "spectrochempy":
+                caller = tb
+            if tb.tb_next is None and caller is tb:
+                # An exception in user code or a dependency.
+                return None
+            tb = tb.tb_next
+        return caller
+
     def _ipython_catch_exceptions(self, shell, etype, evalue, tb, tb_offset=None):
-        # output the full traceback only in DEBUG mode or when under pytest
-        # if self.log_level == logging.DEBUG:
-        shell.showtraceback((etype, evalue, tb), tb_offset=tb_offset)
-        # else:
-        #    self.log.error(f"{etype.__name__}: {evalue}")
+        info = etype, evalue, tb
+        caller = self._compact_caller(
+            tb, notebook=getattr(shell, "kernel", None) is not None
+        )
+        if caller is None or not hasattr(shell, "_showtraceback"):
+            return shell.showtraceback(info, tb_offset=tb_offset)
+
+        # Keep the original traceback for %tb and %debug. Send a real Jupyter
+        # error output so clients still know that execution failed.
+        message = shell.get_exception_only(info).rstrip()
+        # A plugin may sit between the notebook cell and the Core.
+        format_name = getattr(shell.compile, "format_code_name", None)
+        label = None
+        if format_name:
+            while tb is not None:
+                cell = format_name(tb.tb_frame.f_code.co_filename)
+                if cell:
+                    caller, label = tb, cell
+                tb = tb.tb_next
+        frame = traceback.extract_tb(caller, limit=1)[0]
+        location = " ".join(label) if label else frame.filename
+        lines = [
+            f"{location}, line {frame.lineno}",
+            frame.line or "",
+            message,
+            "Run %tb to see the full traceback.",
+        ]
+        shell._showtraceback(etype, evalue, lines)
+        return lines
 
     def _catch_exceptions(self, etype, evalue, tb=None):
-        # output the full traceback only in DEBUG mode
         with self._fmtcontext():
-            # if self.log_level == logging.DEBUG:
-            # print(etype, type(etype))
             if isinstance(etype, str):
-                # probably the type was not provided!
                 evalue = etype
                 etype = Exception
             self.log.error(f"{etype.__name__}: {evalue}")
             if tb:
-                format_exception = traceback.format_tb(tb)
-                for line in format_exception:
-                    parts = line.splitlines()
-                    for p in parts:
-                        self.log.error(p)
-        # else:
-        #    self.log.error(f"{etype.__name__}: {evalue}")
+                caller = self._compact_caller(tb)
+                frames = (
+                    traceback.format_tb(caller, limit=1)
+                    if caller
+                    else traceback.format_tb(tb)
+                )
+                for frame in frames:
+                    for line in frame.splitlines():
+                        self.log.error(line)
 
     def _custom_warning(
         self,
@@ -229,9 +359,74 @@ class SpectroChemPy(Application):
         file=None,
         line=None,
     ):
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
+        if getattr(sys.flags, "context_aware_warnings", False):
+            get_context = getattr(warnings, "_get_context", None)
+            context = get_context() if get_context is not None else None
+            context_recorder = getattr(context, "log", None)
+            if context_recorder is not None:
+                context_recorder.append(
+                    _current_warning_message(
+                        message, category, filename, lineno, file, line
+                    )
+                )
+                return None
+        else:
+            context_recorder = getattr(recorder, "__self__", None)
+            if isinstance(context_recorder, list):
+                context_recorder.append(
+                    _current_warning_message(
+                        message, category, filename, lineno, file, line
+                    )
+                )
+                return None
+
+        if _has_custom_warning_formatter():
+            default_hook = getattr(warnings, "_showwarning_orig", None)
+            if default_hook is not None:
+                return default_hook(message, category, filename, lineno, file, line)
+
+        from spectrochempy.utils.exceptions import SpectroChemPyImportWarning
+
+        diagnostic = str(message)
+        log_message = f"({category.__name__}) {diagnostic}"
+        details = None
+        if file is None:
+            if isinstance(message, SpectroChemPyImportWarning):
+                heading = "SpectroChemPy · Import"
+                if message.origin:
+                    origin = "OMNIC" if message.origin == "omnic" else message.origin
+                    heading += f" · {origin}"
+                details = {
+                    "heading": heading,
+                    "action": "Compare the units and coordinates before combining groups.",
+                }
+            elif (method := _matplotlib_warning_method()) is not None:
+                heading = f"SpectroChemPy · Plot ({method})"
+                source = f"Matplotlib · reported at {filename}:{lineno}"
+                details = {"heading": heading, "source": source, "line": line}
+                if diagnostic in {
+                    f"Attempt to set non-positive {axis}lim on a log-scaled axis "
+                    "will be ignored."
+                    for axis in ("x", "y")
+                }:
+                    details["action"] = (
+                        "A logarithmic axis needs positive limits. "
+                        "If setting limits explicitly, use two positive values."
+                    )
+                log_message = f"{heading} · {source} {log_message}"
+
+        extra = {}
+        if details is not None:
+            extra["scp_warning_details"] = {
+                **details,
+                "category": category.__name__,
+                "message": diagnostic,
+            }
         with self._fmtcontext():
             self._formatter(message)
-            self.log.warning(f"({category.__name__}) {message}")
+            self.log.warning(log_message, extra=extra)
+        return None
 
     def _formatter(self, *args):
         # do not format if not DEBUG mod
@@ -240,18 +435,21 @@ class SpectroChemPy(Application):
         # We need a custom formatter (maybe there is a better way to do this suing
         # the logging library directly?)
 
+        stack = inspect.stack()
         rootfolder = Path(__file__).parent
         st = 2
-        if "_showwarnmsg" in inspect.stack()[2][3]:
+        if "_showwarnmsg" in stack[2][3] or stack[2][3] == "show_warning_message":
             st = 4 if self._from_warning_ else 3
+            if stack[2][3] == "_showwarnmsg" and stack[3][3] == "show_warning_message":
+                st += 1
 
-        filename = Path(inspect.stack()[st][1])
+        filename = Path(stack[st][1])
         try:
             module = filename.relative_to(rootfolder)
         except ValueError:
             module = filename
-        line = inspect.stack()[st][2]
-        func = inspect.stack()[st][3]
+        line = stack[st][2]
+        func = stack[st][3]
 
         # rotatingfilehandler formatter (DEBUG)
         formatter = logging.Formatter(
@@ -333,7 +531,7 @@ class SpectroChemPy(Application):
         # Initialize the API applications.
         # warning handler
         # ----------------
-        warnings.showwarning = self._custom_warning
+        self._ensure_warning_hook()
 
         # exception handler
         # -----------------
@@ -345,6 +543,23 @@ class SpectroChemPy(Application):
             # if environ.get("SCPY_TESTING", 0) == 0 and "pytest" not in sys.argv[0]:
             #    # catch exception only when pytest is not running
             sys.excepthook = self._catch_exceptions
+
+    def _ensure_warning_hook(self):
+        """Install the SCP hook unless Python is actively recording warnings."""
+        _install_warning_message_context()
+        recorder = getattr(warnings, "_showwarnmsg_impl", None)
+        default_hook = getattr(warnings, "_showwarning_orig", None)
+        recording = isinstance(getattr(recorder, "__self__", None), list)
+        if getattr(sys.flags, "context_aware_warnings", False):
+            get_context = getattr(warnings, "_get_context", None)
+            if get_context is not None:
+                recording = getattr(get_context(), "log", None) is not None
+        if (
+            warnings.showwarning is default_hook
+            and not recording
+            and not _has_custom_warning_formatter()
+        ):
+            warnings.showwarning = self._custom_warning
 
     # ----------------------------------------------------------------------------------
     # Public methods and properties

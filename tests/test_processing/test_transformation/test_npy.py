@@ -13,6 +13,14 @@ from spectrochempy import diag
 from spectrochempy.processing.transformation.npy import dot
 
 
+def test_dot_combines_units():
+    a = NDDataset([[2.0]], units="V")
+    b = NDDataset([[3.0]], units="s")
+    result = dot(a, b)
+    assert result.units == a.units * b.units
+    np.testing.assert_array_equal(result.data, [[6.0]])
+
+
 def test_npy(ds1):
     # functions that keep units
 

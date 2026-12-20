@@ -221,6 +221,9 @@ X
 # propagate. The input is unchanged from the original example. The suitable treatment of those values depends on the data and
 # must be decided before interpreting the profiles. No clipping, offset or
 # baseline correction is silently applied here.
+# For this dataset, a separate comparison with negative values set to zero
+# gives three pure spectra correlated at least 0.9999 with these results.
+# This observation does not establish that clipping is appropriate in general.
 
 # %%
 simpl = scp.SIMPLISMA(n_components=20, tol=0.2, noise=3, interactive=False)

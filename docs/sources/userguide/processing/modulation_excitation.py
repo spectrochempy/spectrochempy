@@ -61,11 +61,12 @@
 # at $\varphi$ with the opposite sign. The intensity of each band varies with $\varphi$
 # and reaches its maximum at the in-phase angle, which reflects the delay of
 # the band with respect to the stimulus
-# `urakawa:2023`{.interpreted-text role="cite:p"}. The bands of a given
-# species rise and fall together, so they share the same in-phase angle.
-# Bands with different in-phase angles belong to species with different
-# kinetics, even when they overlap. At the angle where the bands of one
-# species cross zero, the phase-resolved spectrum only shows the others.
+# `urakawa:2023`{.interpreted-text role="cite:p"}. In the fixed-spectrum
+# simulation below, bands of a given species share an in-phase angle.
+# At a given harmonic, phase-resolved spectra combine two quadratures, so
+# their matrix has rank at most two. Different in-phase angles can show
+# distinct responses, but do not count reactions or species. In the simulated
+# A ⇌ B ⇌ C mechanism below, three species have distinct angles for two reaction steps.
 #
 # The rest of this tutorial simulates a modulation experiment with a known
 # reaction mechanism, then applies PSD to recover what the raw spectra hide.
@@ -188,6 +189,7 @@ background = 20 * scp.gaussian(
 spectra = scp.dot(concentration_profiles, pure_spectra) + background + 2
 spectra += scp.normal(scale=0.01, size=spectra.shape, seed=42)
 spectra.title = "absorbance"
+spectra.units = None
 spectra.units = "absorbance"
 
 # %% [raw] raw_mimetype="text/restructuredtext"
@@ -244,13 +246,13 @@ _ = scp.plot_multiple(
 # The band of A, at 1610 cm⁻¹, is maximal near 115°, and that of C, at
 # 1670 cm⁻¹, near 280°. They are almost in antiphase: C forms when A is
 # consumed. The band of B, at 1640 cm⁻¹, is maximal near 45°. This distinct
-# in-phase angle identifies the intermediate, even though its band overlaps
-# those of A and C.
+# in-phase angle distinguishes its response, even though its band overlaps
+# those of A and C. Its attribution to B uses the known simulated mechanism.
 #
 # To evidence the spectral features of a given species, select the angles
 # where the bands of the other species cross zero. At 15°, close to the zero
-# crossings of A and C, the band of B stands out. At 135°, the band of B
-# crosses zero and the spectrum only shows A and C, with opposite signs.
+# crossings of A and C, the band of B stands out. At 135°, the B band is
+# close to its zero crossing, and the oppositely signed A and C bands dominate.
 
 # %%
 _ = scp.plot_multiple(

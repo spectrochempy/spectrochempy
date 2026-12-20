@@ -4,15 +4,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.parse import urlsplit
 from urllib.request import Request
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 REPOSITORY = "spectrochempy/spectrochempy"
 API = f"https://api.github.com/repos/{REPOSITORY}"
@@ -103,7 +108,8 @@ def verified_inputs(commit):
         or run.get("repository", {}).get("full_name") != REPOSITORY
         or run.get("path") != WORKFLOW
         or run.get("conclusion") != "success"
-        or run.get("event") not in {"push", "pull_request", "workflow_dispatch"}
+        or run.get("event")
+        not in {"push", "pull_request", "workflow_dispatch", "schedule"}
     ):
         raise RuntimeError("The prepared inputs come from an unexpected workflow run")
     artifacts = {
@@ -126,6 +132,80 @@ def verified_inputs(commit):
     return run_id, result
 
 
+def prepared_directory(commit):
+    return Path(__file__).resolve().parents[1] / "build" / "rtd-inputs" / commit
+
+
+def extract_verified(response, digest, destination):
+    with tempfile.TemporaryFile(dir=destination.parent) as archive:
+        shutil.copyfileobj(response, archive)
+        archive.seek(0)
+        if digest != f"sha256:{hashlib.file_digest(archive, 'sha256').hexdigest()}":
+            raise RuntimeError("GitHub Actions artifact ZIP checksum mismatch")
+        archive.seek(0)
+        with ZipFile(archive) as bundle:
+            bundle.extractall(destination)
+
+
+def prepare_inputs(commit):
+    selection = verified_inputs(commit)
+    if selection is None:
+        return False
+
+    run_id, artifacts = selection
+    destination = prepared_directory(commit)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    identity = {
+        "run_id": run_id,
+        "artifacts": {
+            kind: [item["id"], item["digest"]] for kind, item in artifacts.items()
+        },
+    }
+    if destination.exists():
+        if json.loads((destination / "source.json").read_text()) != identity:
+            raise RuntimeError("Cached RTD inputs belong to another artifact pair")
+        return True
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        staged = Path(directory) / "inputs"
+        staged.mkdir()
+        for kind, original in artifacts.items():
+            artifact = original
+            deadline = time.monotonic() + 90
+            while True:
+                if artifact is not None:
+                    try:
+                        with urlopen(artifact["transfer_url"], timeout=60) as response:
+                            extract_verified(
+                                response, original["digest"], staged / kind
+                            )
+                        break
+                    except HTTPError as error:
+                        if error.code not in {401, 403, 410}:
+                            raise
+                        error.close()
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"No renewed download link for {kind} in run {run_id}"
+                    )
+                time.sleep(10)
+                refreshed = verified_inputs(commit)
+                artifact = None
+                if refreshed is not None:
+                    new_run, items = refreshed
+                    artifact = items[kind]
+                    if (new_run, artifact["id"], artifact["digest"]) != (
+                        run_id,
+                        original["id"],
+                        original["digest"],
+                    ):
+                        raise RuntimeError(
+                            "Prepared artifact identity changed during transfer"
+                        )
+        (staged / "source.json").write_text(json.dumps(identity))
+        staged.rename(destination)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("selected", "ready"))
@@ -137,7 +217,7 @@ def main():
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parents[1], text=True
     ).strip()
-    if envelope(commit) is None:
+    if not prepare_inputs(commit):
         print(
             "GitHub is preparing the documentation; RTD will be triggered when ready."
         )

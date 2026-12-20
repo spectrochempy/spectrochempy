@@ -2,6 +2,7 @@
 
 import faulthandler
 import sys
+import threading
 import time
 import traceback
 from contextlib import contextmanager
@@ -29,9 +30,26 @@ def _phase(name):
 
 
 @contextmanager
-def _diagnostics():
-    faulthandler.dump_traceback_later(120, repeat=True, file=sys.__stderr__)
+def _diagnostics(interval=120):
+    # CPython's native dump_traceback_later watchdog can walk frames while
+    # they change. Request each dump from a Python thread holding the GIL.
+    # A native call holding the GIL will delay the report until it returns.
+    stopped = threading.Event()
+    stream = sys.__stderr__
+
+    def report():
+        while not stopped.wait(interval):
+            print(
+                "[docs-build] Still running. Thread stacks follow.",
+                file=stream,
+                flush=True,
+            )
+            faulthandler.dump_traceback(file=stream, all_threads=True)
+
+    worker = threading.Thread(target=report, name="docs-diagnostics", daemon=True)
+    worker.start()
     try:
         yield
     finally:
-        faulthandler.cancel_dump_traceback_later()
+        stopped.set()
+        worker.join()

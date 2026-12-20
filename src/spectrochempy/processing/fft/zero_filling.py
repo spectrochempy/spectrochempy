@@ -21,6 +21,15 @@ from spectrochempy.utils.numutils import largest_power_of_2
 # ======================================================================================
 # Decorators
 # ======================================================================================
+def _validate_target_size(size, length, dim, operation):
+    if size is not None and size < length:
+        raise ValueError(
+            f"Requested {operation} size ({size}) is smaller than the input "
+            f"length ({length} points) on dimension {dim!r}. "
+            f"Use size >= {length} or explicitly slice the input first."
+        )
+
+
 def _zf_method(method):
     @functools.wraps(method)
     def wrapper(dataset, **kwargs):
@@ -28,6 +37,8 @@ def _zf_method(method):
         axis, dim = dataset.get_axis(**kwargs, negative_axis=True)
         resolved_axis = axis % dataset.ndim
         source_size = dataset.shape[resolved_axis]
+        if method.__name__ == "zf_size":
+            _validate_target_size(kwargs.get("size"), source_size, dim, "zero-fill")
         source_coord = dataset.coordset[dim]
         validation_coord = source_coord.copy()
         if hasattr(validation_coord, "_use_time_axis"):
@@ -53,28 +64,27 @@ def _zf_method(method):
             return dataset
 
         inplace = kwargs.pop("inplace", False)
-        new = dataset.copy() if not inplace else dataset
+        requested_parameters = _processing_scientific_parameters(method, kwargs)
+        data = method(np.swapaxes(dataset.data, axis, -1), **kwargs)
+        result_size = data.shape[-1]
+        values = _extended_coord_values(validation_coord, result_size)
 
-        swapped = False
-        if axis != -1:
+        new = dataset.copy() if not inplace else dataset
+        swapped = axis != -1
+        if swapped:
             new._swapdims_without_history(axis, -1, inplace=True)
-            swapped = True
 
         x = new.coordset[dim]
         if hasattr(x, "_use_time_axis"):
             x._use_time_axis = True
 
-        requested_parameters = _processing_scientific_parameters(method, kwargs)
-        data = method(new.data, **kwargs)
         new._data = data
-
-        # Increase the selected coordinate to match the new data size.
-        offset = x.data[0]
-        size = x.size
-        inc = np.ptp(x._data) / (size - 1)
-        x._data = np.arange(offset, offset + new._data.shape[-1] * inc, inc)
-        new.meta.td[-1] = x.size
-        result_size = new._data.shape[-1]
+        if values is not None:
+            x._data = values
+            if not x._rounding:
+                x._remember_uniform_grid()
+        if new.meta.td is not None:
+            new.meta.td[-1] = result_size
 
         if swapped:
             new._swapdims_without_history(axis, -1, inplace=True)
@@ -116,6 +126,27 @@ def _zf_method(method):
 # ======================================================================================
 # Private methods
 # ======================================================================================
+def _extended_coord_values(coord, size):
+    """Extend a uniform coordinate, checking the precision of new samples."""
+    if size <= coord.size:
+        return None
+
+    values = coord._data
+    if coord.size < 2:
+        raise ValueError("Zero filling requires at least two coordinate samples.")
+    step = (values[-1].item() - values[0].item()) / (coord.size - 1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        extension = values[-1] + np.arange(1, size - coord.size + 1) * step
+    result = np.concatenate((values, extension))
+    tail = result[coord.size - 1 :]
+    ordered = np.greater if step > 0 else np.less
+    if not np.all(np.isfinite(tail)) or (
+        step != 0 and not np.all(ordered(tail[1:], tail[:-1]))
+    ):
+        raise ValueError("Cannot represent the coordinate spacing after zero filling.")
+    return result
+
+
 def _zf_pad(data, pad=0, mid=False, **kwargs):
     """
     Zero fill by padding with zeros.
@@ -182,7 +213,7 @@ def zf_size(dataset, size=None, mid=False, **kwargs):
     dataset : `NDDataset`
         Input dataset.
     size : int
-        Size of data after zero filling.
+        Target length, at least the input length on the selected dimension.
     mid : bool
         True to zero fill in the middle of data.
 

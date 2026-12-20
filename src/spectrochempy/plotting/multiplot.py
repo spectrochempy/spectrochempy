@@ -26,6 +26,7 @@ import numpy as np
 from spectrochempy.plotting._kwargs import normalize_plot_kwargs
 from spectrochempy.plotting._kwargs import normalize_style_argument
 from spectrochempy.plotting._methods import normalize_multiplot_method
+from spectrochempy.utils._plot_warnings import _suppress_plot_warning_context
 from spectrochempy.utils.mplutils import _Axes
 from spectrochempy.utils.typeutils import is_sequence
 
@@ -112,6 +113,7 @@ def plot_with_transposed(dataset, **kwargs):
 multiplot_with_transposed = plot_with_transposed
 
 
+@_suppress_plot_warning_context()
 def multiplot(
     datasets=None,
     labels=None,
@@ -438,6 +440,7 @@ def multiplot(
         # limits
         xlims = []
         ylims = []
+        plotted_axes = []
         zlims = []
 
         if sharex not in [None, True, False, "all", "col"]:
@@ -592,19 +595,29 @@ def multiplot(
 
                 xlims.append(ax.get_xlim())
                 ylims.append(ax.get_ylim())
+                plotted_axes.append(ax)
                 xrev = (ax.get_xlim()[1] - ax.get_xlim()[0]) < 0
                 # yrev = (ax.get_ylim()[1] - ax.get_ylim()[0]) < 0
 
         # TODO: add a common color bar (set vmin and vmax using zlims)
 
         if sharey:
-            amp = np.ptp(np.array(ylims))
-            ylim = [
-                np.min(np.array(ylims) - amp * 0.01),
-                np.max(np.array(ylims)) + amp * 0.01,
-            ]
-            for ax in axes.values():
-                ax.set_ylim(ylim)
+            if plotted_axes and all(ax.get_yscale() == "log" for ax in plotted_axes):
+                # Each 1D log panel already includes multiplicative padding.
+                # A linear additive margin here can cross zero and invalidate
+                # the shared logarithmic limits.
+                limits = np.asarray(ylims, dtype=float)
+                positive = limits[np.isfinite(limits) & (limits > 0.0)]
+                ylim = [positive.min(), positive.max()] if positive.size else None
+            else:
+                amp = np.ptp(np.array(ylims))
+                ylim = [
+                    np.min(np.array(ylims) - amp * 0.01),
+                    np.max(np.array(ylims)) + amp * 0.01,
+                ]
+            if ylim is not None:
+                for ax in axes.values():
+                    ax.set_ylim(ylim)
 
         if sharex and not show_transposed:
             xlim = [np.min(np.array(xlims)), np.max(np.array(xlims))]
