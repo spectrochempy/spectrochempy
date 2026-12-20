@@ -3766,8 +3766,13 @@ class NDMath:
             or isinstance(xotc, str)
             or (xobc._implements("CoordSet") or xotc._implements("CoordSet"))
         ):
-            left_active, left_units = NDMath._axis_coordinate_units(obc, xobc)
-            right_active, right_units = NDMath._axis_coordinate_units(otc, xotc)
+            left_axis_units = NDMath._axis_coordinate_units(obc, xobc)
+            right_axis_units = NDMath._axis_coordinate_units(otc, xotc)
+            if left_axis_units is None or right_axis_units is None:
+                return
+
+            left_active, left_units = left_axis_units
+            right_active, right_units = right_axis_units
             active_units_differ = (
                 left_active is not None
                 and right_active is not None
@@ -3833,14 +3838,17 @@ class NDMath:
             ) from err
 
     @staticmethod
-    def _axis_coordinate_units(coordset, axis) -> tuple:
+    def _axis_coordinate_units(coordset, axis) -> tuple | None:
         """Return the active unit and all populated units of an axis."""
         visited = set()
         while isinstance(axis, str):
             if axis in visited:
-                raise CoordinatesMismatchError(axis, axis, "Cyclic axis reference.")
+                return None
             visited.add(axis)
-            axis = coordset[axis]
+            try:
+                axis = coordset[axis]
+            except KeyError:
+                return None
         coords = axis.coords if axis._implements("CoordSet") else (axis,)
         active = axis.default
         active_units = active.units if active is not None and active.has_data else None
@@ -3941,15 +3949,9 @@ class NDMath:
                 finite = np.isfinite(converted)
                 np.testing.assert_array_equal(np.isfinite(source_values), finite)
                 np.testing.assert_array_equal(source_values == 0, converted == 0)
-                with np.errstate(over="ignore", under="ignore"):
-                    adjacent = np.nextafter(
-                        target_values,
-                        converted,
-                        where=finite & np.isfinite(target_values),
-                        out=target_values.copy(),
-                    )
-                    np.testing.assert_allclose(
-                        converted, adjacent, atol=1.5e-3, rtol=0, equal_nan=True
+                with np.errstate(over="ignore"):
+                    np.testing.assert_array_almost_equal(
+                        converted, target_values, decimal=3
                     )
             except AssertionError as err:
                 raise CoordinatesMismatchError(

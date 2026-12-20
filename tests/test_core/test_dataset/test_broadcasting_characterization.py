@@ -514,22 +514,26 @@ def test_mixed_coordinate_comparison_uses_public_grid_values():
         np.testing.assert_array_equal((first + second).data, [4, 7])
 
 
-@pytest.mark.parametrize(
-    ("values", "source_unit", "target_unit"),
-    [
-        pytest.param([9e17, 1.8e18], "km", "mm", id="scaled"),
-    ],
-)
-def test_mixed_coordinate_conversion_roundoff_is_bounded(
-    values, source_unit, target_unit
-):
-    source = scp.Coord(values, units=source_unit, rounding=False)
-    converted = source.to(target_unit)
-    shifted = np.nextafter(np.nextafter(converted.data, np.inf), np.inf)
+def test_mixed_coordinate_conversion_rejects_ambiguous_roundoff():
+    source = scp.Coord([9e17, 1.8e18], units="km", rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[source.to("mm")])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(
+            CoordinatesMismatchError, match="explicitly to common units"
+        ):
+            first + second
+
+
+def test_mixed_coordinate_conversion_rejects_one_float_step_mismatch():
+    source = scp.Coord([1e15, 2e15], units="m", rounding=False)
+    converted = source.to("cm")
+    shifted = np.nextafter(converted.data, np.inf)
     left = scp.NDDataset([1, 2], coordset=[source])
     right = scp.NDDataset([3, 5], coordset=[converted])
     mismatching = scp.NDDataset(
-        [3, 5], coordset=[scp.Coord(shifted, units=target_unit, rounding=False)]
+        [3, 5], coordset=[scp.Coord(shifted, units="cm", rounding=False)]
     )
 
     for first, second in ((left, right), (right, left)):
@@ -659,6 +663,16 @@ def test_grouped_last_axis_checks_units_of_selected_coordinates(alternate_unit):
 def test_partial_coordset_with_missing_last_axis_is_accepted():
     left = scp.NDDataset([[1, 2], [3, 4]])
     left.set_coordset(y=scp.Coord([1, 2], units="s"))
+    right = left.copy()
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [6, 8]])
+
+
+@pytest.mark.parametrize("target", ["x", "z"])
+def test_coordset_with_unresolved_reference_is_accepted(target):
+    coords = scp.CoordSet(y=scp.Coord([1, 2], units="m"), x=target)
+    left = scp.NDDataset([[1, 2], [3, 4]], coordset=coords)
     right = left.copy()
 
     for first, second in ((left, right), (right, left)):
