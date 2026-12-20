@@ -526,20 +526,38 @@ def test_mixed_coordinate_conversion_rejects_ambiguous_roundoff():
             first + second
 
 
-def test_mixed_coordinate_conversion_rejects_one_float_step_mismatch():
-    source = scp.Coord([1e15, 2e15], units="m", rounding=False)
-    converted = source.to("cm")
-    shifted = np.nextafter(converted.data, np.inf)
+@pytest.mark.parametrize("shift_source", [False, True])
+def test_mixed_coordinate_conversion_rejects_grids_with_coarse_resolution(shift_source):
+    source_values = np.array([1e15, 2e15])
+    target_values = np.nextafter(np.array([1e17, 2e17]), np.inf)
+    if shift_source:
+        source_values = np.nextafter(source_values, np.inf)
+    source = scp.Coord(source_values, units="m", rounding=False)
+    target = scp.Coord(target_values, units="cm", rounding=False)
+    if shift_source:
+        np.testing.assert_array_equal(source.to("cm").data, target.data)
+        np.testing.assert_array_equal(target.to("m").data, source.data)
     left = scp.NDDataset([1, 2], coordset=[source])
-    right = scp.NDDataset([3, 5], coordset=[converted])
-    mismatching = scp.NDDataset(
-        [3, 5], coordset=[scp.Coord(shifted, units="cm", rounding=False)]
-    )
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in (
+        (left, right),
+        (right, left),
+        (left, scp.NDDataset([3, 5], coordset=[source.to("cm")])),
+    ):
+        with pytest.raises(CoordinatesMismatchError, match="resolution is too coarse"):
+            first + second
+
+
+@pytest.mark.parametrize("other_units", ["km**1000", "mm**1000"])
+def test_mixed_coordinate_conversion_rejects_unrepresentable_unit_scale(other_units):
+    source = scp.Coord([1, 2], units="m**1000", rounding=False)
+    target = scp.Coord([1, 2], units=other_units, rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
 
     for first, second in ((left, right), (right, left)):
-        np.testing.assert_array_equal((first + second).data, [4, 7])
-    for first, second in ((left, mismatching), (mismatching, left)):
-        with pytest.raises(CoordinatesMismatchError, match="describe different grids"):
+        with pytest.raises(CoordinatesMismatchError, match="cannot be compared safely"):
             first + second
 
 

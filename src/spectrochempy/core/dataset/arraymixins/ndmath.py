@@ -3926,6 +3926,8 @@ class NDMath:
         conversion_dtype = np.result_type(left_values, right_values, np.float64)
         left_values = left_values.astype(conversion_dtype, copy=False)
         right_values = right_values.astype(conversion_dtype, copy=False)
+        decimal = 3
+        tolerance = 1.5 * 10**-decimal
         for source_values, source_units, target_values, target_units in (
             (left_values, left.units, right_values, right.units),
             (right_values, right.units, left_values, left.units),
@@ -3945,13 +3947,38 @@ class NDMath:
                     f"{convert_explicitly}",
                 ) from err
 
+            except (OverflowError, ZeroDivisionError) as err:
+                raise CoordinatesMismatchError(
+                    left_values,
+                    right_values,
+                    f"{units} cannot be compared safely. {convert_explicitly}",
+                ) from err
+
+            with np.errstate(over="ignore", invalid="ignore"):
+                coarse_resolution = builtins.any(
+                    not np.all(
+                        np.spacing(
+                            np.abs(values[np.isfinite(values)]).astype(np.float64)
+                        )
+                        <= tolerance
+                    )
+                    for values in (target_values, converted)
+                )
+            if coarse_resolution:
+                raise CoordinatesMismatchError(
+                    left_values,
+                    right_values,
+                    "Floating-point resolution is too coarse for automatic "
+                    f"coordinate comparison. {convert_explicitly}",
+                )
+
             try:
                 finite = np.isfinite(converted)
                 np.testing.assert_array_equal(np.isfinite(source_values), finite)
                 np.testing.assert_array_equal(source_values == 0, converted == 0)
                 with np.errstate(over="ignore"):
                     np.testing.assert_array_almost_equal(
-                        converted, target_values, decimal=3
+                        converted, target_values, decimal=decimal
                     )
             except AssertionError as err:
                 raise CoordinatesMismatchError(
