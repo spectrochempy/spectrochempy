@@ -23,7 +23,7 @@ New Features
   the existing ``params`` keyword remains supported (:pr:`2186`).
 
 - ``LinearModel`` accepts an origin and optional axis and signal units for
-  unit-aware linear fitting. The default origin remains zero.
+  unit-aware linear fitting. The default origin remains zero (:pr:`2187`).
 
 - Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
   method and show a contextual warning in Jupyter. The original warning
