@@ -26,6 +26,44 @@ from spectrochempy_iris._core import _Smat
 from spectrochempy_iris._core import _solve_osqp_lambda
 
 
+@pytest.mark.parametrize("kind", ["product-first-order", "reactant-first-order"])
+def test_kinetic_kernel_preserves_historical_time_labels(kind):
+    data = scp.NDDataset([[2, 3], [3, 5], [4, 5]])
+    unnamed = scp.Coord([1, 2, 3], units="min")
+    named = scp.Coord([1, 2, 3], units="min", title="time", name="y")
+    a = IrisKernel(data, kind, p=unnamed, q=[-3.0, -2.0, 3]).kernel
+    b = IrisKernel(data, kind, p=named, q=[-3.0, -2.0, 3]).kernel
+    np.testing.assert_allclose(a.data, b.data)
+    assert a.y.units == scp.ur.s
+    assert b.y.units == scp.ur.min
+    assert unnamed.units == scp.ur.min
+
+
+def test_kinetic_kernel_rejects_incompatible_default_coordinate_units():
+    data = scp.NDDataset([[2, 3], [3, 5], [4, 5]])
+    with pytest.raises(TypeError):
+        IrisKernel(
+            data,
+            "reactant-first-order",
+            p=scp.Coord([1, 2, 3], units="m"),
+            q=[-3, -2, 3],
+        ).kernel
+
+
+def test_kinetic_kernel_same_units_skips_conversion(monkeypatch):
+    from spectrochempy.core.dataset.basearrays import ndarray
+
+    def reject_context(obj):
+        raise AssertionError("context should not be consulted")
+
+    monkeypatch.setattr(ndarray, "_setup_applicable_unit_context", reject_context)
+    data = scp.NDDataset([[2, 3], [3, 5], [4, 5]])
+    kernel = IrisKernel(
+        data, "reactant-first-order", p=scp.Coord([1, 2, 3], units="s"), q=[-3, -2, 3]
+    ).kernel
+    assert kernel.y.units == scp.ur.s
+
+
 @pytest.fixture
 def osqp():
     module = pytest.importorskip("osqp")

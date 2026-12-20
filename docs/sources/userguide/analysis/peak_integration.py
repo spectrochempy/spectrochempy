@@ -126,7 +126,6 @@ _ = scp.plot_multiple(
 # extremely close.
 
 # %%
-diff = (inttrapz - intsimps) * 100.0 / intsimps
+diff = ((inttrapz - intsimps) / intsimps).to("percent")
 diff.title = "difference"
-diff.units = "percent"
 _ = diff.plot(scatter=True, ms=5)

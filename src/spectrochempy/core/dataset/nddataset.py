@@ -759,9 +759,7 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
             _coordset = []
             for c, u, t in zip(coordset, coordunits, coordtitles, strict=False):
                 if not isinstance(c, CoordSet):
-                    coord = Coord(c)
-                    if u is not None:
-                        coord.units = u
+                    coord = Coord(c, units=u)
                     if t is not None:
                         coord.title = t
                 else:

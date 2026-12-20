@@ -84,6 +84,7 @@ noise = scp.normal(
     dims=["y", "x"],
 )
 dataset = contribution_a + baseline + contribution_b + noise
+dataset.units = None
 dataset.units = "absorbance"
 dataset.title = "calibration spectra"
 

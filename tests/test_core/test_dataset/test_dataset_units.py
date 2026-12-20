@@ -27,13 +27,116 @@ def test_nddataset_units(nd1d):
     assert isinstance(nd2, type(nd))
     assert nd2.data[1] == np.sqrt(nd.data[1])
     assert nd2.units == ur.m**0.5
-    nd.units = "cm"
+    nd.ito("cm")
     nd2 = np.sqrt(nd)
     nd.ito("m")
     nd2 = np.sqrt(nd)
     assert isinstance(nd2, type(nd))
     assert nd2.data[1] == np.sqrt(nd.data[1])
     assert nd2.units == ur.m**0.5
+
+
+@pytest.mark.parametrize("cls", [scp.NDDataset, scp.Coord])
+def test_units_assignment_conversion_and_relabel(cls):
+    obj = cls([1.0, 2.0], units="V")
+    with pytest.raises(TypeError, match="to\\(\\) or ito\\(\\)"):
+        obj.units = "mV"
+    np.testing.assert_array_equal(obj.data, [1.0, 2.0])
+    assert obj.units == ur.V
+    converted = obj.to("mV")
+    np.testing.assert_allclose(converted.data, [1000.0, 2000.0])
+    obj.units = None
+    obj.units = "mV"
+    np.testing.assert_array_equal(obj.data, [1.0, 2.0])
+    assert obj.units == ur.mV
+
+
+@pytest.mark.parametrize("cls", [scp.NDDataset, scp.Coord])
+def test_units_inherited_on_construction(cls):
+    original = cls([1.0, 2.0], units="V")
+    assert cls(original).units == ur.V
+    assert cls(np.array([1.0, 2.0]) * ur.V).units == ur.V
+    assert cls(original, units=None).units == ur.V
+
+
+def test_coordinate_show_datapoints_after_removing_units():
+    coordinate = scp.Coord([0.0, 1.0, 2.0])
+    coordinate.set_laser_frequency()
+    coordinate.units = None
+    assert coordinate.show_datapoints is False
+
+
+@pytest.mark.parametrize("cls", [scp.NDDataset, scp.Coord])
+def test_constructor_relabels_compatible_inherited_units(cls):
+    original = cls([1.0, 2.0], units="m")
+    result = cls(original, units="cm")
+    np.testing.assert_array_equal(result.data, [1.0, 2.0])
+    assert result.units == ur.cm
+    assert original.units == ur.m
+    quantity = np.array([1.0, 2.0]) * ur.m
+    if cls is scp.NDDataset:
+        with pytest.raises(TypeError):
+            cls(quantity, units="cm")
+    else:
+        quantity_result = cls(quantity, units="cm")
+        np.testing.assert_array_equal(quantity_result.data, [1.0, 2.0])
+        assert quantity_result.units == ur.cm
+    with pytest.raises(TypeError):
+        cls(original, units="s")
+
+
+def test_constructor_relabels_coordinate_units():
+    coord = scp.Coord([1.0, 2.0], units="m")
+    result = scp.NDDataset([3.0, 4.0], coordset=[coord], coordunits=["cm"])
+    assert result.x.units == ur.cm
+    np.testing.assert_array_equal(result.x.data, [1.0, 2.0])
+    assert coord.units == ur.m
+
+
+def test_label_only_coordinate_relabel_preserves_historical_error():
+    source = scp.Coord(labels=["a", "b"], units="m")
+    with pytest.raises(TypeError):
+        scp.Coord(source, units="cm")
+
+
+def test_constructor_relabels_with_applicable_plugin_context(monkeypatch):
+    import pint
+    from spectrochempy.core.dataset.basearrays import ndarray
+
+    context = pint.Context("test_constructor_context")
+
+    def transform(registry, value, **kwargs):
+        assert value.magnitude[0] == 100
+        return (value.magnitude - value.magnitude[0]) * registry.s
+
+    context.add_transformation("[length]", "[time]", transform)
+    ur.add_context(context)
+
+    def setup_context(obj):
+        assert isinstance(obj, scp.Coord)
+        assert obj.title == "requested"
+        obj._data[0] = 100
+        obj.meta["changed"] = True
+        return context.name
+
+    monkeypatch.setattr(ndarray, "_setup_applicable_unit_context", setup_context)
+    try:
+        source = scp.Coord([1.0, 2.0], units="m")
+        result = scp.Coord(source, units="s", title="requested")
+        np.testing.assert_array_equal(result.data, [1.0, 2.0])
+        assert result.units == ur.s
+        np.testing.assert_array_equal(source.data, [1.0, 2.0])
+        assert "changed" not in source.meta
+        dataset_source = scp.NDDataset([1.0, 2.0], units="m")
+        cross_class = scp.Coord(dataset_source, units="s", title="requested")
+        np.testing.assert_array_equal(cross_class.data, [1.0, 2.0])
+        np.testing.assert_array_equal(dataset_source.data, [1.0, 2.0])
+        source.title = "requested"
+        dataset = scp.NDDataset([3.0, 4.0], coordset=[source], coordunits=["s"])
+        np.testing.assert_array_equal(dataset.x.data, [1.0, 2.0])
+        assert dataset.x.units == ur.s
+    finally:
+        ur.remove_context(context.name)
 
 
 def test_nddataset_bugs_units_change():

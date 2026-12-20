@@ -174,6 +174,7 @@ def test_compare_dataset(IR_dataset_1D):
     # Test data_only parameter
     nd6 = nd1.copy()
     nd6.title = "different_title"
+    nd6.units = None
     nd6.units = "km"
     with testing.raises(AssertionError):
         testing.assert_dataset_equal(nd1, nd6)

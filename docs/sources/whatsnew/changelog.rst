@@ -100,6 +100,12 @@ Breaking Changes
 ~~~~~~~~~~~~~~~~
 .. Add here new breaking changes (do not delete this comment)
 
+- Assigning a different unit to an already unit-bearing dataset or coordinate
+  now raises an error. Use ``to()`` or ``ito()`` to convert values. To relabel
+  without conversion, first set ``units = None``, then assign the new unit.
+  Constructing an object with an explicit compatible unit still relabels its
+  inherited values; convert the source first to rescale them instead.
+
 - ``Coord`` rejects complex values with a ``TypeError`` when it is created,
   assigned or produced by an operation. Complex coordinates were accepted
   silently, although ``Coord.is_complex`` always reports ``False`` and several

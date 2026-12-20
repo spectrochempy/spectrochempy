@@ -20,6 +20,22 @@ from spectrochempy.analysis.decomposition.simplisma import SIMPLISMA
 from spectrochempy.analysis.decomposition.svd import SVD
 
 
+def test_svd_inverse_transform_uses_training_units_for_reconstruction():
+    dataset = scp.NDDataset([[1.0, 2.0], [3.0, 4.0]], units="V")
+    svd = SVD().fit(dataset)
+    scores = svd.transform()
+    scores.units = None
+    scores.units = "mV"
+    reconstructed = svd.inverse_transform(scores)
+    assert reconstructed.units == dataset.units
+    np.testing.assert_allclose(reconstructed.data, dataset.data)
+    scores.units = None
+    scores.units = "s"
+    with pytest.raises(TypeError) as error:
+        svd.inverse_transform(scores)
+    assert error.value.__cause__ is not None
+
+
 @pytest.fixture()
 def pls_unit_inputs():
     rng = np.random.default_rng(0)
@@ -96,6 +112,7 @@ def test_pls_predictions_preserve_y_units(pls_unit_inputs):
     assert pls.predict().units == Y.units
 
     Xnew = X.copy()
+    Xnew.units = None
     Xnew.units = "counts"
     assert pls.predict(Xnew).units == Y.units
     assert pls.predict(X.data).units == Y.units

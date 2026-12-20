@@ -243,8 +243,8 @@ def test_ndarray_methods(refarray, ndarray, ndarrayunit):
     nd.ito("m")
     assert nd.units == ur.meter
 
-    # change of units - ok if it can be cast to the current one
-
+    # Relabel compatible units without changing values.
+    nd.units = None
     nd.units = "cm"
 
     # cannot change to incompatible units
@@ -263,6 +263,7 @@ def test_ndarray_methods(refarray, ndarray, ndarrayunit):
     assert nd.dimensionless
     with raises(DimensionalityError):
         nd1 = nd1.ito("km/s")  # should raise an error
+    nd.units = None
     nd.units = "m/km"
     assert nd.units.dimensionless
     # assert nd.units.scaling == 0.001

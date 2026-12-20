@@ -59,9 +59,8 @@ _ = scp.plot_multiple(
 
 # %%
 # For this dataset both numerical methods are very close:
-relative_difference = (trapz_area - simpson_area) * 100.0 / simpson_area
+relative_difference = ((trapz_area - simpson_area) / simpson_area).to("percent")
 relative_difference.title = "relative difference"
-relative_difference.units = "percent"
 _ = relative_difference.plot(scatter=True, ms=5)
 
 # %%

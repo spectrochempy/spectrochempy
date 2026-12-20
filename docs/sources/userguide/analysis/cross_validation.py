@@ -46,6 +46,7 @@ band = scp.exp(
 )
 noise = scp.normal(scale=0.015, size=(sample.size, wavenumber.size), seed=7)
 X = concentration.reshape((sample.size, 1), dims=("y", "x")) * band + noise
+X.units = None
 X.units = "absorbance"
 X.title = "spectra"
 y = concentration.copy()

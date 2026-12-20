@@ -1012,10 +1012,11 @@ class Coord(NDMath, NDArray):
     @property
     def show_datapoints(self):
         """Bool : True if axis must discard values and show only datapoints."""
-        if "laser_frequency" not in self.meta or self.units.dimensionality not in [
-            "[time]",
-            "[length]",
-        ]:
+        if (
+            not self.has_units
+            or "laser_frequency" not in self.meta
+            or self.units.dimensionality not in ["[time]", "[length]"]
+        ):
             return False
 
         return self._show_datapoints
