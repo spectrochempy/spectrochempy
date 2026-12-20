@@ -8,6 +8,7 @@
 from copy import copy, deepcopy
 
 import numpy as np
+import pytest
 
 from spectrochempy.core.dataset.basearrays.ndcomplex import NDComplexArray
 from spectrochempy.core.units import Quantity, ur
@@ -138,8 +139,15 @@ def test_ndcomplex_real_imag():
 
 def test_ndcomplex_set_with_complex(ndarraycplx):
     nd = ndarraycplx.copy()
+    original = nd.data.copy()
+    with pytest.raises(TypeError, match="Cannot assign units"):
+        nd.units = "meter/hour"
+    assert nd.units == ur.meter / ur.second
+    assert_array_equal(nd.data, original)
+    nd.units = None
     nd.units = "meter/hour"
     assert nd.units == ur.meter / ur.hour
+    assert_array_equal(nd.data, original)
 
 
 def test_ndcomplex_copy_of_ndarray(ndarraycplx):
