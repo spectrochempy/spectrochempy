@@ -54,6 +54,10 @@
     populate(event.detail.data());
   });
 
+  if (globalThis.ReadTheDocsEventData) {
+    populate(globalThis.ReadTheDocsEventData.data());
+  }
+
   const preview = document.querySelector(".scp-version-switcher[data-preview-json]");
   if (preview) {
     fetch(preview.dataset.previewJson)
