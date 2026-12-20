@@ -426,18 +426,41 @@ def _linear(x, slope=0.0, intercept=0.0):
     return slope * x + intercept
 
 
+class _LinearFunction:
+    def __init__(self, origin):
+        self.origin = origin
+
+    def __call__(self, x, slope=0.0, intercept=0.0):
+        return slope * (x - self.origin) + intercept
+
+
 class LinearModel(Model):
     """
-    Additive slope*x + intercept on the absolute coordinate magnitudes.
+    Additive slope*(x-origin) + intercept on coordinate magnitudes.
 
-    Unlike polynomialbaseline, the coordinates are not centered. This is an
+    The default origin is zero. This is an
     explicitly fitted component, without automatic intensity rescaling or
     baseline subtraction. Intercept uses intensity magnitudes, slope uses
     intensity per coordinate magnitude.
     """
 
-    def __init__(self, *, prefix=""):
-        super().__init__(_linear, prefix=prefix)
+    def __init__(self, *, prefix="", origin=0, axis_unit=None, signal_unit=None):
+        if (axis_unit is None) != (signal_unit is None):
+            raise ValueError("Typed models require explicit axis_unit and signal_unit")
+        origin = (
+            _real(origin, "origin")
+            if axis_unit is None
+            else _magnitude(origin, _unit(axis_unit), "origin")
+        )
+
+        options = {}
+        if axis_unit is not None:
+            axis, signal = _unit(axis_unit), _unit(signal_unit)
+            options = {
+                "input_units": {"x": axis, "slope": signal / axis, "intercept": signal},
+                "output_unit": signal,
+            }
+        super().__init__(_LinearFunction(origin), prefix=prefix, **options)
 
 
 def _expression_plan(params, names, *, typed=False, expression_functions=()):

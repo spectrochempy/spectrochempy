@@ -230,6 +230,62 @@ def test_invalid_degrees_are_rejected(degree):
         scp.PolynomialModel(degree, origin=0, axis_scale=1)
 
 
+def test_linear_origin_units_and_pickle():
+    import pickle
+
+    model = scp.LinearModel(origin=1000 * scp.ur.ms, axis_unit="s", signal_unit="V")
+    restored = pickle.loads(pickle.dumps(model))  # noqa: S301
+    func = restored._parts[0][0]
+    np.testing.assert_allclose(func(np.array([1.0, 2.0]), 3.0, 4.0), [4, 7])
+    params = restored.make_params()
+    assert params["slope"].unit == scp.ur.V / scp.ur.s
+    assert params["intercept"].unit == scp.ur.V
+    with pytest.raises(ValueError, match="explicit"):
+        scp.LinearModel(axis_unit="s")
+
+
+def test_linear_origin_fit():
+    x = np.linspace(0, 2, 41)
+    y = 3 * (x - 1) + 4 + 0.001 * np.cos(np.arange(x.size))
+    model = scp.LinearModel(origin=1)
+    result = (
+        scp.Optimize(model=model, params=model.make_params()).fit(data(x, y)).result
+    )
+    assert result.params["slope"].value == pytest.approx(3, abs=1e-3)
+    assert result.params["intercept"].value == pytest.approx(4, abs=1e-3)
+    assert result.stderr[0] > 0
+
+
+def test_typed_linear_origin_fit():
+    x = np.linspace(0, 2000, 61)
+    z = x / 1000 - 1
+    y = 3000 * z + 4000 + 0.1 * np.cos(np.arange(x.size))
+    model = scp.LinearModel(origin=1 * scp.ur.s, axis_unit="s", signal_unit="V")
+    params = model.make_params(
+        slope=scp.Parameter(
+            2,
+            unit="V/s",
+            backend_unit="V/s",
+            diagnostic_reference=1 * scp.ur.V / scp.ur.s,
+        ),
+        intercept=scp.Parameter(expr="baseline", unit="V", backend_unit="V"),
+    )
+    params.add(
+        "baseline", 4, unit="V", backend_unit="V", diagnostic_reference=1 * scp.ur.V
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native")
+        .fit(data(x, y, axis_unit="ms", unit="mV"))
+        .result
+    )
+    assert result.params["slope"].value == pytest.approx(3, abs=1e-3)
+    assert result.params["intercept"].value == pytest.approx(4, abs=1e-3)
+    assert result.params["intercept"].stderr == pytest.approx(
+        result.params["baseline"].stderr
+    )
+    assert all(value > 0 for value in result.stderr)
+
+
 @pytest.mark.parametrize(
     "name,change",
     [
