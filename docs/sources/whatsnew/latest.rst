@@ -293,7 +293,7 @@ Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - ``Optimize`` accepts ``initial_params`` for Python model starting parameters;
-  the existing ``params`` keyword remains supported.
+  the existing ``params`` keyword remains supported (:pr:`2186`).
 
 - Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
   method and show a contextual warning in Jupyter. The original warning
