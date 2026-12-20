@@ -117,6 +117,7 @@ def test_native_height_change_below_float64_precision():
 
 
 def test_radius_rejects_nonlinear_spectroscopy_conversion(spectrum):
+    spectrum.x.units = None
     spectrum.x.units = "nm"
     peaks = detect(spectrum)
     with pytest.raises(ValueError, match="same dimensionality"):
