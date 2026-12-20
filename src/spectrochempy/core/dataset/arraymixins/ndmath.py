@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any
 from typing import TypeVar
 
@@ -31,6 +32,34 @@ from spectrochempy.utils.print import _local_numpyprintoptions
 
 __all__ = []
 __dataset_methods__ = []
+
+_COORDINATE_LENGTH_SCALES = {
+    "meter": 1,
+    "centimeter": 100,
+    "millimeter": 1000,
+    "micrometer": 10**6,
+    "nanometer": 10**9,
+}
+_COORDINATE_UNIT_SCALES = {
+    **{
+        ur.Unit(name): ("length", Fraction(1, scale))
+        for name, scale in _COORDINATE_LENGTH_SCALES.items()
+    },
+    **{
+        ur.Unit(name) ** -1: ("wavenumber", Fraction(scale))
+        for name, scale in _COORDINATE_LENGTH_SCALES.items()
+    },
+    **{
+        ur.Unit(name): ("time", Fraction(1, scale))
+        for name, scale in (
+            ("second", 1),
+            ("millisecond", 1000),
+            ("microsecond", 10**6),
+            ("nanosecond", 10**9),
+        )
+    },
+}
+_COORDINATE_TOLERANCE = Fraction(3, 2000)
 
 # Type variables
 ArrayLike = np.ndarray | NDArray
@@ -3858,48 +3887,40 @@ class NDMath:
 
     @staticmethod
     def _check_mixed_coordinate_units(left, right) -> None:
-        """Compare effective coordinate values after supported conversions."""
+        """Check the absolute tolerance in both units using exact rational values."""
         units = f"Last-axis units '{left.units}' and '{right.units}'"
-        context = ()
-        left_dim = left.units.dimensionality
-        right_dim = right.units.dimensionality
         convert_explicitly = (
             "Convert coordinates explicitly to common units before arithmetic."
         )
-        if left_dim != right_dim:
-            if {left_dim, right_dim} != {
-                ur.get_dimensionality("m"),
-                ur.get_dimensionality("1/m"),
-            }:
-                raise CoordinatesMismatchError(
-                    left._data,
-                    right._data,
-                    f"{units} are incompatible for automatic conversion. "
-                    f"{convert_explicitly}",
-                )
-            context = ("spectroscopy",)
-
-        if (
-            not left_dim
-            or not right_dim
-            or not (
-                Quantity(1, left.units)._is_multiplicative
-                and Quantity(1, right.units)._is_multiplicative
-            )
-        ):
+        left_unit = _COORDINATE_UNIT_SCALES.get(left.units)
+        right_unit = _COORDINATE_UNIT_SCALES.get(right.units)
+        if left_unit is None or right_unit is None:
             raise CoordinatesMismatchError(
                 left._data,
                 right._data,
                 f"{units} are unsupported for automatic conversion. {convert_explicitly}",
             )
+        left_family, left_scale = left_unit
+        right_family, right_scale = right_unit
+        reciprocal = {left_family, right_family} == {"length", "wavenumber"}
+        if left_family != right_family and not reciprocal:
+            raise CoordinatesMismatchError(
+                left._data,
+                right._data,
+                f"{units} are incompatible for automatic conversion. {convert_explicitly}",
+            )
 
         for coord in (left, right):
-            if coord.dtype.kind not in "iuf":
+            if (
+                coord.dtype.kind not in "iuf"
+                or coord.dtype.itemsize > 8
+                or coord.dtype.type is np.longdouble is not np.float64
+            ):
                 raise CoordinatesMismatchError(
                     left._data,
                     right._data,
                     "Automatic coordinate conversion requires real numeric NumPy "
-                    f"dtypes. {convert_explicitly}",
+                    f"dtypes up to 64 bits. {convert_explicitly}",
                 )
             if coord.dtype.kind in "iu" and np.any(
                 (coord._data > 2**53) | (coord._data < -(2**53))
@@ -3912,81 +3933,70 @@ class NDMath:
                 )
 
         with np.errstate(over="ignore", invalid="ignore"):
-            left_values, right_values = left.data, right.data
-        if builtins.any(
-            np.any(np.isfinite(coord._data) != np.isfinite(values))
-            for coord, values in ((left, left_values), (right, right_values))
+            left_values = left.data.astype(np.float64, copy=False)
+            right_values = right.data.astype(np.float64, copy=False)
+        if not (np.all(np.isfinite(left_values)) and np.all(np.isfinite(right_values))):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                "Automatic conversion requires finite coordinates. "
+                f"{convert_explicitly}",
+            )
+        if reciprocal and (np.any(left_values <= 0) or np.any(right_values <= 0)):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                "Reciprocal conversion requires positive coordinates. "
+                f"{convert_explicitly}",
+            )
+        if (
+            left_values.shape != right_values.shape
+            or not NDMath._coordinate_grids_match(
+                left_values,
+                right_values,
+                left_scale,
+                right_scale,
+                reciprocal=reciprocal,
+            )
         ):
             raise CoordinatesMismatchError(
                 left_values,
                 right_values,
-                "The effective coordinate values change finiteness. "
-                f"{convert_explicitly}",
+                f"{units} describe different grids. {convert_explicitly}",
             )
-        conversion_dtype = np.result_type(left_values, right_values, np.float64)
-        left_values = left_values.astype(conversion_dtype, copy=False)
-        right_values = right_values.astype(conversion_dtype, copy=False)
-        decimal = 3
-        tolerance = 1.5 * 10**-decimal
-        for source_values, source_units, target_values, target_units in (
-            (left_values, left.units, right_values, right.units),
-            (right_values, right.units, left_values, left.units),
-        ):
-            try:
-                with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                    converted = (
-                        Quantity(source_values, source_units)
-                        .to(target_units, *context)
-                        .magnitude
-                    )
-            except DimensionalityError as err:
-                raise CoordinatesMismatchError(
-                    left_values,
-                    right_values,
-                    f"{units} are incompatible for automatic conversion. "
-                    f"{convert_explicitly}",
-                ) from err
 
-            except (OverflowError, ZeroDivisionError) as err:
-                raise CoordinatesMismatchError(
-                    left_values,
-                    right_values,
-                    f"{units} cannot be compared safely. {convert_explicitly}",
-                ) from err
-
-            with np.errstate(over="ignore", invalid="ignore"):
-                coarse_resolution = builtins.any(
-                    not np.all(
-                        np.spacing(
-                            np.abs(values[np.isfinite(values)]).astype(np.float64)
-                        )
-                        <= tolerance
-                    )
-                    for values in (target_values, converted)
+    @staticmethod
+    def _coordinate_grids_match(left, right, left_scale, right_scale, *, reciprocal):
+        """Cross-multiply integer ratios to avoid rounding at the tolerance boundary."""
+        if reciprocal:
+            product = 1 / (left_scale * right_scale)
+            product_num, product_den = product.as_integer_ratio()
+            tolerance_num, tolerance_den = _COORDINATE_TOLERANCE.as_integer_ratio()
+            for a, b in zip(left, right, strict=True):
+                a_num, a_den = a.as_integer_ratio()
+                b_num, b_den = b.as_integer_ratio()
+                error = builtins.abs(
+                    a_num * b_num * product_den - product_num * a_den * b_den
                 )
-            if coarse_resolution:
-                raise CoordinatesMismatchError(
-                    left_values,
-                    right_values,
-                    "Floating-point resolution is too coarse for automatic "
-                    f"coordinate comparison. {convert_explicitly}",
-                )
+                magnitude = builtins.min(a_num * b_den, b_num * a_den)
+                if tolerance_den * error >= tolerance_num * product_den * magnitude:
+                    return False
+            return True
 
-            try:
-                finite = np.isfinite(converted)
-                np.testing.assert_array_equal(np.isfinite(source_values), finite)
-                np.testing.assert_array_equal(source_values == 0, converted == 0)
-                with np.errstate(over="ignore"):
-                    np.testing.assert_array_almost_equal(
-                        converted, target_values, decimal=decimal
-                    )
-            except AssertionError as err:
-                raise CoordinatesMismatchError(
-                    left_values,
-                    right_values,
-                    f"{units} describe different grids or cannot be compared safely. "
-                    f"{convert_explicitly}",
-                ) from err
+        scale = left_scale / right_scale
+        bound = _COORDINATE_TOLERANCE * builtins.min(1, scale)
+        left_multiplier = scale.numerator * bound.denominator
+        right_multiplier = scale.denominator * bound.denominator
+        max_multiplier = scale.denominator * bound.numerator
+        for a, b in zip(left, right, strict=True):
+            a_num, a_den = a.as_integer_ratio()
+            b_num, b_den = b.as_integer_ratio()
+            error = builtins.abs(
+                right_multiplier * b_num * a_den - left_multiplier * a_num * b_den
+            )
+            if error >= max_multiplier * a_den * b_den:
+                return False
+        return True
 
     # ------------------------------------------------------------------
     # Helper: resolve operation units

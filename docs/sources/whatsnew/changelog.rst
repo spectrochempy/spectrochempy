@@ -65,11 +65,12 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
-- Dataset arithmetic checks simple numeric last-axis grids in different
-  multiplicative units of the same physical dimension, or in wavelength and
-  wavenumber. Incompatible grids and unsupported conversions raise a coordinate
-  mismatch error. Dimensionless conversions such as radians to degrees require
-  explicit conversion before arithmetic.
+- Dataset arithmetic checks simple numeric last-axis grids in m, cm, mm, µm,
+  and nm, their inverse units, or s, ms, µs, and ns. It compares scales within
+  each family and supports converting wavelength to wavenumber and back. The
+  difference must be strictly below 0.0015 in both units. Values must be finite
+  and, for wavelength–wavenumber conversion, positive. For unsupported
+  conversions, convert the coordinates explicitly to common units.
 
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
