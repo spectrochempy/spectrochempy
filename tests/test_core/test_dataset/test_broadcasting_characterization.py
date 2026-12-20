@@ -460,36 +460,140 @@ def test_matching_and_mismatching_label_only_coordinates():
         left + mismatching
 
 
-def test_physically_equivalent_coordinates_with_different_units_currently_succeed():
-    left_coord = scp.Coord(
-        [1000.0, 1100.0, 1200.0, 1300.0],
-        units="cm^-1",
+@pytest.mark.parametrize(
+    ("left_values", "left_units", "right_values", "right_units"),
+    [
+        pytest.param([4000, 1000], "cm^-1", [400000, 100000], "m^-1", id="scaled"),
+        pytest.param([4000, 1000], "cm^-1", [2500, 10000], "nm", id="reciprocal"),
+        pytest.param([0, 100], "degC", [32, 212], "degF", id="offset"),
+        pytest.param([1, np.nan], "m", [100, np.nan], "cm", id="matching-nan"),
+        pytest.param([1, 2], "m", [100.0014, 200.0014], "cm", id="inside-tolerance"),
+    ],
+)
+def test_physically_equivalent_coordinates_with_different_units(
+    left_values, left_units, right_values, right_units
+):
+    left_coord = scp.Coord(left_values, units=left_units, rounding=False)
+    right_coord = scp.Coord(right_values, units=right_units, rounding=False)
+    left = scp.NDDataset(
+        [[1, 2], [1, 2]], coordset=[scp.Coord([1, 2], units="s"), left_coord]
     )
-    right_coord = scp.Coord(
-        [100000.0, 110000.0, 120000.0, 130000.0],
-        units="m^-1",
+    right = scp.NDDataset(
+        [[3, 5], [3, 5]], coordset=[scp.Coord([3, 4], units="K"), right_coord]
     )
-    left = scp.NDDataset(np.ones(4), dims=["x"], coordset=[left_coord])
-    right = scp.NDDataset(np.ones(4), dims=["x"], coordset=[right_coord])
 
-    result = left + right
+    difference = [[-2, -3], [-2, -3]]
+    for first, second, expected in (
+        (left, right, difference),
+        (right, left, [[2, 3], [2, 3]]),
+    ):
+        result = np.subtract(first, second)
+        np.testing.assert_array_equal(result.data, expected)
+        np.testing.assert_array_equal(result.x.data, first.x.data)
+        assert result.x.units == first.x.units
 
-    np.testing.assert_allclose(result.x.data, left_coord.data)
-    assert result.x.units == scp.ur("cm^-1")
+    inplace = left.copy()
+    inplace -= right
+    np.testing.assert_array_equal(inplace.data, difference)
+    np.testing.assert_array_equal(inplace.x.data, left_values)
+    assert inplace.x.units == left.x.units
+
+    np.testing.assert_array_equal(left.x.data, left_values)
+    np.testing.assert_array_equal(right.x.data, right_values)
+    assert left.x.units == scp.ur.Unit(left_units)
+    assert right.x.units == scp.ur.Unit(right_units)
 
 
 @pytest.mark.parametrize(
-    "right_units",
+    ("left_values", "left_units", "right_values", "right_units", "message"),
     [
-        pytest.param("m^-1", id="same-dimension-units"),
-        pytest.param("s", id="incompatible-units"),
-        pytest.param(None, id="unit-on-one-side"),
+        pytest.param(
+            [4000, 3250, 2500, 1750, 1000],
+            "cm^-1",
+            [4000, 3250, 2500, 1750, 1000],
+            "nm",
+            "describe different grids",
+            id="same-numbers-reciprocal",
+        ),
+        pytest.param(
+            [4000, 1000],
+            "cm^-1",
+            [10000, 2500],
+            "nm",
+            "describe different grids",
+            id="reordered-grid",
+        ),
+        pytest.param(
+            [1, 2],
+            "cm^-1",
+            [1, 2],
+            "m^-1",
+            "describe different grids",
+            id="same-numbers-scaled",
+        ),
+        pytest.param(
+            [1, 2],
+            "cm^-1",
+            [1, 2],
+            "s",
+            "are incompatible",
+            id="incompatible-units",
+        ),
+        pytest.param(
+            [1, 2],
+            "K",
+            [1, 2],
+            "J",
+            "are incompatible",
+            id="outside-spectroscopy",
+        ),
+        pytest.param(
+            [1, 2],
+            "m",
+            [100.0016, 200.0016],
+            "cm",
+            "describe different grids",
+            id="outside-one-unit-tolerance",
+        ),
+        pytest.param(
+            [1, np.nan],
+            "m",
+            [np.nan, 100],
+            "cm",
+            "describe different grids",
+            id="mismatching-nan",
+        ),
+        pytest.param(
+            [0, 1000],
+            "cm^-1",
+            [np.inf, 10000],
+            "nm",
+            "describe different grids",
+            id="singularity",
+        ),
     ],
 )
-def test_other_coordinate_unit_policies_remain_unresolved(right_units):
-    """The same-unit fix does not define other coordinate-unit policies."""
+def test_incompatible_coordinates_with_different_units(
+    left_values, left_units, right_values, right_units, message
+):
+    left = scp.NDDataset(
+        np.ones((2, len(left_values))),
+        coordset=[None, scp.Coord(left_values, units=left_units, rounding=False)],
+    )
+    right = scp.NDDataset(
+        np.ones((2, len(right_values))),
+        coordset=[None, scp.Coord(right_values, units=right_units, rounding=False)],
+    )
+
+    for first, second in ((left, right), (right, left)):
+        for operation in (operator.add, np.subtract):
+            with pytest.raises(CoordinatesMismatchError, match=message):
+                operation(first, second)
+
+
+def test_matching_coordinate_with_units_on_one_side_is_accepted():
     left_coord = scp.Coord([1.0, 2.0, 3.0, 4.0], units="cm^-1")
-    right_coord = scp.Coord([1.0, 2.0, 3.0, 4.0], units=right_units)
+    right_coord = scp.Coord([1.0, 2.0, 3.0, 4.0])
     left = scp.NDDataset(np.ones(4), dims=["x"], coordset=[left_coord])
     right = scp.NDDataset(np.ones(4), dims=["x"], coordset=[right_coord])
 
@@ -869,9 +973,10 @@ def test_failed_inplace_incompatible_shapes_are_atomic():
     _assert_observable_state(other, other_before)
 
 
-def test_failed_inplace_same_unit_coordinate_mismatch_is_atomic():
+@pytest.mark.parametrize("other_units", ["cm^-1", "nm", "s"])
+def test_failed_inplace_coordinate_mismatch_is_atomic(other_units):
     target_coord = scp.Coord([1000.0, 1001.0, 1002.0], units="cm^-1")
-    other_coord = scp.Coord([1000.0, 1001.0, 1002.01], units="cm^-1")
+    other_coord = scp.Coord([1000.0, 1001.0, 1002.01], units=other_units)
     target = _stateful_dataset([1.0, 2.0, 3.0], dims=["x"], coordset=[target_coord])
     other = _stateful_dataset([3.0, 2.0, 1.0], dims=["x"], coordset=[other_coord])
     target_before = _observable_state(target)

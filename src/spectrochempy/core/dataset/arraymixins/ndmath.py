@@ -25,6 +25,7 @@ from spectrochempy.core.units import ur
 from spectrochempy.utils._logging import error_
 from spectrochempy.utils.constants import NOMASK
 from spectrochempy.utils.constants import TYPE_COMPLEX
+from spectrochempy.utils.exceptions import CoordinatesMismatchError
 from spectrochempy.utils.objects import OrderedSet
 from spectrochempy.utils.print import _local_numpyprintoptions
 
@@ -3743,9 +3744,6 @@ class NDMath:
         removed.  Multi-dimensional operands are validated against the last
         dimension only, matching long-standing behaviour.
         """
-        from spectrochempy.utils.exceptions import (
-            CoordinatesMismatchError,  # noqa: PLC0415
-        )
         from spectrochempy.utils.testing import (
             assert_coord_almost_equal,  # noqa: PLC0415
         )
@@ -3780,17 +3778,22 @@ class NDMath:
                 and xobc.units is not None
                 and xobc.units == xotc.units
             ):
-                # ``assert_coord_almost_equal(..., data_only=True)`` delegates
-                # unit-bearing coordinates to a conversion path that currently
-                # does not raise when converted values differ.  Keep the
-                # established decimal tolerance while closing only the
-                # unambiguous same-unit gap here.  Reconciliation between
-                # different coordinate units remains a separate contract issue.
                 np.testing.assert_array_almost_equal(
                     xobc.data,
                     xotc.data,
                     decimal=3,
                 )
+            elif (
+                xobc._implements("Coord")
+                and xotc._implements("Coord")
+                and xobc.has_data
+                and xotc.has_data
+                and xobc.dtype.kind in "iuf"
+                and xotc.dtype.kind in "iuf"
+                and xobc.units is not None
+                and xotc.units is not None
+            ):
+                NDMath._check_mixed_coordinate_units(xobc, xotc)
             else:
                 assert_coord_almost_equal(
                     xobc,
@@ -3822,6 +3825,45 @@ class NDMath:
                 xobc.data if xobc is not None else None,
                 xotc.data if xotc is not None else None,
             ) from err
+
+    @staticmethod
+    def _check_mixed_coordinate_units(left, right) -> None:
+        """Compare stored coordinate values in both units using the same tolerance."""
+        left_dim = left.units.dimensionality
+        right_dim = right.units.dimensionality
+        units = f"Last-axis units '{left.units}' and '{right.units}'"
+        contexts = ()
+        if left_dim != right_dim:
+            spectral_dims = {
+                ur.get_dimensionality(unit) for unit in ("m", "1/m", "Hz", "J")
+            }
+            if not {left_dim, right_dim} <= spectral_dims:
+                raise CoordinatesMismatchError(
+                    left._data, right._data, f"{units} are incompatible."
+                )
+            contexts = ("spectroscopy",)
+
+        for source, target in ((left, right), (right, left)):
+            try:
+                with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                    converted = (
+                        Quantity(source._data, source.units)
+                        .to(target.units, *contexts)
+                        .magnitude
+                    )
+            except DimensionalityError as err:
+                raise CoordinatesMismatchError(
+                    left._data, right._data, f"{units} are incompatible."
+                ) from err
+            try:
+                np.testing.assert_array_equal(
+                    np.isfinite(source._data), np.isfinite(converted)
+                )
+                np.testing.assert_array_almost_equal(target._data, converted, decimal=3)
+            except AssertionError as err:
+                raise CoordinatesMismatchError(
+                    left._data, right._data, f"{units} describe different grids."
+                ) from err
 
     # ------------------------------------------------------------------
     # Helper: resolve operation units
