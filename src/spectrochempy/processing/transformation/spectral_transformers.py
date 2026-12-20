@@ -10,7 +10,6 @@ from numbers import Real
 
 import numpy as np
 import scipy.signal
-from traitlets import TraitError
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
@@ -214,9 +213,9 @@ class SavGolTransformer(_SpectralPreprocessor):
 
     Notes
     -----
-    The historical ``order`` and ``deriv`` arguments still undergo integer
-    validation when overridden. Window and derivative constraints apply to
-    the effective orders.
+    All supplied orders must be integers. Boolean values are invalid,
+    including for overridden ``order`` and ``deriv`` arguments. Window and
+    derivative constraints apply to the effective orders.
 
     Fit validates configuration and records the feature grid. It learns no
     population statistics. Transform applies the public ``savgol`` operation
@@ -274,27 +273,20 @@ class SavGolTransformer(_SpectralPreprocessor):
         return self.deriv if self.derivative_order is None else self.derivative_order
 
     def _fit(self, dataset):
-        order_name = "order" if self.polynomial_order is None else "polynomial_order"
-        deriv_name = "deriv" if self.derivative_order is None else "derivative_order"
-        # Keep the same integer validation as Filter for overridden arguments.
-        for alias, trait, value in (
-            (self.polynomial_order, Filter.order, self.order),
-            (self.derivative_order, Filter.deriv, self.deriv),
-        ):
-            if alias is not None:
-                try:
-                    trait.validate(None, value)
-                except TraitError as exc:
-                    raise ValueError(f"{trait.name} must be an integer.") from exc
-
-        order, deriv = self._savgol_order, self._savgol_deriv
         for name, value in (
             ("size", self.size),
-            (order_name, order),
-            (deriv_name, deriv),
+            ("order", self.order),
+            ("deriv", self.deriv),
+            ("polynomial_order", self.polynomial_order),
+            ("derivative_order", self.derivative_order),
         ):
+            if value is None and name in ("polynomial_order", "derivative_order"):
+                continue
             if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral):
                 raise ValueError(f"{name} must be an integer.")
+        order_name = "order" if self.polynomial_order is None else "polynomial_order"
+        deriv_name = "deriv" if self.derivative_order is None else "derivative_order"
+        order, deriv = self._savgol_order, self._savgol_deriv
         if self.size <= 0 or self.size % 2 == 0:
             raise ValueError("size must be a positive odd integer.")
         if not 0 <= order < self.size:

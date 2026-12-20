@@ -117,15 +117,27 @@ def test_savgol_orders_survive_pipeline_clone_and_updates():
     assert result.units == expected.units
 
 
+@pytest.mark.parametrize("name", ["order", "deriv"])
 @pytest.mark.parametrize(
-    ("name", "value"),
-    [("order", None), ("order", "bad"), ("deriv", None), ("deriv", 1.5)],
+    "value", [None, "bad", True, False, np.bool_(True), 2.0, np.float64(1.0), 1.5]
 )
-def test_overridden_savgol_orders_still_require_valid_integer_values(name, value):
+@pytest.mark.parametrize("with_aliases", [False, True])
+def test_savgol_legacy_parameter_types(name, value, with_aliases):
     X, _ = _spectra()
-    options = {"polynomial_order": 3, "derivative_order": 1, name: value}
+    options = {"polynomial_order": 3, "derivative_order": 1} if with_aliases else {}
+    options[name] = value
     with pytest.raises(ValueError, match=f"{name} must be an integer"):
         scp.SavGolTransformer(**options).fit(X)
+
+
+def test_savgol_uses_effective_orders_for_range_validation():
+    X, _ = _spectra()
+    legacy = scp.SavGolTransformer(7, np.int64(3), np.int64(1)).fit_transform(X)
+    result = scp.SavGolTransformer(
+        7, np.int64(9), np.int64(-1), polynomial_order=3, derivative_order=1
+    ).fit_transform(X)
+    np.testing.assert_array_equal(result.data, legacy.data)
+    assert result.units == legacy.units
 
 
 def test_savgol_named_axis_survives_transposition():
