@@ -206,6 +206,9 @@ class Filter(ProcessingConfigurable):
 
     Notes
     -----
+    The historical ``order`` and ``deriv`` arguments still undergo integer
+    validation when overridden. The filter uses the effective orders.
+
     Split filtering requires finite values at unmasked samples and uses the
     original coordinate for spacing checks and derivative scaling. Minimum
     segment lengths are the window size for Savitzky–Golay in interp mode,
@@ -1207,6 +1210,9 @@ def savgol(
 
     Notes
     -----
+    The historical ``order`` and ``deriv`` arguments still undergo integer
+    validation when overridden. The filter uses the effective orders.
+
     Smoothing and derivative outputs preserve the source dataset name and
     retain its history, appending one structured ``savgol`` entry per call.
     This also applies to `savgol_filter`, `differentiate`, and

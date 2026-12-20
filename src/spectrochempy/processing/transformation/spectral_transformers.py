@@ -10,6 +10,7 @@ from numbers import Real
 
 import numpy as np
 import scipy.signal
+from traitlets import TraitError
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
@@ -213,6 +214,10 @@ class SavGolTransformer(_SpectralPreprocessor):
 
     Notes
     -----
+    The historical ``order`` and ``deriv`` arguments still undergo integer
+    validation when overridden. Window and derivative constraints apply to
+    the effective orders.
+
     Fit validates configuration and records the feature grid. It learns no
     population statistics. Transform applies the public ``savgol`` operation
     to the incoming spectra, retaining its numerical, signed-spacing, units,
@@ -271,6 +276,17 @@ class SavGolTransformer(_SpectralPreprocessor):
     def _fit(self, dataset):
         order_name = "order" if self.polynomial_order is None else "polynomial_order"
         deriv_name = "deriv" if self.derivative_order is None else "derivative_order"
+        # Keep the same integer validation as Filter for overridden arguments.
+        for alias, trait, value in (
+            (self.polynomial_order, Filter.order, self.order),
+            (self.derivative_order, Filter.deriv, self.deriv),
+        ):
+            if alias is not None:
+                try:
+                    trait.validate(None, value)
+                except TraitError as exc:
+                    raise ValueError(f"{trait.name} must be an integer.") from exc
+
         order, deriv = self._savgol_order, self._savgol_deriv
         for name, value in (
             ("size", self.size),

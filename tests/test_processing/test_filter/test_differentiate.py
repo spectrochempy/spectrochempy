@@ -7,6 +7,7 @@ import re
 
 import numpy as np
 import pytest
+from traitlets import TraitError
 
 import spectrochempy as scp
 from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
@@ -280,3 +281,16 @@ def test_savgol_explicit_polynomial_order_uses_window_validation():
     dataset = _make_quadratic_dataset()
     with pytest.raises(ValueError, match="polyorder"):
         dataset.savgol(size=5, order=2, polynomial_order=5)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("order", None), ("order", "bad"), ("deriv", None), ("deriv", 1.5)],
+)
+def test_overridden_savgol_orders_still_require_valid_integer_values(name, value):
+    dataset = _make_quadratic_dataset()
+    options = {"polynomial_order": 3, "derivative_order": 1, name: value}
+    with pytest.raises(TraitError, match=name):
+        dataset.savgol(**options)
+    with pytest.raises(TraitError, match=name):
+        scp.Filter(method="savgol", **options)

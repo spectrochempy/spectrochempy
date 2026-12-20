@@ -117,6 +117,17 @@ def test_savgol_orders_survive_pipeline_clone_and_updates():
     assert result.units == expected.units
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("order", None), ("order", "bad"), ("deriv", None), ("deriv", 1.5)],
+)
+def test_overridden_savgol_orders_still_require_valid_integer_values(name, value):
+    X, _ = _spectra()
+    options = {"polynomial_order": 3, "derivative_order": 1, name: value}
+    with pytest.raises(ValueError, match=f"{name} must be an integer"):
+        scp.SavGolTransformer(**options).fit(X)
+
+
 def test_savgol_named_axis_survives_transposition():
     X, _ = _spectra()
     transformer = scp.SavGolTransformer(deriv=1).fit(X)
