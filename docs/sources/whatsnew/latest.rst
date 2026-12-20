@@ -295,6 +295,9 @@ Additional changes in 1.5.0rc4.dev
 - ``Optimize`` accepts ``initial_params`` for Python model starting parameters;
   the existing ``params`` keyword remains supported (:pr:`2186`).
 
+- ``LinearModel`` accepts an origin and optional axis and signal units for
+  unit-aware linear fitting. The default origin remains zero (:pr:`2187`).
+
 - Dataset plots identify Matplotlib warnings with the SpectroChemPy plotting
   method and show a contextual warning in Jupyter. The original warning
   remains available to Python warnings filters and capture (:pr:`2177`).

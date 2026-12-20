@@ -264,9 +264,10 @@ height depends on the sampled maximum. Do not copy amplitudes, widths, bounds
 or links between conventions without the corresponding qualification. Existing
 scripts are not silently converted by this function transition.
 
-``LinearModel`` is ``slope*x + intercept`` on absolute coordinates: intercept has
-intensity magnitudes, slope intensity per coordinate magnitude. Unlike the
-existing polynomial baseline, it does not center x. It is an explicitly fitted
+``LinearModel`` is ``slope*(x-origin) + intercept``, with ``origin=0`` by
+default. The origin is fixed at model construction and is not an optimized
+parameter; a numeric origin uses ``axis_unit`` when supplied. Intercept has
+intensity magnitudes, slope intensity per coordinate magnitude. It is an explicitly fitted
 additive component, with no automatic subtraction or intensity rescaling.
 
 Backgrounds and logistic transitions
@@ -883,8 +884,7 @@ cannot be retained, nonfinite magnitudes and unrepresentable conversions are
 refused. Functions must return finite unmasked numerical vectors, not quantities
 or datasets. This first mode covers personal functions and their additive
 composition. The continuous peak constructors above provide specialized
-``axis_unit``/``signal_unit`` declarations; ``LinearModel`` keeps its numerical
-constructor, with typed backgrounds available through ``Model``. Points/affine units,
+``axis_unit``/``signal_unit`` declarations, as does ``LinearModel``. Points/affine units,
 ND contracts and global multispectrum fitting keep their separate scope.
 
 Optimize copies configuration on entry. ``initial_params`` and
