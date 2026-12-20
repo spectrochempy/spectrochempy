@@ -601,6 +601,12 @@ def test_mixed_coordinate_conversion_promotes_narrow_dtypes(
             id="logarithmic",
         ),
         pytest.param(
+            scp.Coord([0, 180], units="deg", rounding=False),
+            scp.Coord([0, np.pi], units="rad", rounding=False),
+            "unsupported for automatic conversion",
+            id="dimensionless-angle",
+        ),
+        pytest.param(
             scp.Coord([1e15, 3e15], units="Hz", rounding=False),
             scp.Coord([1e15, 3e15], units="Hz", rounding=False).to("nm"),
             "incompatible for automatic conversion",
@@ -628,6 +634,35 @@ def test_mixed_last_axis_that_expands_keeps_the_non_singleton_grid():
         np.testing.assert_array_equal(result.data, [[4, 6], [5, 7]])
         np.testing.assert_array_equal(result.x.data, right.x.data)
         assert result.x.units == right.x.units
+
+
+@pytest.mark.parametrize("alternate_unit", ["m", "cm"])
+def test_grouped_last_axis_checks_units_of_selected_coordinates(alternate_unit):
+    group = scp.CoordSet(
+        scp.Coord([1, 2], units="m"),
+        scp.Coord([1000, 2000], units=alternate_unit),
+        sorted=False,
+    )
+    left = scp.NDDataset([1, 2], coordset=[group])
+    right = left.copy()
+    right.x.select(2)
+    assert left.x.default_index != right.x.default_index
+
+    for first, second in ((left, right), (right, left)):
+        if alternate_unit == "m":
+            np.testing.assert_array_equal((first + second).data, [2, 4])
+        else:
+            with pytest.raises(CoordinatesMismatchError, match="grouped or referenced"):
+                first + second
+
+
+def test_partial_coordset_with_missing_last_axis_is_accepted():
+    left = scp.NDDataset([[1, 2], [3, 4]])
+    left.set_coordset(y=scp.Coord([1, 2], units="s"))
+    right = left.copy()
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [6, 8]])
 
 
 def test_transposed_last_axis_is_checked_even_with_matching_coordset():

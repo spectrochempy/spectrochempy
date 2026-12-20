@@ -3756,16 +3756,24 @@ class NDMath:
         if not (obj.dims and other.dims) or obc is None or otc is None:
             return
 
-        xobc = obc[obj.dims[-1]]
-        xotc = otc[other.dims[-1]]
+        xobc = NDMath._axis_coordinate(obj, -1)
+        xotc = NDMath._axis_coordinate(other, -1)
+        if xobc is None or xotc is None:
+            return
+
         if (
             isinstance(xobc, str)
             or isinstance(xotc, str)
             or (xobc._implements("CoordSet") or xotc._implements("CoordSet"))
         ):
-            left_units = NDMath._axis_coordinate_units(obc, xobc)
-            right_units = NDMath._axis_coordinate_units(otc, xotc)
-            if (
+            left_active, left_units = NDMath._axis_coordinate_units(obc, xobc)
+            right_active, right_units = NDMath._axis_coordinate_units(otc, xotc)
+            active_units_differ = (
+                left_active is not None
+                and right_active is not None
+                and left_active != right_active
+            )
+            if active_units_differ or (
                 left_units
                 and right_units
                 and left_units != right_units
@@ -3775,7 +3783,7 @@ class NDMath:
                     xobc,
                     xotc,
                     "Automatic conversion of grouped or referenced last-axis "
-                    "coordinates is unsupported. Convert coordinates explicitly.",
+                    "coordinates is unsupported. Convert coordinates explicitly to common units.",
                 )
         elif (
             xobc.has_data
@@ -3826,7 +3834,7 @@ class NDMath:
 
     @staticmethod
     def _axis_coordinate_units(coordset, axis) -> tuple:
-        """Return units of populated coordinates on a possibly referenced axis."""
+        """Return the active unit and all populated units of an axis."""
         visited = set()
         while isinstance(axis, str):
             if axis in visited:
@@ -3834,7 +3842,9 @@ class NDMath:
             visited.add(axis)
             axis = coordset[axis]
         coords = axis.coords if axis._implements("CoordSet") else (axis,)
-        return tuple(
+        active = axis.default
+        active_units = active.units if active is not None and active.has_data else None
+        return active_units, tuple(
             coord.units for coord in coords if coord.has_data and coord.has_units
         )
 
@@ -3845,7 +3855,9 @@ class NDMath:
         context = ()
         left_dim = left.units.dimensionality
         right_dim = right.units.dimensionality
-        convert_explicitly = "Convert coordinates explicitly before arithmetic."
+        convert_explicitly = (
+            "Convert coordinates explicitly to common units before arithmetic."
+        )
         if left_dim != right_dim:
             if {left_dim, right_dim} != {
                 ur.get_dimensionality("m"),

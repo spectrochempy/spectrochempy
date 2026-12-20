@@ -746,9 +746,10 @@ Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Dataset arithmetic checks simple numeric last-axis grids in different
-  multiplicative units of the same dimension, or in wavelength and wavenumber.
-  Incompatible grids and unsupported conversions raise a coordinate mismatch
-  error.
+  multiplicative units of the same physical dimension, or in wavelength and
+  wavenumber. Incompatible grids and unsupported conversions raise a coordinate
+  mismatch error. Dimensionless conversions such as radians to degrees require
+  explicit conversion before arithmetic.
 
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
