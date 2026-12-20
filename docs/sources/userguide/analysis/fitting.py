@@ -511,10 +511,13 @@ f1.constraints
 # - try `simplex` when you want a derivative-free local search and can accept losing the least-squares uncertainty path;
 # - try `basinhopping` only when the landscape is difficult enough to justify a slower exploratory search.
 #
-# The current implementation automatically chooses between the least-squares
-# backend variants `lm` and `trf` depending on the size of the varying-parameter
-# problem. This choice is internal: users select the high-level `method`, not
-# the low-level SciPy backend directly.
+# For compatible 1D fits, the default `bounds_mode="auto"` selects native
+# bounds and the SciPy `trf` solver. When that solver runs, free initial values,
+# including those in COMMON scripts, must lie within their declared bounds;
+# endpoints are accepted and values outside the bounds raise an error. Explicit
+# `bounds_mode="transform"` keeps the historical transformed-coordinate
+# route, which selects `lm` or `trf` according to problem size. Users select
+# the high-level `method`, not the low-level SciPy backend directly.
 
 # %%
 method_summary = {

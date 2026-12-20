@@ -399,9 +399,9 @@ auxiliaries are rejected. Assignment and ``copy()`` copy declarations.
 configuration atomically. Bounds are inclusive and must satisfy min < max;
 use ``vary=False`` to fix a value, not equal bounds. Initial independent values
 must lie within their bounds. None removes a bound.
-Parameter declarations accept inclusive endpoint values. In the default
+Parameter declarations accept inclusive endpoint values. In explicit
 ``bounds_mode='transform'``, Optimize requires free initial values strictly
-inside finite bounds. The opt-in native mode below accepts endpoints. The
+inside finite bounds. The default native mode below accepts endpoints. The
 historical transform can have zero derivative exactly at an endpoint and
 falsely stop there; transform mode rejects such Python initialization. Fixed
 values may equal a bound. If a transform-mode fit ends exactly on a bound,
@@ -478,8 +478,8 @@ The bound neighborhood is ``sqrt(machine epsilon)`` times the interval width
 for two finite bounds, or times the maximum of one, the parameter magnitude
 and the bound magnitude for one finite bound. This is a conservative
 uncertainty qualification, not a test of physical stationarity. Historical
-solver success alone can still include an erroneous stop at a bound; the
-strictly interior starting-value requirement remains in place in transform mode.
+solver success alone can still include an erroneous stop at a bound; free
+Python-model parameters still require strictly interior starts in transform mode.
 
 .. _python_parameter_estimates:
 
@@ -608,8 +608,9 @@ numerical estimates; interior columns retain the backend Jacobian approximation.
 It does not change the solution, solver success, covariance policy or starting
 values, and it does not retry an optimization. In particular, a historical
 COMMON fit starting at an endpoint may still report solver success together
-with ``physical_stationarity_status='not_satisfied'``. The strictly interior
-starting-value requirement remains in place in the default transform mode.
+with ``physical_stationarity_status='not_satisfied'``. For free Python-model
+parameters, the strictly interior starting-value requirement remains in place
+in explicit transform mode; COMMON retains its historical endpoint behavior.
 Dry previews and all-fixed evaluations report ``'not_checked'``; solvers
 without a retained least-squares Jacobian report ``'unavailable'``.
 The existing ND diagnostics are unchanged.
@@ -651,7 +652,8 @@ declaration. Linear coordinates remain the default. ``log_reference`` is
 rejected for a linear declaration; selecting ``scale="lin"`` removes an old
 reference unless a contradictory reference is explicitly supplied.
 
-Log declarations require ``bounds_mode="native"`` and ``method="least_squares"``
+Log declarations require the native bounds policy (selected by ``auto`` on
+compatible routes) and ``method="least_squares"``
 or ``"leastsq"``. This is an explicit capability check, not an automatic solver
 switch. The native stopping policy below is retained in solver coordinates;
 log coordinates do not guarantee convergence, stationarity or faster fitting.
@@ -686,11 +688,17 @@ ND log syntax, dimensional expressions and a kinetic adapter are separate work.
 Native bounds for one-dimensional least squares
 -----------------------------------------------
 
-``bounds_mode='native'`` is an explicit alternative for COMMON and composable
-Python 1D fits using ``method='least_squares'`` or its ``'leastsq'`` alias.
-The default ``'transform'`` preserves the historical engine and requires
-strictly interior free starts in the Python facade. Parameter declarations
-now validate their inclusive physical bounds; the estimator validates whether
+The default ``bounds_mode='auto'`` selects native bounds for compatible
+COMMON and composable Python 1D fits using ``method='least_squares'`` or its
+``'leastsq'`` alias.
+The explicit ``'transform'`` mode preserves the historical engine and requires
+strictly interior free starts in the Python facade.
+``opt.bounds_mode`` reports the policy retained after traitlets configuration
+is applied. ``params(default=True)`` reports the configured default, which is
+``'auto'`` when no configuration overrides it. The mode selected for a fit
+is recorded in ``result.parameters['bounds_mode']``.
+
+Parameter declarations validate their inclusive physical bounds; the estimator validates whether
 its selected policy accepts an endpoint. A fixed parameter may equal a bound.
 
 For example, with a 1D dataset ``ds``:
@@ -744,10 +752,12 @@ tolerances and the physical cosine diagnostic are different criteria.
 ``result.parameters['bounds_mode']`` records the selected policy. Native
 optimizations also record ``solver_method='trf'``, ``termination_policy='step'``,
 ``solver_gtol``, ``solver_xtol``, ``solver_optimality``, ``solver_nfev`` and
-``solver_max_nfev``. Their raw Jacobian is
-already physical, labelled ``jacobian_coordinates='physical'``; covariance
+``solver_max_nfev``. For untyped parameters using linear coordinates, the raw
+Jacobian is physical, labelled ``jacobian_coordinates='physical'``; covariance
 uses the identity coordinate transform and the existing physical free order.
-The default engine retains its raw optimizer-coordinate Jacobian. Neither
+Logarithmic and typed declarations use the coordinate conventions described
+in their respective sections. The historical transform engine retains
+its raw optimizer-coordinate Jacobian. Neither
 mode changes the existing exclusions for unavailable uncertainty, including
 near-bound solutions. Python linked estimates follow :ref:`python_parameter_estimates`; COMMON
 retains its existing uncertainty contract.
@@ -831,7 +841,8 @@ example, an existing typed declaration can be configured atomically with
 Fixing or linking removes an old diagnostic reference unless a contradictory
 reference is explicitly supplied.
 
-This mode requires explicit ``bounds_mode="native"`` and one of its qualified
+This mode requires the native bounds policy, selected by ``auto`` for a
+compatible route, and one of its qualified
 least-squares methods. It keeps that solver's stopping rules and the existing
 M2 lin/log coordinates. ``diagnostic_reference`` is distinct from
 ``log_reference``: the latter defines ``ln(p/log_reference)`` for estimation;
@@ -924,7 +935,8 @@ evaluation with the existing profile convention; it does not change a custom
 function's physical meaning. ``height`` is rejected because the historical
 global height normalization would rescale personal functions and linear
 backgrounds. Automatic baseline/scale estimation and amplitude guessing are
-also rejected. Existing DSL defaults and behavior remain unchanged.
+also rejected. Existing DSL syntax remains unchanged; compatible 1D fits now
+default to native bounds.
 
 ``model=Model(...)`` cannot be combined with ``script``, ``peaks``,
 ``shared_parameters``, ``parameters``, ``usermodels``, ``linear_amplitudes``,

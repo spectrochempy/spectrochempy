@@ -120,9 +120,9 @@ def test_correlated_covariance_links_masks_and_configuration_ownership(scale):
     assert_allclose(second.fit(source).result.fitted.data, first.result.fitted.data)
 
 
-def test_legacy_false_stop_is_preserved_by_default_and_native_budget_is_honest():
+def test_legacy_false_stop_is_preserved_explicitly_and_native_budget_is_honest():
     x = np.linspace(0, 1, 31)
-    old = fit_line(x, 2 * x, 0, (0, None), "common")
+    old = fit_line(x, 2 * x, 0, (0, None), "common", bounds_mode="transform")
     assert old.result.diagnostics["success"]
     assert old.result.diagnostics["physical_stationarity_status"] == "not_satisfied"
     limited = fit_line(
@@ -273,3 +273,67 @@ def test_native_legacy_sentinels_and_experiment_layout(experiments):
     restored = _restore_native(legacy, values + 1, keys)
     assert_allclose(restored.data["a"], [2.0] * experiments)
     assert np.isscalar(restored.data["a"]) == (experiments == 1)
+
+
+def test_automatic_policy_resolves_current_route_and_explicit_choice():
+    fit = scp.Optimize()
+    assert fit.bounds_mode == "auto"
+    assert fit.params(default=True)["bounds_mode"] == "auto"
+    assert fit.get_params()["bounds_mode"] == "auto"
+    assert fit._effective_bounds_mode() == "native"
+    fit.method = "simplex"
+    assert fit._effective_bounds_mode() == "transform"
+    fit.bounds_mode = "native"
+    with pytest.raises(ValueError, match="Native bounds require"):
+        fit._validate_bounds_mode()
+    fit.reset()
+    assert fit.bounds_mode == "auto"
+
+
+def test_automatic_bounds_policy_is_picklable():
+    import pickle
+
+    fit = pickle.loads(pickle.dumps(scp.Optimize()))  # noqa: S301
+    assert fit.bounds_mode == "auto"
+    fit.method = "simplex"
+    assert fit._effective_bounds_mode() == "transform"
+
+
+def test_invalid_explicit_bounds_policy_is_not_masked_by_config():
+    from traitlets import TraitError
+    from traitlets.config import Config
+
+    with pytest.raises(TraitError):
+        scp.Optimize(
+            config=Config({"Optimize": {"bounds_mode": "transform"}}),
+            bounds_mode="invalid",
+        )
+
+
+def test_automatic_native_accepts_log_parameter():
+    def decay(x, rate=1.0):
+        return np.exp(-rate * x)
+
+    model = scp.Model(decay)
+    params = model.make_params(
+        rate=scp.Parameter(1.0, min=0.1, scale="log", log_reference=1.0)
+    )
+    fit = scp.Optimize(model=model, params=params)
+    assert fit.bounds_mode == "auto"
+    assert fit._effective_bounds_mode() == "native"
+
+
+def test_typed_model_explicit_transform_rejected_before_persistence(monkeypatch):
+    from spectrochempy.utils.metaconfigurable import MetaConfigurable
+
+    def linear(x, slope=1.0):
+        return slope * x
+
+    model = scp.Model(linear, input_units={"x": "s", "slope": "V/s"}, output_unit="V")
+    writes = []
+    monkeypatch.setattr(
+        MetaConfigurable, "_persist", lambda self, values: writes.append(values.copy())
+    )
+    with pytest.raises(ValueError, match="Typed models require"):
+        scp.Optimize(model=model, bounds_mode="transform")
+    assert not writes

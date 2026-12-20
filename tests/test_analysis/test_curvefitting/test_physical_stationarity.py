@@ -97,7 +97,12 @@ def _line(x, slope=0.0):
 
 def test_common_false_stop_is_qualified_without_changing_the_solution():
     x = np.linspace(0, 1, 31)
-    fit = scp.Optimize(usermodels={"myline": _line}, script="", amplitude_mode="area")
+    fit = scp.Optimize(
+        usermodels={"myline": _line},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
+    )
     fit.script = """
 COMMON:
 $ slope: 0, 0, none
@@ -198,7 +203,10 @@ def test_failed_feasible_probe_is_unavailable_without_changing_the_fit():
 
     x = np.linspace(0, 1, 31)
     fit = scp.Optimize(
-        usermodels={"narrow": narrow_domain}, script="", amplitude_mode="area"
+        usermodels={"narrow": narrow_domain},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
     )
     fit.script = """
 MODEL: line
@@ -310,7 +318,12 @@ def test_legacy_single_experiment_probes_preserve_scalar_callback_contract():
 
 def test_physical_probes_resolve_parameter_links_on_independent_copies():
     x = np.linspace(0, 1, 31)
-    fit = scp.Optimize(usermodels={"myline": _line}, script="", amplitude_mode="area")
+    fit = scp.Optimize(
+        usermodels={"myline": _line},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
+    )
     fit.script = """
 COMMON:
 $ a: 0, 0, none
@@ -368,7 +381,10 @@ def test_common_cancellation_does_not_invent_a_stationarity_failure():
         return -np.where(x == 0, 1 + p + 1e6 * p**3, -1 + p)
 
     fit = scp.Optimize(
-        usermodels={"cancelmodel": cancellation}, script="", amplitude_mode="area"
+        usermodels={"cancelmodel": cancellation},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
     )
     fit.script = """
 MODEL: line
