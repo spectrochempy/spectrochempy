@@ -12,9 +12,9 @@
     const versions = data?.versions;
     if (!versions?.current || !Array.isArray(versions.active)) return;
     const available = versions.active.filter(
-      (version) => version.built && !version.hidden && documentationURL(version),
+      (version) => version.built && !version.hidden && documentationURL(version) &&
+        (localPreview || version.slug !== versions.current.slug),
     );
-    if (!available.length) return;
     let populated = false;
     document.querySelectorAll(".scp-version-switcher").forEach((container) => {
       const select = container.querySelector("select");
@@ -29,7 +29,6 @@
         : `Documentation version — ${current.slug}`;
       select.replaceChildren(new Option(label, "", true, true));
       available.forEach((version) => {
-        if (!localPreview && version.slug === current.slug) return;
         const name = version.display_name || (
           ["latest", "stable"].includes(version.slug)
             ? version.slug
@@ -39,20 +38,25 @@
         option.title = version.slug;
         select.add(option);
       });
-      select.disabled = false;
-      select.onchange = () => {
+      select.disabled = available.length === 0;
+      select.onchange = available.length ? () => {
         if (select.value) window.location.assign(select.value);
-      };
-      populated = true;
+      } : null;
+      if (available.length) populated = true;
     });
-    if (populated && !localPreview) {
-      document.documentElement.classList.add("scp-version-switcher-ready");
+    if (!localPreview) {
+      if (populated) document.documentElement.classList.add("scp-version-switcher-ready");
+      else document.documentElement.classList.remove("scp-version-switcher-ready");
     }
   }
 
   document.addEventListener("readthedocs-addons-data-ready", (event) => {
     populate(event.detail.data());
   });
+
+  if (globalThis.ReadTheDocsEventData) {
+    populate(globalThis.ReadTheDocsEventData.data());
+  }
 
   const preview = document.querySelector(".scp-version-switcher[data-preview-json]");
   if (preview) {
