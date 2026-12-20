@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from sklearn.base import clone
 
 import spectrochempy as scp
 from spectrochempy.utils._estimator import clone_unfitted
@@ -92,6 +93,28 @@ def test_savgol_matches_public_kernel_and_units(deriv, descending):
         z = (x - 1050.0) / 50.0
         np.testing.assert_allclose(result.data[0], (3 * z**2 + 2) / 50, atol=1e-13)
         assert result.units == X.units / X.x.units
+
+
+def test_savgol_orders_survive_pipeline_clone_and_updates():
+    X, _ = _spectra(descending=True)
+    source = scp.SavGolTransformer(7, 2, 1, polynomial_order=3, derivative_order=2)
+    sklearn_clone = clone(source)
+    assert sklearn_clone.get_params() == source.get_params()
+    pipeline = clone_unfitted(scp.Pipeline([("sg", source)]))
+    params = pipeline.get_params()
+    for name in ("order", "deriv", "polynomial_order", "derivative_order"):
+        assert params[f"sg__{name}"] == source.get_params()[name]
+
+    result = pipeline.fit_transform(X)
+    expected = X.savgol(size=7, order=3, deriv=2)
+    np.testing.assert_array_equal(result.data, expected.data)
+    assert result.units == expected.units
+
+    pipeline.set_params(sg__polynomial_order=None, sg__derivative_order=None)
+    result = pipeline.fit_transform(X)
+    expected = X.savgol(size=7, order=2, deriv=1)
+    np.testing.assert_array_equal(result.data, expected.data)
+    assert result.units == expected.units
 
 
 def test_savgol_named_axis_survives_transposition():
@@ -274,6 +297,9 @@ def test_grid_validation_uses_full_coordinate_precision(factory):
         {"deriv": -1},
         {"deriv": 3},
         {"deriv": 1.5},
+        {"polynomial_order": 5},
+        {"derivative_order": 3},
+        {"derivative_order": 1.5},
         {"delta": 0},
         {"delta": np.inf},
         {"cval": np.nan},

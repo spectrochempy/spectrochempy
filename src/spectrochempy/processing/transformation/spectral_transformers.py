@@ -204,6 +204,12 @@ class SavGolTransformer(_SpectralPreprocessor):
     mask_policy : str, optional, default: "default"
         Existing ``savgol`` mask policy: default removes masked rows/columns
         before processing; split processes contiguous unmasked segments.
+    polynomial_order : int or None, optional, default: None
+        Polynomial order, strictly less than size. Overrides ``order`` when
+        non-None.
+    derivative_order : int or None, optional, default: None
+        Derivative order. Overrides ``deriv`` when non-None. Zero smooths
+        the signal.
 
     Notes
     -----
@@ -218,7 +224,9 @@ class SavGolTransformer(_SpectralPreprocessor):
 
     Examples
     --------
-    >>> derivative = scp.SavGolTransformer(size=11, order=2, deriv=1)
+    >>> derivative = scp.SavGolTransformer(
+    ...     size=11, polynomial_order=2, derivative_order=1
+    ... )
     >>> derivative.fit(X_cal)  # doctest: +SKIP
     >>> X_test_derivative = derivative.transform(X_test)  # doctest: +SKIP
     """
@@ -233,6 +241,9 @@ class SavGolTransformer(_SpectralPreprocessor):
         mode="interp",
         cval=0.0,
         mask_policy="default",
+        *,
+        polynomial_order=None,
+        derivative_order=None,
     ):
         super().__init__(dim=dim)
         self.size = size
@@ -242,21 +253,38 @@ class SavGolTransformer(_SpectralPreprocessor):
         self.mode = mode
         self.cval = cval
         self.mask_policy = mask_policy
+        self.polynomial_order = polynomial_order
+        self.derivative_order = derivative_order
+
+    # Older serialized transformers fall back to the legacy parameters.
+    polynomial_order = None
+    derivative_order = None
+
+    @property
+    def _savgol_order(self):
+        return self.order if self.polynomial_order is None else self.polynomial_order
+
+    @property
+    def _savgol_deriv(self):
+        return self.deriv if self.derivative_order is None else self.derivative_order
 
     def _fit(self, dataset):
+        order_name = "order" if self.polynomial_order is None else "polynomial_order"
+        deriv_name = "deriv" if self.derivative_order is None else "derivative_order"
+        order, deriv = self._savgol_order, self._savgol_deriv
         for name, value in (
             ("size", self.size),
-            ("order", self.order),
-            ("deriv", self.deriv),
+            (order_name, order),
+            (deriv_name, deriv),
         ):
             if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral):
                 raise ValueError(f"{name} must be an integer.")
         if self.size <= 0 or self.size % 2 == 0:
             raise ValueError("size must be a positive odd integer.")
-        if not 0 <= self.order < self.size:
-            raise ValueError("order must be nonnegative and less than size.")
-        if not 0 <= self.deriv <= self.order:
-            raise ValueError("deriv must lie between zero and order.")
+        if not 0 <= order < self.size:
+            raise ValueError(f"{order_name} must be nonnegative and less than size.")
+        if not 0 <= deriv <= order:
+            raise ValueError(f"{deriv_name} must lie between zero and {order_name}.")
         for name, value in (("delta", self.delta), ("cval", self.cval)):
             if name == "delta" and value is None:
                 continue
@@ -289,8 +317,8 @@ class SavGolTransformer(_SpectralPreprocessor):
         return savgol(
             dataset,
             size=self.size,
-            order=self.order,
-            deriv=self.deriv,
+            order=self._savgol_order,
+            deriv=self._savgol_deriv,
             dim=self.dim,
             delta=self.delta,
             mode=self.mode,
@@ -311,8 +339,8 @@ class SavGolTransformer(_SpectralPreprocessor):
             Filter(
                 method="savgol",
                 size=self.size,
-                order=self.order,
-                deriv=self.deriv,
+                order=self._savgol_order,
+                deriv=self._savgol_deriv,
                 delta=self.delta,
                 mode=self.mode,
                 cval=self.cval,
@@ -322,7 +350,7 @@ class SavGolTransformer(_SpectralPreprocessor):
             return None
         if self.delta is not None:
             self._array_delta_ = self.delta
-        elif not self.deriv:
+        elif not self._savgol_deriv:
             self._array_delta_ = 1.0
         else:
             delta, _ = _detect_uniform_spacing(dataset, dataset.dims.index(self.dim))
@@ -338,9 +366,9 @@ class SavGolTransformer(_SpectralPreprocessor):
         return scipy.signal.savgol_filter(
             data,
             self.size,
-            self.order,
+            self._savgol_order,
             axis=axis,
-            deriv=self.deriv,
+            deriv=self._savgol_deriv,
             delta=self._array_delta_,
             mode=self.mode,
             cval=self.cval,
@@ -356,9 +384,9 @@ class SavGolTransformer(_SpectralPreprocessor):
                 output[row] = scipy.signal.savgol_filter(
                     data[row],
                     self.size,
-                    self.order,
+                    self._savgol_order,
                     axis=-1,
-                    deriv=self.deriv,
+                    deriv=self._savgol_deriv,
                     delta=self._array_delta_,
                     mode=self.mode,
                     cval=self.cval,

@@ -737,6 +737,17 @@ _OBSERVATION_LOCAL_STEPS = {
     "sg1-mirror-split": lambda: scp.SavGolTransformer(
         size=7, order=2, deriv=1, mode="mirror", mask_policy="split"
     ),
+    "sg-explicit": lambda: scp.SavGolTransformer(
+        size=7, order=1, polynomial_order=3, derivative_order=2
+    ),
+    "sg-explicit-split": lambda: scp.SavGolTransformer(
+        size=7,
+        order=1,
+        polynomial_order=3,
+        derivative_order=2,
+        mode="mirror",
+        mask_policy="split",
+    ),
     "window": lambda: scp.SpectralWindowTransformer(1400.0, 2200.0),
     "window-open": lambda: scp.SpectralWindowTransformer(None, 2000.0),
     "log1p": lambda: scp.LogTransformer(),
@@ -838,7 +849,7 @@ def test_leading_observation_local_steps(step_name, geometry, monkeypatch):
         assert outcome == "error"
         return
     assert outcome == "result"
-    interpolated_edges = step_name in ("sg0", "sg1", "sg1-delta", "sg2")
+    interpolated_edges = step_name in ("sg0", "sg1", "sg1-delta", "sg2", "sg-explicit")
     hoisted = not interpolated_edges and not (
         geometry.get("transpose_X") or geometry.get("fortran_X")
     )

@@ -230,3 +230,53 @@ class TestDifferentiateValidation:
             expected = scp.savgol(dataset, deriv=1, size=7, order=3)
 
         _assert_equivalent(actual, expected)
+
+
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+@pytest.mark.parametrize("derivative_order", [0, 2])
+def test_savgol_explicit_orders_match_legacy_calls(mask_policy, derivative_order):
+    dataset = _make_quadratic_dataset(descending=True)
+    dataset[:, 20:25] = scp.MASKED
+    options = {
+        "size": 7,
+        "order": 1,
+        "deriv": 1,
+        "polynomial_order": 3,
+        "derivative_order": derivative_order,
+        "mask_policy": mask_policy,
+    }
+    expected = scp.savgol(
+        dataset, 7, 3, "x", None, deriv=derivative_order, mask_policy=mask_policy
+    )
+    for result in (
+        scp.savgol(dataset, **options),
+        dataset.savgol(**options),
+        dataset.savgol_filter(**options),
+        scp.Filter(method="savgol", **options).transform(dataset),
+    ):
+        _assert_equivalent(result, expected)
+        assert (
+            result.history_entries[-1]["parameters"]
+            == expected.history_entries[-1]["parameters"]
+        )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"method": "whittaker", "order": 2},
+        {"method": "butterworth", "order": 3, "cutoff": 0.5},
+    ],
+)
+def test_explicit_savgol_orders_leave_other_filter_orders_intact(options):
+    dataset = _make_quadratic_dataset()
+    actual = scp.Filter(**options, polynomial_order=0, derivative_order=1)(dataset)
+    expected = scp.Filter(**options)(dataset)
+    _assert_equivalent(actual, expected)
+    assert actual.history_entries[-1]["parameters"]["order"] == options["order"]
+
+
+def test_savgol_explicit_polynomial_order_uses_window_validation():
+    dataset = _make_quadratic_dataset()
+    with pytest.raises(ValueError, match="polyorder"):
+        dataset.savgol(size=5, order=2, polynomial_order=5)
