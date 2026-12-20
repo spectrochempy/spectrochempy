@@ -372,10 +372,12 @@ _ = adaptive.plot_merit(index=selected_index)
 # (`plot_merit`). Above about 0.1 Torr, the residuals are only a few percent
 # of the signal. At the lowest pressures, where coverage is low, the
 # deviations are much larger (about 30 % of a weak signal) and vary
-# systematically with pressure rather than randomly. They may reflect a
-# departure from the Langmuir model at low coverage or a larger uncertainty
-# on the lowest pressures; their detailed analysis is beyond the scope of
-# this tutorial. The recovered amplitude describes a spectral contribution.
+# systematically with pressure rather than randomly. The two measurements
+# below 0.009 Torr are retained here. In the related raw-data analysis, the
+# corresponding early spectra are treated as recorded before usable
+# equilibrium pressures were established and are excluded from the fit.
+# This difference in selection should be considered when interpreting these
+# residuals. The recovered amplitude describes a spectral contribution.
 # Converting it to an absolute population requires calibration or an
 # independent quantitative measure.
 
