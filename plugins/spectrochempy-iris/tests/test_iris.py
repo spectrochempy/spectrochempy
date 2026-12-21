@@ -320,18 +320,20 @@ def test_iris_analysis_report():
 
     ds = _make_test_dataset()
     kernel = IrisKernel(ds, "langmuir", q=[-8, 1, 10])
-    iris = IRIS()
+    iris = IRIS(reg_par=[-4, -2, 3])
     iris.fit(ds, kernel)
 
     report = iris_analysis_report(iris)
-    assert "kernel_type" in report
+    assert report["kernel_type"] == "langmuir"
     assert "n_lambdas" in report
     assert "lambda_values" in report
     assert "RSS_range" in report
     assert "SM_range" in report
     assert "q_range" in report
     assert "n_channels" in report
-    assert report["n_lambdas"] >= 1
+    assert report["n_lambdas"] == 3
+    iris.K.name = "kernel matrix"
+    assert iris_analysis_report(iris)["kernel_type"] == "NDDataset"
     assert report["n_channels"] == ds.data.shape[-1]
 
 

@@ -360,11 +360,21 @@ def iris_analysis_report(iris_object: object) -> dict:
     dict
         Report containing ``kernel_type``, ``n_lambdas``, ``lambda_values``,
         ``RSS_range``, ``SM_range``, ``q_range``, ``n_channels``.
+        ``kernel_type`` is the named kernel when available, otherwise the
+        kernel dataset type name (the historical fallback).
     """
     import numpy as np  # noqa: PLC0415
 
+    kernel_name = iris_object.K.name or ""
+    suffix = " kernel matrix"
+    kernel_type = (
+        kernel_name.removesuffix(suffix)
+        if kernel_name.endswith(suffix)
+        else type(iris_object.K).__name__
+    )
+
     return {
-        "kernel_type": str(type(iris_object.K).__name__),
+        "kernel_type": kernel_type,
         "n_lambdas": len(iris_object.lambdas),
         "lambda_values": iris_object.lambdas.data,
         "RSS_range": (float(np.min(iris_object.RSS)), float(np.max(iris_object.RSS))),

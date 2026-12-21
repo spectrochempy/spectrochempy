@@ -11,3 +11,9 @@ What's New in Revision 1.5.1.dev
 
 These are the changes in SpectroChemPy-1.5.1.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+Bug Fixes
+~~~~~~~~~
+
+- ``spectrochempy-iris`` reports the named kernel in
+  ``iris_analysis_report`` when available.
