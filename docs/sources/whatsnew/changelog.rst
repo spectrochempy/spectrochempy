@@ -66,7 +66,7 @@ Bug Fixes
 .. Add here new bug fixes (do not delete this comment)
 
 - Savitzky–Golay ``deriv=True`` now computes the first derivative, matching
-  ``deriv=1`` and ``derivative_order=True``.
+  ``deriv=1`` and ``derivative_order=True`` (:pr:`2199`).
 
 - Dataset arithmetic checks simple numeric last-axis grids in m, cm, mm, µm,
   and nm, their inverse units, or s, ms, µs, and ns. It compares scales within
