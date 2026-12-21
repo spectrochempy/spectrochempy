@@ -149,6 +149,8 @@ Preprocessing and scientific analysis
 - ``savgol``, ``Filter(method="savgol")`` and ``SavGolTransformer`` accept
   ``polynomial_order`` and ``derivative_order``. Non-None values take
   precedence over ``order`` and ``deriv``, which remain supported (:pr:`2196`).
+  The historical ``deriv=True`` now computes the first derivative, matching
+  ``deriv=1`` and ``derivative_order=True`` (:pr:`2199`).
 
 - ``Baseline(model="arpls")`` and ``Baseline(model="aspls")`` add explicitly
   selected reweighted baseline correction using NumPy/SciPy, also through
