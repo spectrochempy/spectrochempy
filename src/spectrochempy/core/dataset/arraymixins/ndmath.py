@@ -3486,11 +3486,14 @@ class NDMath:
     @staticmethod
     def _axis_coordinate(dataset, axis: int):
         """Return an axis coordinate/group, including empty coordinates."""
-        if dataset._coordset is None:
+        coordset = dataset._coordset
+        if coordset is None:
             return None
         dim = dataset.dims[axis]
+        if dim not in coordset.names and dim not in coordset.references:
+            return None
         try:
-            return dataset._coordset[dim]
+            return coordset[dim]
         except (KeyError, TypeError):
             return None
 
@@ -3881,7 +3884,9 @@ class NDMath:
         """Return the active unit and all populated units of an axis."""
         visited = set()
         while isinstance(axis, str):
-            if axis in visited:
+            if axis in visited or (
+                axis not in coordset.names and axis not in coordset.references
+            ):
                 return None
             visited.add(axis)
             try:

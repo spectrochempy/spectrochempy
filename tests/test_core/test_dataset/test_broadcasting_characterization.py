@@ -780,9 +780,35 @@ def test_coordset_with_unresolved_reference_and_populated_axis(target, units):
                 first + second
 
 
-def test_partial_coordset_with_missing_last_axis_and_populated_axis():
+@pytest.mark.parametrize("operation", [operator.add, operator.iadd])
+def test_last_axis_reference_cannot_resolve_to_a_coordinate_title(operation):
+    coordinate = scp.Coord([1, 2], units="m", title="z")
+    left = _stateful_dataset(
+        [[1, 2], [3, 4]],
+        coordset=scp.CoordSet(y=coordinate, x="z"),
+        mask=[[False, True], [False, False]],
+    )
+    right = _stateful_dataset(
+        [[1, 2], [3, 4]], coordset=scp.CoordSet(y=coordinate, x="y")
+    )
+    assert left.x is None
+    assert right.x.units == scp.ur.Unit("m")
+    left_before = _observable_state(left)
+    right_before = _observable_state(right)
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(
+            CoordinatesMismatchError, match="without a resolved coordinate"
+        ):
+            operation(first, second)
+        _assert_observable_state(left, left_before)
+        _assert_observable_state(right, right_before)
+
+
+@pytest.mark.parametrize("title", ["sample", "x"])
+def test_partial_coordset_with_missing_last_axis_and_populated_axis(title):
     left = scp.NDDataset([[1, 2], [3, 4]])
-    left.set_coordset(y=scp.Coord([1, 2], units="m"))
+    left.set_coordset(y=scp.Coord([1, 2], units="m", title=title))
     right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units="cm")])
 
     for first, second in ((left, right), (right, left)):
