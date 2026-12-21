@@ -172,7 +172,8 @@ def test_final_release_consolidates_release_candidate_notes(update_module, tmp_p
     assert final.count("Fixed the second candidate issue.") == 1
     assert "Fixed the first candidate issue." in final
     assert "Fixed the second candidate issue." in final
-    assert "``1.0.0rc1``, ``1.0.0rc2``" in final
+    assert "1.0.0rc1" not in final
+    assert "1.0.0rc2" not in final
     assert final.count("Bug Fixes\n~~~~~~~~~") == 1
     index = (tmp_path / "index.rst").read_text(encoding="utf-8")
     assert "v1.0.0\n" in index
@@ -358,3 +359,40 @@ def test_unreleased_notes_follow_prepared_release(
     update_module.make_release_note_index("unreleased")
     assert (tmp_path / "latest.rst").read_text(encoding="utf-8") == latest
     assert (tmp_path / "index.rst").read_text(encoding="utf-8") == index
+
+
+def test_final_notes_consolidate_chronological_headings(update_module, tmp_path):
+    update_module.WN = tmp_path
+    (tmp_path / "v1.5.0rc3.rst").write_text(
+        "Header\n\n.. cumulative-release-notes: 1.5.0\n\n"
+        "New Features\n~~~~~~~~~~~~\n\n"
+        "Fitting\n^^^^^^^\n\n- Existing fitting feature.\n\n"
+        "Additional changes in 1.5.0rc2\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+        "- First later feature.\n\n"
+        "Plotting\n^^^^^^^^\n\n- Plotting feature.\n\n"
+        "Additional changes in 1.5.0rc3\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+        "- Second later feature.\n"
+    )
+    template = update_module._get_changelog_template()
+    (tmp_path / "changelog.rst").write_text(template)
+    update_module.make_release_note_index("1.5.0")
+    final = (tmp_path / "v1.5.0.rst").read_text()
+    assert "Fitting\n^^^^^^^" in final
+    plotting = final.split("Plotting\n^^^^^^^^", 1)[1].split("Other changes", 1)[0]
+    assert "Plotting feature." in plotting
+    assert "First later feature." not in plotting
+    assert "Second later feature." not in plotting
+    assert final.count("Other changes\n^^^^^^^^^^^^^") == 1
+    assert "Additional changes in" not in final
+    assert "release-candidate cycle" not in final
+    assert "1.5.0rc" not in final
+    for entry in (
+        "Existing fitting feature",
+        "First later feature",
+        "Second later feature",
+    ):
+        assert final.count(entry) == 1
+    update_module.make_release_note_index("1.5.0")
+    assert (tmp_path / "v1.5.0.rst").read_text() == final
+    assert "v1.5.0rc3" not in (tmp_path / "index.rst").read_text()
+    assert (tmp_path / "v1.5.0rc3.rst").exists()

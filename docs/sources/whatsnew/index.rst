@@ -21,6 +21,7 @@ Version 1.5
     :maxdepth: 1
 
     latest
+    v1.5.0
 
 Version 1.4
 --------------

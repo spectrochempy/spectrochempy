@@ -331,15 +331,34 @@ def _make_cumulative_release_notes(revision, current_notes):
         kind = "development version"
     else:
         kind = "release candidate" if parsed.is_prerelease else "stable release"
-    parts = [
-        header,
-        marker,
-        (
+    parts = [header, marker]
+    if parsed.is_prerelease:
+        parts.append(
             f"This {kind} consolidates the changes published during the "
             f"release-candidate cycle{' (' + candidates + ')' if candidates else ''} "
             "and any changes made after the last candidate."
-        ),
-    ]
+        )
+    else:
+        heading = re.compile(r"(?m)^(?P<title>[^\n]+)\n\^{3,}\n+")
+        chronological = re.compile(
+            r"Additional changes in \d+\.\d+\.\d+(?:rc\d+)?|Other changes"
+        )
+        for title in section_order:
+            body = "\n\n".join(combined[title])
+            headings = list(heading.finditer(body))
+            other_changes = []
+            themed = [body[: headings[0].start()].rstrip()] if headings else [body]
+            for i, match in enumerate(headings):
+                end = headings[i + 1].start() if i + 1 < len(headings) else len(body)
+                if chronological.fullmatch(match.group("title")):
+                    other_changes.append(body[match.end() : end].strip())
+                else:
+                    themed.append(body[match.start() : end].strip())
+            if other_changes:
+                themed.append(
+                    "Other changes\n^^^^^^^^^^^^^\n\n" + "\n\n".join(other_changes)
+                )
+                combined[title] = [part for part in themed if part]
     for title in section_order:
         parts.extend(
             [
