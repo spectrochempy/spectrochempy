@@ -292,6 +292,10 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- ``savgol``, ``Filter(method="savgol")`` and ``SavGolTransformer`` accept
+  ``polynomial_order`` and ``derivative_order``. Non-None values take
+  precedence over ``order`` and ``deriv``, which remain supported (:pr:`2196`).
+
 - ``Optimize`` accepts ``initial_params`` for Python model starting parameters;
   the existing ``params`` keyword remains supported (:pr:`2186`).
 
