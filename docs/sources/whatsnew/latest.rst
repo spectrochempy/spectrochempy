@@ -16,4 +16,4 @@ Bug Fixes
 ~~~~~~~~~
 
 - ``spectrochempy-iris`` reports the named kernel in
-  ``iris_analysis_report`` when available.
+  ``iris_analysis_report`` when available (:pr:`2200`).
