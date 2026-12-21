@@ -157,6 +157,11 @@ class Filter(ProcessingConfigurable):
         For Butterworth, the positive filter order per pass.
     deriv : `int`, optional, default: 0
         The order of the derivative to compute.
+    polynomial_order : int or None, optional, default: None
+        For Savitzky-Golay, overrides ``order`` when non-None.
+    derivative_order : int or None, optional, default: None
+        For Savitzky-Golay, overrides ``deriv`` when non-None. Zero smooths
+        the signal.
     lamb : `float`, optional, default: 1.0
         The smoothing parameter for the Whittaker-Eilers filter.
     cval : `float`, optional, default: 0.0
@@ -201,6 +206,12 @@ class Filter(ProcessingConfigurable):
 
     Notes
     -----
+    The historical ``order`` and ``deriv`` arguments still undergo integer
+    validation when overridden. The explicit order parameters interpret
+    Python booleans as integer orders (zero for ``False``, one for ``True``).
+    For compatibility, the historical ``deriv=True`` is passed to SciPy as
+    a boolean.
+
     Split filtering requires finite values at unmasked samples and uses the
     original coordinate for spacing checks and derivative scaling. Minimum
     segment lengths are the window size for Savitzky–Golay in interp mode,
@@ -315,6 +326,29 @@ class Filter(ProcessingConfigurable):
         "non-negative integer. The default is 0, which means to "
         "filter the data without differentiating.",
     ).tag(config=True, min=0)
+
+    polynomial_order = tr.Integer(
+        default_value=None,
+        allow_none=True,
+        help="Savitzky-Golay polynomial order. Overrides order when set.",
+    ).tag(config=True, min=0)
+
+    derivative_order = tr.Integer(
+        default_value=None,
+        allow_none=True,
+        help="Savitzky-Golay derivative order. Overrides deriv when set.",
+    ).tag(config=True, min=0)
+
+    @property
+    def _savgol_order(self):
+        order = self.polynomial_order
+        return self.order if order is None else int(order)
+
+    @property
+    def _savgol_deriv(self):
+        # SciPy uses the derivative order for indexing, where bool differs from int.
+        deriv = self.derivative_order
+        return self.deriv if deriv is None else int(deriv)
 
     lamb = tr.Float(
         default_value=1.0,
@@ -475,7 +509,7 @@ and ‘nearest’.
                         if (
                             spacing_info is None
                             and self.method == "savgol"
-                            and self.deriv
+                            and self._savgol_deriv
                             and self.delta is None
                         ):
                             active_coord = (
@@ -798,6 +832,7 @@ and ‘nearest’.
         # Savitzky-Golay filter
         # ---------------------
         elif self.method == "savgol":
+            deriv = self._savgol_deriv
             delta_used = self.delta
             # Track delta provenance for unit propagation.
             #   "irrelevant"   -> deriv == 0 (smoothing)
@@ -807,7 +842,7 @@ and ‘nearest’.
             delta_source = "irrelevant"
 
             if self.delta is None:
-                if self.deriv:
+                if deriv:
                     delta_signed, msg = (
                         spacing_info
                         if split
@@ -835,17 +870,19 @@ and ‘nearest’.
 
             kwargs = {
                 "axis": data_axis,
-                "deriv": self.deriv,
+                "deriv": deriv,
                 "delta": delta_used,
                 "mode": self.mode,
                 "cval": self.cval,
             }
-            data = scipy.signal.savgol_filter(X, self.size, self.order, **kwargs)
+            data = scipy.signal.savgol_filter(
+                X, self.size, self._savgol_order, **kwargs
+            )
             self._history_delta = delta_used
 
             # Propagate units for derivative paths that claim physical scaling.
             # Smoothing (deriv=0) and index fallbacks keep source units.
-            if self.deriv > 0 and delta_source in ("coordinate", "explicit"):
+            if deriv > 0 and delta_source in ("coordinate", "explicit"):
                 coord = (
                     getattr(dataset, dataset.dims[axis], None)
                     if split
@@ -856,7 +893,7 @@ and ‘nearest’.
                 coord_units = coord.units if coord is not None else None
                 source_units = dataset.units
                 if source_units is not None and coord_units is not None:
-                    self._output_units = source_units / coord_units**self.deriv
+                    self._output_units = source_units / coord_units**deriv
                 elif source_units is not None:
                     # Coordinate has no unit: keep source units (U3)
                     self._output_units = source_units
@@ -866,10 +903,8 @@ and ‘nearest’.
 
             # Annotate the output title so a derivative quantity is clearly
             # identified.  Coordinates are preserved by the output wrapping.
-            if self.deriv:
-                ordinal = {1: "1st", 2: "2nd", 3: "3rd"}.get(
-                    self.deriv, f"{self.deriv}th"
-                )
+            if deriv:
+                ordinal = {1: "1st", 2: "2nd", 3: "3rd"}.get(deriv, f"{deriv}th")
                 self._output_title_suffix = f"({ordinal} derivative)"
 
         # Whittaker-Eilers filter
@@ -902,8 +937,9 @@ and ‘nearest’.
         else:
             parameters.update(size=self.size)
             if self.method == "savgol":
-                parameters.update(order=self.order, deriv=self.deriv, mode=self.mode)
-                if self.deriv:
+                deriv = self._savgol_deriv
+                parameters.update(order=self._savgol_order, deriv=deriv, mode=self.mode)
+                if deriv:
                     parameters["delta"] = self._history_delta
                 if self.mode == "constant":
                     parameters["cval"] = self.cval
@@ -1015,8 +1051,7 @@ def differentiate(
     dataset : `NDDataset`
         Input dataset to differentiate.
     derivative_order : `int`, optional, default: 1
-        Order of the derivative. This maps to the ``deriv`` parameter of
-        `savgol`. It must be a positive integer not greater than
+        Order of the derivative. It must be a positive integer not greater than
         ``polynomial_order``.
     size : `int`, optional, default: 5
         Size of the Savitzky-Golay window. It must be a positive odd integer.
@@ -1049,8 +1084,8 @@ def differentiate(
     Notes
     -----
     The call ``differentiate(dataset, derivative_order=n, size=w,
-    polynomial_order=p)`` is equivalent to ``savgol(dataset, deriv=n,
-    size=w, order=p)``. Coordinate spacing, sign, units, masks, title,
+    polynomial_order=p)`` is equivalent to ``savgol(dataset, derivative_order=n,
+    size=w, polynomial_order=p)``. Coordinate spacing, sign, units, masks, title,
     history, dimension selection, and numerical validation follow `savgol`
     unchanged. This facade additionally requires a positive derivative order
     no greater than the polynomial order.
@@ -1096,7 +1131,17 @@ def differentiate(
 
 
 # --------------------------------------------------------------------------------------
-def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
+def savgol(
+    dataset,
+    size=5,
+    order=2,
+    dim=-1,
+    delta=None,
+    *,
+    polynomial_order=None,
+    derivative_order=None,
+    **kwargs,
+):
     """
     Savitzky-Golay filter.
 
@@ -1118,7 +1163,7 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
     delta : `float` or ``None``, optional, default: ``None``
         Sample spacing passed to ``scipy.signal.savgol_filter``.
 
-        * ``None`` (default) — when ``deriv > 0``, the signed spacing is
+        * ``None`` (default) — for a positive derivative order, the signed spacing is
           automatically derived from the retained samples of the processed
           axis if they are uniformly spaced. Otherwise, the original
           coordinate before masked samples were removed is used if it is
@@ -1139,6 +1184,12 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
            The former ``_reversed`` unit-based correction is no longer
            applied when ``delta`` is explicitly provided.
 
+    polynomial_order : int or None, optional, default: None
+        Polynomial order, strictly less than ``size``. Overrides ``order``
+        when non-None.
+    derivative_order : int or None, optional, default: None
+        Derivative order. Overrides ``deriv`` when non-None. Zero smooths
+        the signal.
     **kwargs : keyword arguments, optional
         Additional keyword arguments passed to the filter.
 
@@ -1165,6 +1216,12 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
 
     Notes
     -----
+    The historical ``order`` and ``deriv`` arguments still undergo integer
+    validation when overridden. The explicit order parameters interpret
+    Python booleans as integer orders (zero for ``False``, one for ``True``).
+    For compatibility, the historical ``deriv=True`` is passed to SciPy as
+    a boolean.
+
     Smoothing and derivative outputs preserve the source dataset name and
     retain its history, appending one structured ``savgol`` entry per call.
     This also applies to `savgol_filter`, `differentiate`, and
@@ -1213,7 +1270,7 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
     etc.) have no effect on the result in this case.  The user is
     responsible for the sign convention.
 
-    **Units.**  For ``deriv > 0`` with a physically scaled delta
+    **Units.** For a positive derivative order with a physically scaled delta
     (auto-detected from a uniform coordinate or explicitly provided
     when the coordinate carries units), the output units are
     ``source_units / coordinate_units**deriv``.  For example, a first
@@ -1228,11 +1285,14 @@ def savgol(dataset, size=5, order=2, dim=-1, delta=None, **kwargs):
 
     """
     return Filter(
-        method="savgol", size=size, order=order, delta=delta, **kwargs
-    ).transform(
-        dataset,
-        dim=dim,
-    )
+        method="savgol",
+        size=size,
+        order=order,
+        delta=delta,
+        polynomial_order=polynomial_order,
+        derivative_order=derivative_order,
+        **kwargs,
+    ).transform(dataset, dim=dim)
 
 
 def savgol_filter(*args, **kwargs):

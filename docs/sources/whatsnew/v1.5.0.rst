@@ -146,6 +146,10 @@ Pipelines and model evaluation
 Preprocessing and scientific analysis
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- ``savgol``, ``Filter(method="savgol")`` and ``SavGolTransformer`` accept
+  ``polynomial_order`` and ``derivative_order``. Non-None values take
+  precedence over ``order`` and ``deriv``, which remain supported (:pr:`2196`).
+
 - ``Baseline(model="arpls")`` and ``Baseline(model="aspls")`` add explicitly
   selected reweighted baseline correction using NumPy/SciPy, also through
   ``get_baseline`` and ``basc``. They accept finite real unmasked 1D or rowwise 2D
@@ -296,6 +300,8 @@ Bug Fixes
 Fitting and kinetics
 ^^^^^^^^^^^^^^^^^^^^
 
+- Native bounded fitting validates free starting values before evaluating the model, including dry runs (:pr:`2193`).
+
 - 1D ``Optimize`` covariance and standard errors now account for the bound
   transformation and describe physical free parameters for both COMMON and Python
   models. Local uncertainty is unavailable near bounds, for non-converged or
@@ -372,6 +378,17 @@ Fitting and kinetics
 
 Imports, coordinates and metadata
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Native persistence and JSON serialization preserve UTC offsets and microseconds
+  in datetime coordinate labels and metadata. Named time zones are restored as
+  fixed offsets; previously readable legacy payloads remain readable (:pr:`2194`).
+
+- Dataset arithmetic checks simple numeric last-axis grids in m, cm, mm, µm,
+  and nm, their inverse units, or s, ms, µs, and ns. It compares scales within
+  each family and supports converting wavelength to wavenumber and back. The
+  difference must be strictly below 0.0015 in both units. Values must be finite
+  and, for wavelength–wavenumber conversion, positive. For unsupported
+  conversions, convert the coordinates explicitly to common units (:pr:`2197`).
 
 - Automatic import merging keeps incompatible retained axes or ordered dimensions
   in separate groups with a warning, instead of assembling equal-size spectra under

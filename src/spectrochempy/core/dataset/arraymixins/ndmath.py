@@ -11,6 +11,7 @@ import sys
 from collections.abc import Callable
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any
 from typing import TypeVar
 
@@ -25,11 +26,40 @@ from spectrochempy.core.units import ur
 from spectrochempy.utils._logging import error_
 from spectrochempy.utils.constants import NOMASK
 from spectrochempy.utils.constants import TYPE_COMPLEX
+from spectrochempy.utils.exceptions import CoordinatesMismatchError
 from spectrochempy.utils.objects import OrderedSet
 from spectrochempy.utils.print import _local_numpyprintoptions
 
 __all__ = []
 __dataset_methods__ = []
+
+_COORDINATE_LENGTH_SCALES = {
+    "meter": 1,
+    "centimeter": 100,
+    "millimeter": 1000,
+    "micrometer": 10**6,
+    "nanometer": 10**9,
+}
+_COORDINATE_UNIT_SCALES = {
+    **{
+        ur.Unit(name): ("length", Fraction(1, scale))
+        for name, scale in _COORDINATE_LENGTH_SCALES.items()
+    },
+    **{
+        ur.Unit(name) ** -1: ("wavenumber", Fraction(scale))
+        for name, scale in _COORDINATE_LENGTH_SCALES.items()
+    },
+    **{
+        ur.Unit(name): ("time", Fraction(1, scale))
+        for name, scale in (
+            ("second", 1),
+            ("millisecond", 1000),
+            ("microsecond", 10**6),
+            ("nanosecond", 10**9),
+        )
+    },
+}
+_COORDINATE_TOLERANCE = Fraction(3, 2000)
 
 # Type variables
 ArrayLike = np.ndarray | NDArray
@@ -3456,11 +3486,14 @@ class NDMath:
     @staticmethod
     def _axis_coordinate(dataset, axis: int):
         """Return an axis coordinate/group, including empty coordinates."""
-        if dataset._coordset is None:
+        coordset = dataset._coordset
+        if coordset is None:
             return None
         dim = dataset.dims[axis]
+        if dim not in coordset.names and dim not in coordset.references:
+            return None
         try:
-            return dataset._coordset[dim]
+            return coordset[dim]
         except (KeyError, TypeError):
             return None
 
@@ -3737,15 +3770,11 @@ class NDMath:
 
         Notes
         -----
-        The current policy only checks the **last** (x) dimension when
-        ``other._squeeze_ndim >= 1``.  A previous ``elif other._squeeze_ndim > 1``
-        branch that would have checked all dimensions was unreachable and has been
-        removed.  Multi-dimensional operands are validated against the last
-        dimension only, matching long-standing behaviour.
+        The policy checks only the last dimension of the operands. A last
+        axis that expands during broadcasting is skipped. Scalar-like operands
+        are still checked when both last axes carry numeric grids in different
+        units.
         """
-        from spectrochempy.utils.exceptions import (
-            CoordinatesMismatchError,  # noqa: PLC0415
-        )
         from spectrochempy.utils.testing import (
             assert_coord_almost_equal,  # noqa: PLC0415
         )
@@ -3754,24 +3783,73 @@ class NDMath:
             return
         if broadcast_geometry is not None and broadcast_geometry.last_axis_expanded:
             return
-        if other._coordset == obj._coordset:
-            return
-
         obc = obj.coordset
         otc = other.coordset
+        if not (obj.dims and other.dims) or obc is None or otc is None:
+            return
 
-        # Both empty or scalar-like other → skip check
-        if other._squeeze_ndim == 0 or (
-            (obc is None or obc.is_empty) and (otc is None or otc.is_empty)
+        xobc = NDMath._axis_coordinate(obj, -1)
+        xotc = NDMath._axis_coordinate(other, -1)
+        if xobc is None or xotc is None:
+            return
+
+        if (
+            isinstance(xobc, str)
+            or isinstance(xotc, str)
+            or (xobc._implements("CoordSet") or xotc._implements("CoordSet"))
+        ):
+            left_axis_units = NDMath._axis_coordinate_units(obc, xobc)
+            right_axis_units = NDMath._axis_coordinate_units(otc, xotc)
+            if left_axis_units is None or right_axis_units is None:
+                resolved_axis_units = left_axis_units or right_axis_units
+                if resolved_axis_units is not None:
+                    _, populated_units = resolved_axis_units
+                    if populated_units:
+                        raise CoordinatesMismatchError(
+                            xobc,
+                            xotc,
+                            "Cannot compare a last-axis reference without a resolved "
+                            "coordinate against a grid with units.",
+                        )
+                return
+
+            left_active, left_units = left_axis_units
+            right_active, right_units = right_axis_units
+            active_units_differ = (
+                left_active is not None
+                and right_active is not None
+                and left_active != right_active
+            )
+            if active_units_differ or (
+                left_units
+                and right_units
+                and left_units != right_units
+                and len(set(left_units + right_units)) > 1
+            ):
+                raise CoordinatesMismatchError(
+                    xobc,
+                    xotc,
+                    "Automatic conversion of grouped or referenced last-axis "
+                    "coordinates is unsupported. Convert coordinates explicitly to common units.",
+                )
+        elif (
+            xobc.has_data
+            and xotc.has_data
+            and xobc.units is not None
+            and xotc.units is not None
+            and xobc.units != xotc.units
+        ):
+            NDMath._check_mixed_coordinate_units(xobc, xotc)
+            return
+
+        if (
+            other._coordset == obj._coordset
+            or other._squeeze_ndim == 0
+            or (obc.is_empty and otc.is_empty)
         ):
             return
 
-        # All remaining cases (1-D and multi-D) check only the last dimension.
-        # The previous `elif other._squeeze_ndim > 1` branch was removed because
-        # it was unreachable (``>= 1`` matched first).
         try:
-            xobc = obc[obj.dims[-1]]
-            xotc = otc[other.dims[-1]]
             if (
                 xobc._implements("Coord")
                 and xotc._implements("Coord")
@@ -3780,12 +3858,6 @@ class NDMath:
                 and xobc.units is not None
                 and xobc.units == xotc.units
             ):
-                # ``assert_coord_almost_equal(..., data_only=True)`` delegates
-                # unit-bearing coordinates to a conversion path that currently
-                # does not raise when converted values differ.  Keep the
-                # established decimal tolerance while closing only the
-                # unambiguous same-unit gap here.  Reconciliation between
-                # different coordinate units remains a separate contract issue.
                 np.testing.assert_array_almost_equal(
                     xobc.data,
                     xotc.data,
@@ -3799,29 +3871,147 @@ class NDMath:
                     data_only=True,
                 )
         except TypeError:
-            xobc = (
-                None if obc is None or obc[obj.dims[-1]].is_empty else obc[obj.dims[-1]]
-            )
-            xotc = (
-                None
-                if otc is None or otc[other.dims[-1]].is_empty
-                else otc[other.dims[-1]]
-            )
-            if xobc is not None and xotc is not None:
+            if not (xobc.is_empty or xotc.is_empty):
                 raise CoordinatesMismatchError(xobc.data, xotc.data) from None
         except AssertionError as err:
-            xobc = (
-                None if obc is None or obc[obj.dims[-1]].is_empty else obc[obj.dims[-1]]
-            )
-            xotc = (
-                None
-                if otc is None or otc[other.dims[-1]].is_empty
-                else otc[other.dims[-1]]
-            )
             raise CoordinatesMismatchError(
-                xobc.data if xobc is not None else None,
-                xotc.data if xotc is not None else None,
+                None if xobc.is_empty else xobc.data,
+                None if xotc.is_empty else xotc.data,
             ) from err
+
+    @staticmethod
+    def _axis_coordinate_units(coordset, axis) -> tuple | None:
+        """Return the active unit and all populated units of an axis."""
+        visited = set()
+        while isinstance(axis, str):
+            if axis in visited or (
+                axis not in coordset.names and axis not in coordset.references
+            ):
+                return None
+            visited.add(axis)
+            try:
+                axis = coordset[axis]
+            except KeyError:
+                return None
+        coords = axis.coords if axis._implements("CoordSet") else (axis,)
+        active = axis.default
+        active_units = active.units if active is not None and active.has_data else None
+        return active_units, tuple(
+            coord.units for coord in coords if coord.has_data and coord.has_units
+        )
+
+    @staticmethod
+    def _check_mixed_coordinate_units(left, right) -> None:
+        """Check the absolute tolerance in both units using exact rational values."""
+        units = f"Last-axis units '{left.units}' and '{right.units}'"
+        convert_explicitly = (
+            "Convert coordinates explicitly to common units before arithmetic."
+        )
+        left_unit = _COORDINATE_UNIT_SCALES.get(left.units)
+        right_unit = _COORDINATE_UNIT_SCALES.get(right.units)
+        if left_unit is None or right_unit is None:
+            raise CoordinatesMismatchError(
+                left._data,
+                right._data,
+                f"{units} are unsupported for automatic conversion. {convert_explicitly}",
+            )
+        left_family, left_scale = left_unit
+        right_family, right_scale = right_unit
+        reciprocal = {left_family, right_family} == {"length", "wavenumber"}
+        if left_family != right_family and not reciprocal:
+            raise CoordinatesMismatchError(
+                left._data,
+                right._data,
+                f"{units} are incompatible for automatic conversion. {convert_explicitly}",
+            )
+
+        for coord in (left, right):
+            if (
+                coord.dtype.kind not in "iuf"
+                or coord.dtype.itemsize > 8
+                or coord.dtype.type is np.longdouble is not np.float64
+            ):
+                raise CoordinatesMismatchError(
+                    left._data,
+                    right._data,
+                    "Automatic coordinate conversion requires real numeric NumPy "
+                    f"dtypes up to 64 bits. {convert_explicitly}",
+                )
+            if coord.dtype.kind in "iu" and np.any(
+                (coord._data > 2**53) | (coord._data < -(2**53))
+            ):
+                raise CoordinatesMismatchError(
+                    left._data,
+                    right._data,
+                    "Integer coordinate exceeds the exact float64 integer range. "
+                    f"{convert_explicitly}",
+                )
+
+        with np.errstate(over="ignore", invalid="ignore"):
+            left_values = left.data.astype(np.float64, copy=False)
+            right_values = right.data.astype(np.float64, copy=False)
+        if not (np.all(np.isfinite(left_values)) and np.all(np.isfinite(right_values))):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                "Automatic conversion requires finite coordinates. "
+                f"{convert_explicitly}",
+            )
+        if reciprocal and (np.any(left_values <= 0) or np.any(right_values <= 0)):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                "Reciprocal conversion requires positive coordinates. "
+                f"{convert_explicitly}",
+            )
+        if (
+            left_values.shape != right_values.shape
+            or not NDMath._coordinate_grids_match(
+                left_values,
+                right_values,
+                left_scale,
+                right_scale,
+                reciprocal=reciprocal,
+            )
+        ):
+            raise CoordinatesMismatchError(
+                left_values,
+                right_values,
+                f"{units} describe different grids. {convert_explicitly}",
+            )
+
+    @staticmethod
+    def _coordinate_grids_match(left, right, left_scale, right_scale, *, reciprocal):
+        """Cross-multiply integer ratios to avoid rounding at the tolerance boundary."""
+        if reciprocal:
+            product = 1 / (left_scale * right_scale)
+            product_num, product_den = product.as_integer_ratio()
+            tolerance_num, tolerance_den = _COORDINATE_TOLERANCE.as_integer_ratio()
+            for a, b in zip(left, right, strict=True):
+                a_num, a_den = a.as_integer_ratio()
+                b_num, b_den = b.as_integer_ratio()
+                error = builtins.abs(
+                    a_num * b_num * product_den - product_num * a_den * b_den
+                )
+                magnitude = builtins.min(a_num * b_den, b_num * a_den)
+                if tolerance_den * error >= tolerance_num * product_den * magnitude:
+                    return False
+            return True
+
+        scale = left_scale / right_scale
+        bound = _COORDINATE_TOLERANCE * builtins.min(1, scale)
+        left_multiplier = scale.numerator * bound.denominator
+        right_multiplier = scale.denominator * bound.denominator
+        max_multiplier = scale.denominator * bound.numerator
+        for a, b in zip(left, right, strict=True):
+            a_num, a_den = a.as_integer_ratio()
+            b_num, b_den = b.as_integer_ratio()
+            error = builtins.abs(
+                right_multiplier * b_num * a_den - left_multiplier * a_num * b_den
+            )
+            if error >= max_multiplier * a_den * b_den:
+                return False
+        return True
 
     # ------------------------------------------------------------------
     # Helper: resolve operation units

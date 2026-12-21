@@ -11,6 +11,7 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from functools import partial
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -323,6 +324,38 @@ def test_datetime_json_decoder_accepts_iso_offset():
 def test_datetime_json_decoder_accepts_legacy_encoding():
     restored = json_decoder(
         {"__class__": "DATETIME", "isoformat": "2024-01-02T03:04:05.678901UTC"}
+    )
+
+    assert restored == datetime(2024, 1, 2, 3, 4, 5, 678901)
+
+
+@pytest.mark.parametrize(
+    "tz",
+    [
+        None,
+        timezone.utc,
+        timezone(timedelta(hours=5, minutes=30)),
+        timezone(timedelta(hours=-3, minutes=-30)),
+        ZoneInfo("Europe/Paris"),
+        ZoneInfo("America/New_York"),
+    ],
+)
+@pytest.mark.parametrize("month", [1, 7])
+@pytest.mark.parametrize("microsecond", [0, 678901])
+def test_datetime_json_roundtrip_preserves_offset(tz, month, microsecond):
+    value = datetime(2024, month, 2, 3, 4, 5, microsecond, tzinfo=tz)
+    encoded = json_encoder(value)
+    restored = json.loads(json.dumps(encoded), object_hook=json_decoder)
+
+    assert encoded["isoformat"] == value.isoformat(timespec="microseconds")
+    assert restored.replace(tzinfo=None) == value.replace(tzinfo=None)
+    assert restored.utcoffset() == value.utcoffset()
+
+
+@pytest.mark.parametrize("suffix", ["", "UTC", "GMT"])
+def test_datetime_json_decoder_accepts_legacy_suffixes(suffix):
+    restored = json_decoder(
+        {"__class__": "DATETIME", "isoformat": f"2024-01-02T03:04:05.678901{suffix}"}
     )
 
     assert restored == datetime(2024, 1, 2, 3, 4, 5, 678901)

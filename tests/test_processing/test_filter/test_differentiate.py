@@ -7,6 +7,8 @@ import re
 
 import numpy as np
 import pytest
+import scipy.signal
+from traitlets import TraitError
 
 import spectrochempy as scp
 from spectrochempy.lazyimport.root_symbols import is_reserved_root_symbol
@@ -230,3 +232,106 @@ class TestDifferentiateValidation:
             expected = scp.savgol(dataset, deriv=1, size=7, order=3)
 
         _assert_equivalent(actual, expected)
+
+
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+@pytest.mark.parametrize("derivative_order", [0, 2])
+def test_savgol_explicit_orders_match_legacy_calls(mask_policy, derivative_order):
+    dataset = _make_quadratic_dataset(descending=True)
+    dataset[:, 20:25] = scp.MASKED
+    options = {
+        "size": 7,
+        "order": 1,
+        "deriv": 1,
+        "polynomial_order": 3,
+        "derivative_order": derivative_order,
+        "mask_policy": mask_policy,
+    }
+    expected = scp.savgol(
+        dataset, 7, 3, "x", None, deriv=derivative_order, mask_policy=mask_policy
+    )
+    for result in (
+        scp.savgol(dataset, **options),
+        dataset.savgol(**options),
+        dataset.savgol_filter(**options),
+        scp.Filter(method="savgol", **options).transform(dataset),
+    ):
+        _assert_equivalent(result, expected)
+        assert (
+            result.history_entries[-1]["parameters"]
+            == expected.history_entries[-1]["parameters"]
+        )
+
+
+@pytest.mark.parametrize(
+    ("explicit_name", "legacy_name"),
+    [("polynomial_order", "order"), ("derivative_order", "deriv")],
+)
+@pytest.mark.parametrize(("value", "effective"), [(False, 0), (True, 1), (2.0, 2)])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_savgol_explicit_orders_use_integer_values(
+    explicit_name, legacy_name, value, effective, mask_policy
+):
+    dataset = _make_quadratic_dataset(descending=True)
+    if mask_policy == "split":
+        dataset[:, 20:25] = scp.MASKED
+    options = {explicit_name: value, "mask_policy": mask_policy}
+    expected = dataset.savgol(**{legacy_name: effective, "mask_policy": mask_policy})
+    for result in (dataset.savgol(**options), scp.Filter(**options)(dataset)):
+        _assert_equivalent(result, expected)
+        parameters = result.history_entries[-1]["parameters"]
+        assert parameters == expected.history_entries[-1]["parameters"]
+        assert isinstance(parameters[legacy_name], int) and not isinstance(
+            parameters[legacy_name], bool
+        )
+
+
+def test_savgol_legacy_true_derivative_is_forwarded_as_boolean(monkeypatch):
+    dataset = _make_quadratic_dataset()
+    real_filter = scipy.signal.savgol_filter
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs["deriv"])
+        return real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(scipy.signal, "savgol_filter", spy)
+    dataset.savgol(deriv=True)
+    dataset.savgol(derivative_order=True)
+    assert calls[0] is True
+    assert isinstance(calls[1], int) and not isinstance(calls[1], bool)
+    assert calls[1] == 1
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"method": "whittaker", "order": 2},
+        {"method": "butterworth", "order": 3, "cutoff": 0.5},
+    ],
+)
+def test_explicit_savgol_orders_leave_other_filter_orders_intact(options):
+    dataset = _make_quadratic_dataset()
+    actual = scp.Filter(**options, polynomial_order=0, derivative_order=1)(dataset)
+    expected = scp.Filter(**options)(dataset)
+    _assert_equivalent(actual, expected)
+    assert actual.history_entries[-1]["parameters"]["order"] == options["order"]
+
+
+def test_savgol_explicit_polynomial_order_uses_window_validation():
+    dataset = _make_quadratic_dataset()
+    with pytest.raises(ValueError, match="polyorder"):
+        dataset.savgol(size=5, order=2, polynomial_order=5)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("order", None), ("order", "bad"), ("deriv", None), ("deriv", 1.5)],
+)
+def test_overridden_savgol_orders_still_require_valid_integer_values(name, value):
+    dataset = _make_quadratic_dataset()
+    options = {"polynomial_order": 3, "derivative_order": 1, name: value}
+    with pytest.raises(TraitError, match=name):
+        dataset.savgol(**options)
+    with pytest.raises(TraitError, match=name):
+        scp.Filter(method="savgol", **options)

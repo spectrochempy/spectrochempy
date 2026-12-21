@@ -7,6 +7,7 @@
 
 import copy as cpy
 import operator
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -460,36 +461,517 @@ def test_matching_and_mismatching_label_only_coordinates():
         left + mismatching
 
 
-def test_physically_equivalent_coordinates_with_different_units_currently_succeed():
-    left_coord = scp.Coord(
-        [1000.0, 1100.0, 1200.0, 1300.0],
-        units="cm^-1",
+@pytest.mark.parametrize(
+    ("left_values", "left_units", "right_values", "right_units"),
+    [
+        pytest.param([4000, 1000], "cm^-1", [400000, 100000], "m^-1", id="scaled"),
+        pytest.param([4000, 1000], "cm^-1", [2500, 10000], "nm", id="reciprocal"),
+        pytest.param([0, 2], "ms", [0, 2e6], "ns", id="time"),
+        pytest.param([1, 2], "µm", [1000, 2000], "nm", id="micrometer-alias"),
+        pytest.param([1, 2], "mm^-1", [1e-3, 5e-4], "m", id="reciprocal-other-unit"),
+        pytest.param([1, 2], "m", [100.0014, 200.0014], "cm", id="inside-tolerance"),
+    ],
+)
+def test_physically_equivalent_coordinates_with_different_units(
+    left_values, left_units, right_values, right_units
+):
+    left_coord = scp.Coord(left_values, units=left_units, rounding=False)
+    right_coord = scp.Coord(right_values, units=right_units, rounding=False)
+    left = scp.NDDataset(
+        [[1, 2], [1, 2]], coordset=[scp.Coord([1, 2], units="s"), left_coord]
     )
-    right_coord = scp.Coord(
-        [100000.0, 110000.0, 120000.0, 130000.0],
-        units="m^-1",
+    right = scp.NDDataset(
+        [[3, 5], [3, 5]], coordset=[scp.Coord([3, 4], units="K"), right_coord]
     )
-    left = scp.NDDataset(np.ones(4), dims=["x"], coordset=[left_coord])
-    right = scp.NDDataset(np.ones(4), dims=["x"], coordset=[right_coord])
 
-    result = left + right
+    difference = [[-2, -3], [-2, -3]]
+    for first, second, expected in (
+        (left, right, difference),
+        (right, left, [[2, 3], [2, 3]]),
+    ):
+        result = np.subtract(first, second)
+        np.testing.assert_array_equal(result.data, expected)
+        np.testing.assert_array_equal(result.x.data, first.x.data)
+        assert result.x.units == first.x.units
 
-    np.testing.assert_allclose(result.x.data, left_coord.data)
-    assert result.x.units == scp.ur("cm^-1")
+    inplace = left.copy()
+    inplace -= right
+    np.testing.assert_array_equal(inplace.data, difference)
+    np.testing.assert_array_equal(inplace.x.data, left_values)
+    assert inplace.x.units == left.x.units
+
+    np.testing.assert_array_equal(left.x.data, left_values)
+    np.testing.assert_array_equal(right.x.data, right_values)
+    assert left.x.units == scp.ur.Unit(left_units)
+    assert right.x.units == scp.ur.Unit(right_units)
+
+
+def test_mixed_coordinate_comparison_uses_public_grid_values():
+    coord = scp.Coord([400.0004, 500.0004], units="cm^-1")
+    converted = coord.to("nm")
+    left = scp.NDDataset([1, 2], coordset=[coord])
+    right = scp.NDDataset([3, 5], coordset=[converted])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+
+
+def test_mixed_coordinate_conversion_rejects_inch_roundoff_outside_supported_units():
+    source = scp.Coord([2199715861301.7803] * 2, units="inch", rounding=False)
+    target = scp.Coord([5587278287706.523] * 2, units="cm", rounding=False)
+    exact_error = Fraction(target.data[0]) - Fraction(source.data[0]) * Fraction(
+        127, 50
+    )
+    assert abs(exact_error) == Fraction("0.00154296875")
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(CoordinatesMismatchError, match="unsupported for automatic"):
+            first + second
+
+
+@pytest.mark.parametrize("shift_source", [False, True])
+def test_mixed_coordinate_conversion_rejects_grids_that_float_roundoff_can_hide(
+    shift_source,
+):
+    source_values = np.array([1e15, 2e15])
+    target_values = np.nextafter(np.array([1e17, 2e17]), np.inf)
+    if shift_source:
+        source_values = np.nextafter(source_values, np.inf)
+    source = scp.Coord(source_values, units="m", rounding=False)
+    target = scp.Coord(target_values, units="cm", rounding=False)
+    if shift_source:
+        np.testing.assert_array_equal(source.to("cm").data, target.data)
+        np.testing.assert_array_equal(target.to("m").data, source.data)
+        assert Fraction(target.data[0]) - 100 * Fraction(source.data[0]) == Fraction(
+            7, 2
+        )
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(CoordinatesMismatchError, match="describe different grids"):
+            first + second
+
+
+def test_mixed_coordinate_conversion_accepts_large_exact_grids():
+    source = scp.Coord([1e15, 2e15], units="m", rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[source.to("cm")])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+
+
+@pytest.mark.parametrize("reciprocal", [False, True])
+def test_mixed_coordinate_conversion_uses_exact_tolerance_boundary(reciprocal):
+    tolerance = Fraction(3, 2000)
+    if reciprocal:
+        source = scp.Coord([4000, 4000], units="cm^-1", rounding=False)
+        boundary = Fraction(10**7) / (4000 + tolerance)
+        near = np.nextafter(float(boundary), np.inf)
+        far = np.nextafter(float(boundary), -np.inf)
+        units = "nm"
+        assert abs(Fraction(10**7) / Fraction(near) - 4000) < tolerance
+        assert abs(Fraction(10**7) / Fraction(far) - 4000) > tolerance
+    else:
+        source = scp.Coord([1, 1], units="m", rounding=False)
+        boundary = 100 + tolerance
+        near = np.nextafter(float(boundary), -np.inf)
+        far = np.nextafter(float(boundary), np.inf)
+        units = "cm"
+        assert Fraction(near) - 100 < tolerance < Fraction(far) - 100
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset(
+        [3, 5], coordset=[scp.Coord([near, near], units=units, rounding=False)]
+    )
+    mismatching = scp.NDDataset(
+        [3, 5], coordset=[scp.Coord([far, far], units=units, rounding=False)]
+    )
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+    for first, second in ((left, mismatching), (mismatching, left)):
+        with pytest.raises(CoordinatesMismatchError, match="describe different grids"):
+            first + second
+
+
+@pytest.mark.skipif(
+    np.longdouble is np.float64, reason="platform has no separate longdouble type"
+)
+def test_mixed_coordinate_conversion_rejects_longdouble():
+    source = scp.Coord([1, 2], units="m", rounding=False, dtype=np.longdouble)
+    target = scp.Coord([100, 200], units="cm", rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(
+            CoordinatesMismatchError, match="requires real numeric NumPy"
+        ):
+            first + second
+
+
+@pytest.mark.parametrize("other_units", ["km**1000", "mm**1000"])
+def test_mixed_coordinate_conversion_rejects_unrepresentable_unit_scale(other_units):
+    source = scp.Coord([1, 2], units="m**1000", rounding=False)
+    target = scp.Coord([1, 2], units=other_units, rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(
+            CoordinatesMismatchError, match="unsupported for automatic conversion"
+        ):
+            first + second
 
 
 @pytest.mark.parametrize(
-    "right_units",
+    ("values", "dtype", "source_unit", "target_values", "target_unit"),
     [
-        pytest.param("m^-1", id="same-dimension-units"),
-        pytest.param("s", id="incompatible-units"),
-        pytest.param(None, id="unit-on-one-side"),
+        pytest.param([1, 2], "int64", "m", [100, 200], "cm", id="exact-integers"),
+        pytest.param([1, 2], "float16", "m", [1e6, 2e6], "um", id="scaled"),
+        pytest.param(
+            [111, 223],
+            "float32",
+            "nm",
+            [1e7 / 111, 1e7 / 223],
+            "cm^-1",
+            id="spectroscopy",
+        ),
     ],
 )
-def test_other_coordinate_unit_policies_remain_unresolved(right_units):
-    """The same-unit fix does not define other coordinate-unit policies."""
+def test_mixed_coordinate_conversion_promotes_narrow_dtypes(
+    values, dtype, source_unit, target_values, target_unit
+):
+    source = scp.Coord(values, units=source_unit, rounding=False, dtype=dtype)
+    target = scp.Coord(target_values, units=target_unit, rounding=False)
+    left = scp.NDDataset([1, 2], coordset=[source])
+    right = scp.NDDataset([3, 5], coordset=[target])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [4, 7])
+    assert left.x.dtype == np.dtype(dtype)
+
+
+@pytest.mark.parametrize(
+    ("left_coord", "right_coord", "message"),
+    [
+        pytest.param(
+            scp.Coord([10000, 20000], units="m", rounding=False, dtype="float16"),
+            scp.Coord([1000500, 2001000], units="cm", rounding=False),
+            "describe different grids",
+            id="narrow-dtype-does-not-widen-tolerance",
+        ),
+        pytest.param(
+            scp.Coord([2**53 + 1, 2**53 + 3], units="m", rounding=False, dtype="int64"),
+            scp.Coord([2**53, 2**53 + 4], units="m", rounding=False).to("cm"),
+            "exceeds the exact float64 integer range",
+            id="large-integers",
+        ),
+        pytest.param(
+            scp.Coord([1, 2], units="m", rounding=False, dtype=object),
+            scp.Coord([100, 200], units="cm"),
+            "requires real numeric NumPy dtypes",
+            id="object",
+        ),
+        pytest.param(
+            scp.Coord([0, 100], units="degC", rounding=False),
+            scp.Coord([32, 212], units="degF", rounding=False),
+            "unsupported for automatic conversion",
+            id="offset",
+        ),
+        pytest.param(
+            scp.Coord([0.1, 0.2], units="absorbance", rounding=False),
+            scp.Coord([10, 20], units="transmittance", rounding=False),
+            "unsupported for automatic conversion",
+            id="logarithmic",
+        ),
+        pytest.param(
+            scp.Coord([0, 180], units="deg", rounding=False),
+            scp.Coord([0, np.pi], units="rad", rounding=False),
+            "unsupported for automatic conversion",
+            id="dimensionless-angle",
+        ),
+        pytest.param(
+            scp.Coord([1e15, 3e15], units="Hz", rounding=False),
+            scp.Coord([1e15, 3e15], units="Hz", rounding=False).to("nm"),
+            "unsupported for automatic conversion",
+            id="other-spectroscopy-dimensions",
+        ),
+    ],
+)
+def test_mixed_coordinates_reject_unsupported_or_distinct_grids(
+    left_coord, right_coord, message
+):
+    left = scp.NDDataset([1, 2], coordset=[left_coord])
+    right = scp.NDDataset([3, 5], coordset=[right_coord])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(CoordinatesMismatchError, match=message):
+            first + second
+
+
+def test_mixed_last_axis_that_expands_keeps_the_non_singleton_grid():
+    left = scp.NDDataset([[1], [2]], coordset=[None, scp.Coord([1], units="s")])
+    right = scp.NDDataset([3, 5], coordset=[scp.Coord([100, 200], units="cm")])
+
+    for first, second in ((left, right), (right, left)):
+        result = first + second
+        np.testing.assert_array_equal(result.data, [[4, 6], [5, 7]])
+        np.testing.assert_array_equal(result.x.data, right.x.data)
+        assert result.x.units == right.x.units
+
+
+@pytest.mark.parametrize("alternate_unit", ["m", "cm"])
+def test_grouped_last_axis_checks_units_of_selected_coordinates(alternate_unit):
+    group = scp.CoordSet(
+        scp.Coord([1, 2], units="m"),
+        scp.Coord([1000, 2000], units=alternate_unit),
+        sorted=False,
+    )
+    left = scp.NDDataset([1, 2], coordset=[group])
+    right = left.copy()
+    right.x.select(2)
+    assert left.x.default_index != right.x.default_index
+
+    for first, second in ((left, right), (right, left)):
+        if alternate_unit == "m":
+            np.testing.assert_array_equal((first + second).data, [2, 4])
+        else:
+            with pytest.raises(CoordinatesMismatchError, match="grouped or referenced"):
+                first + second
+
+
+def test_partial_coordset_with_missing_last_axis_is_accepted():
+    left = scp.NDDataset([[1, 2], [3, 4]])
+    left.set_coordset(y=scp.Coord([1, 2], units="s"))
+    right = left.copy()
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [6, 8]])
+
+
+@pytest.mark.parametrize("target", ["x", "z"])
+def test_coordset_with_unresolved_reference_is_accepted(target):
+    coords = scp.CoordSet(y=scp.Coord([1, 2], units="m"), x=target)
+    left = scp.NDDataset([[1, 2], [3, 4]], coordset=coords)
+    right = left.copy()
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [6, 8]])
+
+
+@pytest.mark.parametrize("target", ["x", "z"])
+@pytest.mark.parametrize("units", [None, "cm"])
+def test_coordset_with_unresolved_reference_and_populated_axis(target, units):
+    coords = scp.CoordSet(y=scp.Coord([1, 2], units="m"), x=target)
+    left = scp.NDDataset([[1, 2], [3, 4]], coordset=coords)
+    right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units=units)])
+
+    for first, second in ((left, right), (right, left)):
+        if units is None:
+            np.testing.assert_array_equal((first + second).data, [[2, 4], [4, 6]])
+        else:
+            with pytest.raises(
+                CoordinatesMismatchError, match="without a resolved coordinate"
+            ):
+                first + second
+
+
+@pytest.mark.parametrize("operation", [operator.add, operator.iadd])
+def test_last_axis_reference_cannot_resolve_to_a_coordinate_title(operation):
+    coordinate = scp.Coord([1, 2], units="m", title="z")
+    left = _stateful_dataset(
+        [[1, 2], [3, 4]],
+        coordset=scp.CoordSet(y=coordinate, x="z"),
+        mask=[[False, True], [False, False]],
+    )
+    right = _stateful_dataset(
+        [[1, 2], [3, 4]], coordset=scp.CoordSet(y=coordinate, x="y")
+    )
+    assert left.x is None
+    assert right.x.units == scp.ur.Unit("m")
+    left_before = _observable_state(left)
+    right_before = _observable_state(right)
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(
+            CoordinatesMismatchError, match="without a resolved coordinate"
+        ):
+            operation(first, second)
+        _assert_observable_state(left, left_before)
+        _assert_observable_state(right, right_before)
+
+
+@pytest.mark.parametrize("title", ["sample", "x"])
+def test_partial_coordset_with_missing_last_axis_and_populated_axis(title):
+    left = scp.NDDataset([[1, 2], [3, 4]])
+    left.set_coordset(y=scp.Coord([1, 2], units="m", title=title))
+    right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units="cm")])
+
+    for first, second in ((left, right), (right, left)):
+        np.testing.assert_array_equal((first + second).data, [[2, 4], [4, 6]])
+
+
+def test_transposed_last_axis_is_checked_even_with_matching_coordset():
+    dataset = scp.NDDataset(
+        [[1, 2], [3, 4]],
+        coordset=[scp.Coord([1, 2], units="cm"), scp.Coord([1, 2], units="m")],
+    )
+    transposed = dataset.T
+
+    for first, second in ((dataset, transposed), (transposed, dataset)):
+        with pytest.raises(CoordinatesMismatchError, match="describe different grids"):
+            first + second
+
+
+@pytest.mark.parametrize("axis", ["reference", "group"])
+def test_mixed_units_on_grouped_or_referenced_last_axes_are_rejected(axis):
+    coord = scp.Coord([1, 2], units="m")
+    if axis == "reference":
+        coordset = scp.CoordSet(y=coord, x="y")
+    else:
+        grouped = scp.CoordSet(coord, scp.Coord(labels=["a", "b"]), sorted=False)
+        coordset = [None, grouped]
+    left = scp.NDDataset([[1, 2], [3, 4]], coordset=coordset)
+    right = scp.NDDataset([1, 2], coordset=[scp.Coord([100, 200], units="cm")])
+
+    for first, second in ((left, right), (right, left)):
+        with pytest.raises(CoordinatesMismatchError, match="grouped or referenced"):
+            first + second
+
+
+@pytest.mark.parametrize("shape", [(1,), (1, 1)])
+@pytest.mark.parametrize(
+    ("values", "units", "message"),
+    [
+        pytest.param([100], "cm", None, id="equal"),
+        pytest.param([200], "cm", "describe different grids", id="mismatch"),
+        pytest.param([1], "s", "are incompatible", id="incompatible"),
+    ],
+)
+def test_mixed_singleton_last_axes_are_checked_before_broadcast(
+    shape, values, units, message
+):
+    left = _stateful_dataset([[1], [2]], coordset=[None, scp.Coord([1], units="m")])
+    right = _stateful_dataset(
+        np.full(shape, 3),
+        coordset=[None] * (len(shape) - 1) + [scp.Coord(values, units=units)],
+    )
+    left_before = _observable_state(left)
+    right_before = _observable_state(right)
+
+    for first, second in ((left, right), (right, left)):
+        if message is None:
+            np.testing.assert_array_equal((first + second).data, [[4], [5]])
+        else:
+            with pytest.raises(CoordinatesMismatchError, match=message):
+                first + second
+
+    _assert_observable_state(left, left_before)
+    _assert_observable_state(right, right_before)
+
+
+@pytest.mark.parametrize(
+    ("left_values", "left_units", "right_values", "right_units", "message"),
+    [
+        pytest.param(
+            [4000, 3250, 2500, 1750, 1000],
+            "cm^-1",
+            [4000, 3250, 2500, 1750, 1000],
+            "nm",
+            "describe different grids",
+            id="same-numbers-reciprocal",
+        ),
+        pytest.param(
+            [4000, 1000],
+            "cm^-1",
+            [10000, 2500],
+            "nm",
+            "describe different grids",
+            id="reordered-grid",
+        ),
+        pytest.param(
+            [1, 2],
+            "cm^-1",
+            [1, 2],
+            "m^-1",
+            "describe different grids",
+            id="same-numbers-scaled",
+        ),
+        pytest.param(
+            [1, 2],
+            "cm^-1",
+            [1, 2],
+            "s",
+            "are incompatible",
+            id="incompatible-units",
+        ),
+        pytest.param(
+            [1, 2],
+            "K",
+            [1, 2],
+            "J",
+            "unsupported for automatic conversion",
+            id="outside-spectroscopy",
+        ),
+        pytest.param(
+            [1, 2],
+            "m",
+            [100.0016, 200.0016],
+            "cm",
+            "describe different grids",
+            id="outside-one-unit-tolerance",
+        ),
+        pytest.param(
+            [1, np.nan],
+            "m",
+            [100, np.nan],
+            "cm",
+            "requires finite coordinates",
+            id="matching-nan",
+        ),
+        pytest.param(
+            [1, np.inf],
+            "m",
+            [100, np.inf],
+            "cm",
+            "requires finite coordinates",
+            id="matching-infinities",
+        ),
+        pytest.param(
+            [0, 1000],
+            "cm^-1",
+            [10000, 10000],
+            "nm",
+            "requires positive coordinates",
+            id="reciprocal-zero",
+        ),
+    ],
+)
+def test_incompatible_coordinates_with_different_units(
+    left_values, left_units, right_values, right_units, message
+):
+    left = scp.NDDataset(
+        np.ones((2, len(left_values))),
+        coordset=[None, scp.Coord(left_values, units=left_units, rounding=False)],
+    )
+    right = scp.NDDataset(
+        np.ones((2, len(right_values))),
+        coordset=[None, scp.Coord(right_values, units=right_units, rounding=False)],
+    )
+
+    for first, second in ((left, right), (right, left)):
+        for operation in (operator.add, np.subtract):
+            with pytest.raises(CoordinatesMismatchError, match=message):
+                operation(first, second)
+
+
+def test_matching_coordinate_with_units_on_one_side_is_accepted():
     left_coord = scp.Coord([1.0, 2.0, 3.0, 4.0], units="cm^-1")
-    right_coord = scp.Coord([1.0, 2.0, 3.0, 4.0], units=right_units)
+    right_coord = scp.Coord([1.0, 2.0, 3.0, 4.0])
     left = scp.NDDataset(np.ones(4), dims=["x"], coordset=[left_coord])
     right = scp.NDDataset(np.ones(4), dims=["x"], coordset=[right_coord])
 
@@ -869,9 +1351,10 @@ def test_failed_inplace_incompatible_shapes_are_atomic():
     _assert_observable_state(other, other_before)
 
 
-def test_failed_inplace_same_unit_coordinate_mismatch_is_atomic():
+@pytest.mark.parametrize("other_units", ["cm^-1", "nm", "s"])
+def test_failed_inplace_coordinate_mismatch_is_atomic(other_units):
     target_coord = scp.Coord([1000.0, 1001.0, 1002.0], units="cm^-1")
-    other_coord = scp.Coord([1000.0, 1001.0, 1002.01], units="cm^-1")
+    other_coord = scp.Coord([1000.0, 1001.0, 1002.01], units=other_units)
     target = _stateful_dataset([1.0, 2.0, 3.0], dims=["x"], coordset=[target_coord])
     other = _stateful_dataset([3.0, 2.0, 1.0], dims=["x"], coordset=[other_coord])
     target_before = _observable_state(target)
