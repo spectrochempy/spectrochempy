@@ -750,7 +750,7 @@ Additional changes in 1.5.0rc4.dev
   each family and supports converting wavelength to wavenumber and back. The
   difference must be strictly below 0.0015 in both units. Values must be finite
   and, for wavelength–wavenumber conversion, positive. For unsupported
-  conversions, convert the coordinates explicitly to common units.
+  conversions, convert the coordinates explicitly to common units (:pr:`2197`).
 
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
