@@ -132,6 +132,11 @@ Breaking Changes
   Constructing an object with an explicit compatible unit still relabels its
   inherited values; convert the source first to rescale them instead (:pr:`2184`).
 
+- Compatible one-dimensional least-squares fitting now defaults to native
+  bounds. Set ``bounds_mode="transform"`` to retain the historical policy.
+  This supersedes release-candidate notes describing transform as the default
+  (:pr:`2185`).
+
 - ``Coord`` rejects complex values with a ``TypeError`` when it is created,
   assigned or produced by an operation. Complex coordinates were accepted
   silently, although ``Coord.is_complex`` always reports ``False`` and several

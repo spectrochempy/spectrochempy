@@ -1010,9 +1010,9 @@ class Optimize(DecompositionAnalysis):
     ).tag(config=True)
 
     bounds_mode = tr.CaselessStrEnum(
-        ["transform", "native"],
-        default_value="transform",
-        help="1D bounds policy: historical transform or opt-in native bounded TRF.",
+        ["auto", "transform", "native"],
+        default_value="auto",
+        help="Bounds policy: automatically choose native on compatible 1D paths, or select native or transform.",
     ).tag(config=True)
 
     script = tr.Unicode(
@@ -1105,7 +1105,7 @@ class Optimize(DecompositionAnalysis):
             converts explicit dataset units at the function boundary; every
             parameter then requires unit/backend_unit metadata and every free
             parameter a positive physical diagnostic_reference. This opt-in mode
-            requires bounds_mode='native' and retains its stopping policy. This path requires amplitude_mode='area', autobase=False,
+            requires native bounds (selected by auto on compatible paths) and retains its stopping policy. This path requires amplitude_mode='area', autobase=False,
             autoampl=False and warm_start=False; script, peaks, parameters and
             grid-model options cannot be combined with it. All declarations are
             copied on entry. See the Python model guide for profile conventions.
@@ -1177,8 +1177,8 @@ class Optimize(DecompositionAnalysis):
             coordinates apply only to nonlinear parameters. The physical
             Jacobian differentiates the profiled residual; covariance, stderr
             and intervals remain unavailable with reason 'profiled_amplitudes'.
-        bounds_mode : {'transform', 'native'}, optional
-            The default preserves historical 1D transformed coordinates.
+        bounds_mode : {'auto', 'transform', 'native'}, optional
+            The default auto selects native bounds for compatible 1D least-squares paths; other paths use transform.
             Native mode uses bounded TRF in physical coordinates for 1D
             least_squares/leastsq only, accepting inclusive endpoint starts.
             It disables cost-change and gradient termination, uses xtol=1e-12,
@@ -1273,11 +1273,12 @@ class Optimize(DecompositionAnalysis):
                 raise ValueError(
                     "Composable models require autobase=False, autoampl=False and amplitude_mode='area'"
                 )
-            public_model = _prepare_public_model(model, params)
-            if getattr(model, "_unit_contracts", None) is not None and (
-                str(kwargs.get("bounds_mode", "transform")).lower() != "native"
+            if (
+                getattr(model, "_unit_contracts", None) is not None
+                and str(kwargs.get("bounds_mode", "auto")).lower() == "transform"
             ):
-                raise ValueError("Typed models require explicit bounds_mode='native'")
+                raise ValueError("Typed models require bounds_mode='native'")
+            public_model = _prepare_public_model(model, params)
             kwargs.update(
                 script="",
                 usermodels=public_model[4],
@@ -1331,6 +1332,10 @@ class Optimize(DecompositionAnalysis):
         if peaks is not None and "script" in kwargs:
             raise ValueError("ND fitting cannot be combined with a script")
 
+        for name in ("bounds_mode", "method"):
+            if name in kwargs:
+                self.class_traits()[name].validate(self, kwargs[name])
+
         defer_script = "script" in kwargs and "usermodels" in kwargs
         if defer_script:
             deferred_script = kwargs["script"]
@@ -1374,21 +1379,34 @@ class Optimize(DecompositionAnalysis):
         """
         return getattr(self, "_initial_script", None)
 
+    def _effective_bounds_mode(self):
+        """Resolve the requested bounds policy for the current fitting route."""
+        mode = self.bounds_mode.lower()
+        if mode != "auto":
+            return mode
+        compatible = (
+            self._nd_peaks is None
+            and self._nd_model is None
+            and not self.constraints
+            and self.method.lower() in ("least_squares", "leastsq")
+        )
+        return "native" if compatible else "transform"
+
     def _validate_bounds_mode(self):
         """Validate the selected policy without changing parameter declarations."""
         if (
             getattr(self, "_python_units", None) is not None
-            and self.bounds_mode.lower() != "native"
+            and self._effective_bounds_mode() != "native"
         ):
             raise ValueError("Typed models require bounds_mode='native'")
         if self._python_model_configuration is not None:
             _, initial, _ = self._python_model_configuration
             if (
                 any(getattr(p, "scale", "lin") == "log" for p in initial.values())
-                and self.bounds_mode.lower() != "native"
+                and self._effective_bounds_mode() != "native"
             ):
                 raise ValueError("Log parameters require bounds_mode='native'")
-        if self.bounds_mode.lower() == "native":
+        if self._effective_bounds_mode() == "native":
             if self.constraints:
                 raise ValueError("Native bounds do not accept legacy constraints")
             if self._nd_peaks is not None or self._nd_model is not None:
@@ -1510,7 +1528,7 @@ class Optimize(DecompositionAnalysis):
 
     def _validate_unit_backend_options(self):
         if (
-            self.bounds_mode.lower() != "native"
+            self._effective_bounds_mode() != "native"
             or self.autobase
             or self.autoampl
             or self.amplitude_mode.lower() != "area"
@@ -1739,12 +1757,12 @@ class Optimize(DecompositionAnalysis):
             "jacobian": None,
             "jacobian_backend": None,
             "jacobian_coordinates": "physical"
-            if self.bounds_mode.lower() == "native"
+            if self._effective_bounds_mode() == "native"
             else "optimizer",
         }
         fit_config = {
             "method": self.method,
-            "bounds_mode": self.bounds_mode,
+            "bounds_mode": self._effective_bounds_mode(),
             "max_iter": self.max_iter,
             "max_fun_calls": self.max_fun_calls,
             "dry": self.dry,
@@ -1764,7 +1782,7 @@ class Optimize(DecompositionAnalysis):
             }
         evaluate_only = (
             self._python_model_configuration is not None
-            or self.bounds_mode.lower() == "native"
+            or self._effective_bounds_mode() == "native"
         ) and model_spec.count_varying() == 0
         if not self.dry and evaluate_only:
             residuals = np.ma.masked_invalid(
@@ -1798,7 +1816,7 @@ class Optimize(DecompositionAnalysis):
                 method=self.method,
                 constraints=self.constraints,
                 callback=callback,
-                bounds_mode=self.bounds_mode,
+                bounds_mode=self._effective_bounds_mode(),
                 parameter_plan=self._parameter_plan,
                 **coordinate_options,
             )
@@ -1816,7 +1834,7 @@ class Optimize(DecompositionAnalysis):
         }
         if (
             self._python_model_configuration is not None
-            or self.bounds_mode.lower() == "native"
+            or self._effective_bounds_mode() == "native"
         ):
             self._fit_meta["optimization_performed"] = (
                 not self.dry and not evaluate_only
@@ -3332,7 +3350,12 @@ def _optimize(
             else native_bounds
         )
         result = _fit_backend._native_least_squares(
-            internal_func, par, solver_bounds.T, args=tuple(args), max_nfev=maxfun
+            internal_func,
+            par,
+            solver_bounds.T,
+            args=tuple(args),
+            max_nfev=maxfun,
+            center_finite_bounds=parameter_coordinates is None,
         )
     else:
         result = _run_optimizer(

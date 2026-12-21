@@ -112,7 +112,8 @@ def test_link_and_linear_transitions_clear_independent_coordinates():
 
 
 @pytest.mark.parametrize(
-    "options", [{}, {"method": "simplex", "bounds_mode": "native"}]
+    "options",
+    [{"bounds_mode": "transform"}, {"method": "simplex", "bounds_mode": "native"}],
 )
 def test_incompatible_solver_options_fail_on_construction(options):
     model, params, *_ = problem()

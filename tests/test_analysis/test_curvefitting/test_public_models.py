@@ -347,7 +347,7 @@ def test_free_start_on_a_bound_requires_a_qualified_estimator_policy(options):
     model = scp.LinearModel()
     params = model.make_params(slope=parameter, intercept=scp.Parameter(0, vary=False))
     with pytest.raises(ValueError, match="strictly inside"):
-        scp.Optimize(model=model, params=params)
+        scp.Optimize(model=model, params=params, bounds_mode="transform")
     assert parameter.value == 0
     fixed = scp.Parameter(0, vary=False, **options)
     fixed.set(vary=True)
@@ -365,4 +365,4 @@ def test_bound_configuration_is_revalidated_and_interior_start_recovers_solution
     assert opt.result.fitted_parameters["slope"] == pytest.approx(2)
     params["slope"].value = 0
     with pytest.raises(ValueError, match="strictly inside"):
-        scp.Optimize(model=model, params=params)
+        scp.Optimize(model=model, params=params, bounds_mode="transform")

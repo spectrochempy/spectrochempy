@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._fit_backend import _probe_step_floor
+
 
 def _bound_neighborhood(values, lower, upper):
     """Identify the same conservative physical neighborhoods as 1D covariance."""
@@ -21,7 +23,7 @@ def _physical_column(residual, values, index, lower, upper, current, tolerance):
         scale = upper - lower
     else:
         scale = max(1.0, abs(value))
-    step = np.cbrt(np.finfo(float).eps) * scale
+    step = max(np.cbrt(np.finfo(float).eps) * scale, _probe_step_floor(value))
     if value - step >= lower and value + step <= upper:
         offsets = (-step, step)
     elif upper - value >= value - lower:

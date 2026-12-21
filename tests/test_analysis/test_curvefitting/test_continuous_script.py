@@ -241,8 +241,8 @@ def test_rendered_bound_is_faithful_and_uses_existing_bounds_policy():
     rendered = _render_continuous_script(source, {"p_slope": 2.0})
     assert "$ slope: 2.0, 0.0, 2.0" in rendered
     with pytest.raises(ValueError, match="strictly inside"):
-        scp.Optimize(script=rendered)
-    native = scp.Optimize(script=rendered, bounds_mode="native")
+        scp.Optimize(script=rendered, bounds_mode="transform")
+    native = scp.Optimize(script=rendered)
     model = scp.LinearModel(prefix="p_")
     params = model.make_params(
         p_slope=scp.Parameter(2, min=0, max=2), p_intercept=scp.Parameter(0, vary=False)

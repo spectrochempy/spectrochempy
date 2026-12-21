@@ -30,7 +30,9 @@ def _fit_line(x, y, bounds, *, frontend="python", mask=False, free_intercept=Fal
         params = model.make_params(slope=1.0, intercept=0.1 if free_intercept else 0)
         params["slope"].set(min=bounds[0], max=bounds[1])
         params["intercept"].set(vary=free_intercept)
-        return scp.Optimize(model=model, params=params).fit(data)
+        return scp.Optimize(model=model, params=params, bounds_mode="transform").fit(
+            data
+        )
     lo, hi = ("none" if value is None else value for value in bounds)
     intercept = "$ intercept: 0.1, none, none" if free_intercept else "* intercept: 0"
     script = f"""
@@ -43,7 +45,10 @@ shape: customline
 > slope: slope
 """
     fit = scp.Optimize(
-        usermodels={"customline": _line}, script="", amplitude_mode="area"
+        usermodels={"customline": _line},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
     )
     fit.script = script
     return fit.fit(data)
@@ -124,7 +129,10 @@ def test_bound_optima_do_not_report_unconstrained_uncertainty(bounds, target):
 def test_legacy_endpoint_false_stop_does_not_invent_zero_uncertainty():
     x = np.linspace(0, 1, 31)
     fit = scp.Optimize(
-        usermodels={"customline": _line}, script="", amplitude_mode="area"
+        usermodels={"customline": _line},
+        script="",
+        amplitude_mode="area",
+        bounds_mode="transform",
     )
     fit.script = """
 COMMON:

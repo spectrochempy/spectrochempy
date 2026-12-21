@@ -148,9 +148,9 @@ def test_correlated_covariance_links_masks_and_configuration_ownership(scale):
     assert_allclose(second.fit(source).result.fitted.data, first.result.fitted.data)
 
 
-def test_legacy_false_stop_is_preserved_by_default_and_native_budget_is_honest():
+def test_legacy_false_stop_is_preserved_explicitly_and_native_budget_is_honest():
     x = np.linspace(0, 1, 31)
-    old = fit_line(x, 2 * x, 0, (0, None), "common")
+    old = fit_line(x, 2 * x, 0, (0, None), "common", bounds_mode="transform")
     assert old.result.diagnostics["success"]
     assert old.result.diagnostics["physical_stationarity_status"] == "not_satisfied"
     limited = fit_line(
@@ -285,6 +285,142 @@ def test_small_signal_and_bound_interval_do_not_terminate_on_absolute_gradient(
     assert_allclose(result.fitted.data.squeeze() / scale, 2 * x, rtol=1e-8, atol=1e-10)
 
 
+@pytest.mark.parametrize("frontend", ["python", "common"])
+@pytest.mark.parametrize("offset", [-1e12, 1e12])
+@pytest.mark.parametrize(
+    "initial,target,expected", [(0, 3.5, 3.5), (4, -1, 0), (0, 5, 4)]
+)
+def test_native_step_termination_resolves_a_narrow_offset_interval(
+    frontend, offset, initial, target, expected
+):
+    def offset_line(x, p=offset + 2):
+        return (p - offset) * x
+
+    x = np.arange(4.0)
+    data = scp.NDDataset(target * x, coordset=[scp.Coord(x)])
+    if frontend == "python":
+        model = scp.Model(offset_line)
+        params = model.make_params(
+            p=scp.Parameter(offset + initial, min=offset, max=offset + 4)
+        )
+        fit = scp.Optimize(model=model, params=params)
+    else:
+        fit = scp.Optimize(
+            script="", usermodels={"offsetline": offset_line}, amplitude_mode="area"
+        )
+        fit.script = f"""COMMON:
+$ p: {offset + initial}, {offset}, {offset + 4}
+MODEL: line
+shape: offsetline
+> p: p
+"""
+
+    result = fit.fit(data).result
+    assert result.diagnostics["success"]
+    fitted_value = (
+        result.fitted_parameters["p"] if frontend == "python" else fit.fp["p"]
+    )
+    assert fitted_value - offset == expected
+    assert result.diagnostics["jacobian_coordinates"] == "physical"
+    assert_allclose(fit.jacobian, -x.reshape(-1, 1), atol=1e-10)
+    assert_allclose(result.fitted.data.squeeze(), expected * x, atol=1e-10)
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    if expected in (0, 4):
+        assert result.diagnostics["covariance_reason"] == "active_bounds"
+        assert result.covariance is None
+
+
+@pytest.mark.parametrize("companion_upper", [None, 1e12 + 100_000])
+@pytest.mark.parametrize("initial", [0, 2, 4])
+def test_native_step_norm_rebases_offset_companions(companion_upper, initial):
+    offset = 1e12
+
+    def offset_line(x, p=offset + 2, q=offset):
+        return (p - offset) * x + (q - offset)
+
+    x = np.arange(4.0)
+    data = scp.NDDataset([2, 5.5, 9, 12.5], coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(
+        p=scp.Parameter(offset + initial, min=offset, max=offset + 4),
+        q=scp.Parameter(offset, min=offset, max=companion_upper),
+    )
+    result = scp.Optimize(model=model, params=params).fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["q"] - offset == 2
+    assert result.rss == 0
+
+
+def test_native_offset_jacobian_keeps_companion_probes_within_rounded_bounds():
+    offset = 1e12
+    lower, upper = 1e-24, 2e-5
+    initial = np.cbrt(np.finfo(float).eps)
+
+    def offset_line(x, p=offset + 2, q=initial):
+        assert lower <= q <= upper
+        return (p - offset) * x + q / initial
+
+    x = np.arange(4.0)
+    target = 8e-6
+    data = scp.NDDataset(3.5 * x + target / initial, coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(
+        p=scp.Parameter(offset, min=offset, max=offset + 4),
+        q=scp.Parameter(initial, min=lower, max=upper),
+    )
+    result = scp.Optimize(model=model, params=params).fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["q"] == pytest.approx(target, abs=1e-14)
+
+
+def test_native_offset_jacobian_and_covariance_keep_physical_units():
+    offset = 1e12
+
+    def offset_line(x, p=offset + 2, b=0):
+        return (p - offset) * x + b
+
+    x = np.arange(4.0)
+    noise = np.array([0.01, -0.01, -0.01, 0.01])
+    data = scp.NDDataset(3.5 * x + 2 + noise, coordset=[scp.Coord(x)])
+    model = scp.Model(offset_line)
+    params = model.make_params(p=scp.Parameter(offset, min=offset, max=offset + 4))
+    fit = scp.Optimize(model=model, params=params).fit(data)
+    result = fit.result
+    assert result.parameter_names == ("b", "p")
+    design = np.column_stack((np.ones_like(x), x))
+    expected_covariance = (noise @ noise) / 2 * np.linalg.inv(design.T @ design)
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    assert result.fitted_parameters["p"] - offset == 3.5
+    assert result.fitted_parameters["b"] == pytest.approx(2, abs=1e-9)
+    assert_allclose(fit.jacobian, -design, atol=1e-10)
+    assert_allclose(result.covariance, expected_covariance, rtol=1e-7)
+
+
+def test_native_offset_nonlinear_jacobian_uses_local_physical_steps():
+    offset, rate = 1e12, 1.75
+
+    def decay(x, p=offset + 2):
+        return np.exp(-(p - offset) * x)
+
+    x = np.linspace(0, 1, 21)
+    y = np.exp(-rate * x)
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(decay)
+    params = model.make_params(p=scp.Parameter(offset + 4, min=offset, max=offset + 4))
+    fit = scp.Optimize(model=model, params=params).fit(data)
+
+    assert fit.result.diagnostics["success"]
+    assert fit.result.fitted_parameters["p"] - offset == rate
+    assert_allclose(fit.jacobian.ravel(), x * y, rtol=3e-7, atol=1e-10)
+
+
 @pytest.mark.parametrize("experiments", [1, 2])
 def test_native_legacy_sentinels_and_experiment_layout(experiments):
     from spectrochempy.analysis.curvefitting._parameter_space import _restore_native
@@ -301,3 +437,67 @@ def test_native_legacy_sentinels_and_experiment_layout(experiments):
     restored = _restore_native(legacy, values + 1, keys)
     assert_allclose(restored.data["a"], [2.0] * experiments)
     assert np.isscalar(restored.data["a"]) == (experiments == 1)
+
+
+def test_automatic_policy_resolves_current_route_and_explicit_choice():
+    fit = scp.Optimize()
+    assert fit.bounds_mode == "auto"
+    assert fit.params(default=True)["bounds_mode"] == "auto"
+    assert fit.get_params()["bounds_mode"] == "auto"
+    assert fit._effective_bounds_mode() == "native"
+    fit.method = "simplex"
+    assert fit._effective_bounds_mode() == "transform"
+    fit.bounds_mode = "native"
+    with pytest.raises(ValueError, match="Native bounds require"):
+        fit._validate_bounds_mode()
+    fit.reset()
+    assert fit.bounds_mode == "auto"
+
+
+def test_automatic_bounds_policy_is_picklable():
+    import pickle
+
+    fit = pickle.loads(pickle.dumps(scp.Optimize()))  # noqa: S301
+    assert fit.bounds_mode == "auto"
+    fit.method = "simplex"
+    assert fit._effective_bounds_mode() == "transform"
+
+
+def test_invalid_explicit_bounds_policy_is_not_masked_by_config():
+    from traitlets import TraitError
+    from traitlets.config import Config
+
+    with pytest.raises(TraitError):
+        scp.Optimize(
+            config=Config({"Optimize": {"bounds_mode": "transform"}}),
+            bounds_mode="invalid",
+        )
+
+
+def test_automatic_native_accepts_log_parameter():
+    def decay(x, rate=1.0):
+        return np.exp(-rate * x)
+
+    model = scp.Model(decay)
+    params = model.make_params(
+        rate=scp.Parameter(1.0, min=0.1, scale="log", log_reference=1.0)
+    )
+    fit = scp.Optimize(model=model, params=params)
+    assert fit.bounds_mode == "auto"
+    assert fit._effective_bounds_mode() == "native"
+
+
+def test_typed_model_explicit_transform_rejected_before_persistence(monkeypatch):
+    from spectrochempy.utils.metaconfigurable import MetaConfigurable
+
+    def linear(x, slope=1.0):
+        return slope * x
+
+    model = scp.Model(linear, input_units={"x": "s", "slope": "V/s"}, output_unit="V")
+    writes = []
+    monkeypatch.setattr(
+        MetaConfigurable, "_persist", lambda self, values: writes.append(values.copy())
+    )
+    with pytest.raises(ValueError, match="Typed models require"):
+        scp.Optimize(model=model, bounds_mode="transform")
+    assert not writes
