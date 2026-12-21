@@ -900,4 +900,4 @@ Developer
 
 - DOC: Clarify initial profile shapes for MCR-ALS and illustrate them in the kinetic tutorial (:pr:`2143`).
 
-- DOC: Clarify MCR-ALS iteration limits and convergence safeguards.
+- DOC: Clarify MCR-ALS iteration limits and convergence safeguards (:pr:`2198`).

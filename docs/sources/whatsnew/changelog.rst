@@ -155,4 +155,4 @@ Developer
 ~~~~~~~~~
 .. Add here developer changes (do not delete this comment)
 
-- DOC: Clarify MCR-ALS iteration limits and convergence safeguards.
+- DOC: Clarify MCR-ALS iteration limits and convergence safeguards (:pr:`2198`).
