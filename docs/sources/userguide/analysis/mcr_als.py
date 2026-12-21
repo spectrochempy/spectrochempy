@@ -221,10 +221,36 @@ _ = St.plot(title="Pure spectra")
 _ = mcr_s.plot_merit(offset=5)
 
 # %% [markdown]
-# Numerical diagnostics confirm convergence:
+# Inspect the result and its stopping diagnostics. `n_iter` counts the
+# iterations performed; `returned_iteration` identifies the returned solution.
+# If a tolerance is met, `converged` is true and `convergence_reason` names
+# that tolerance. Otherwise, the returned solution is the best iterate found.
 
 # %%
 mcr_s.result
+
+# %%
+diagnostics = mcr_s.result.diagnostics
+{
+    key: diagnostics.get(key)
+    for key in ("converged", "convergence_reason", "n_iter", "returned_iteration")
+}
+
+# %% [markdown]
+# `max_iter` limits the total number of iterations. `maxdiv` limits successive
+# increases in residual standard deviation; an iteration without an increase
+# resets that count. Either limit may stop a fit before convergence. To change
+# the stopping settings, for example:
+
+# %%
+mcr_configured = scp.MCRALS(max_iter=100, maxdiv=10, tol_residual_change=1e-4)
+_ = mcr_configured.fit(X, St0)
+mcr_configured.result.diagnostics
+
+# %% [markdown]
+# At least one convergence tolerance must remain enabled. Changing these limits
+# or tolerances can change the stopping point; inspect the result for the fit
+# at hand rather than assuming that a larger iteration limit ensures convergence.
 
 # %% [markdown]
 # Now run MCR-ALS with the EFA profiles as the initial estimate of $C$,
