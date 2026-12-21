@@ -7,7 +7,6 @@ import re
 
 import numpy as np
 import pytest
-import scipy.signal
 from traitlets import TraitError
 
 import spectrochempy as scp
@@ -286,21 +285,25 @@ def test_savgol_explicit_orders_use_integer_values(
         )
 
 
-def test_savgol_legacy_true_derivative_is_forwarded_as_boolean(monkeypatch):
-    dataset = _make_quadratic_dataset()
-    real_filter = scipy.signal.savgol_filter
-    calls = []
-
-    def spy(*args, **kwargs):
-        calls.append(kwargs["deriv"])
-        return real_filter(*args, **kwargs)
-
-    monkeypatch.setattr(scipy.signal, "savgol_filter", spy)
-    dataset.savgol(deriv=True)
-    dataset.savgol(derivative_order=True)
-    assert calls[0] is True
-    assert isinstance(calls[1], int) and not isinstance(calls[1], bool)
-    assert calls[1] == 1
+@pytest.mark.parametrize("deriv", [False, True])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_savgol_legacy_boolean_derivative_matches_integer(deriv, mask_policy):
+    dataset = _make_quadratic_dataset(descending=True)
+    if mask_policy == "split":
+        dataset[:, 20:25] = scp.MASKED
+    options = {"size": 7, "order": 3, "mask_policy": mask_policy}
+    expected = dataset.savgol(deriv=int(deriv), **options)
+    for result in (
+        scp.savgol(dataset, deriv=deriv, **options),
+        dataset.savgol(deriv=deriv, **options),
+        dataset.savgol_filter(deriv=deriv, **options),
+        scp.Filter(method="savgol", deriv=deriv, **options).transform(dataset),
+    ):
+        _assert_equivalent(result, expected)
+        assert (
+            result.history_entries[-1]["parameters"]
+            == expected.history_entries[-1]["parameters"]
+        )
 
 
 @pytest.mark.parametrize(
