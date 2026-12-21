@@ -865,7 +865,14 @@ class MCRALS(DecompositionAnalysis):
     ``profile_change`` measures the scale/sign-invariant relative change of
     the resolved factor profiles. Convergence is reached as soon as any
     enabled tolerance is satisfied. By default, only
-    ``tol_residual_change=1e-3`` is enabled.
+    ``tol_residual_change=1e-3`` is enabled. At least one of the three
+    tolerances must be enabled; setting all of them to ``None`` raises a
+    ``ValueError`` when fitting.
+
+    ``max_iter`` limits the number of ALS iterations. ``maxdiv`` stops the
+    optimization after that many successive increases in residual standard
+    deviation; an iteration without an increase resets the counter. Either
+    limit can stop the fit before a convergence tolerance is met.
 
     With ``log_level="INFO"``, these three diagnostics are printed using the
     same relative, dimensionless convention as their tolerances. The final
@@ -904,8 +911,8 @@ class MCRALS(DecompositionAnalysis):
     ``tol_profile_change``, with a sufficient ``max_iter``.
 
     When the optimization stops without convergence (``maxdiv`` successive
-    non-improving iterations, or ``max_iter`` reached), the factors, the
-    extra outputs and the diagnostics of the iteration with the lowest
+    increases in residual standard deviation, or ``max_iter`` reached), the
+    factors, extra outputs and diagnostics of the iteration with the lowest
     ``reconstruction_error`` (lack of fit) are returned, not those of the last
     iteration. ``result.diagnostics["returned_iteration"]`` gives this
     iteration, and ``result.diagnostics["n_iter"]`` the number of iterations
@@ -995,14 +1002,15 @@ class MCRALS(DecompositionAnalysis):
         help=("Deprecated alias for 100 * tol_residual_change (percent)."),
     ).tag(config=True)
 
-    max_iter = tr.Integer(50, help="Maximum number of :term:`ALS` iteration.").tag(
+    max_iter = tr.Integer(50, help="Maximum number of :term:`ALS` iterations.").tag(
         config=True,
     )
 
     maxdiv = tr.Integer(
         5,
         help=(
-            "Maximum number of successive non-converging iterations. When the "
+            "Maximum number of successive increases in residual standard "
+            "deviation. An iteration without an increase resets the count. When the "
             "optimization stops without convergence, the iteration with the "
             "lowest reconstruction error is returned."
         ),

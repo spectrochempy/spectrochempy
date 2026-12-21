@@ -797,7 +797,8 @@ Documentation
   rescales concentrations and how unimodality tolerance applies to neighbouring
   points (:pr:`2153`), show constraint imports and the constraints available during
   fitting (:pr:`2152`), and clarify initial profile shapes with an illustration in
-  the kinetic tutorial (:pr:`2143`).
+  the kinetic tutorial (:pr:`2143`). Clarify iteration limits and stopping
+  safeguards, with examples of the diagnostics (:pr:`2198`).
 
 - DOC: Organize the API reference by task, restore documentation context banners
   and align Core/NMR prerelease navigation and search. Preserve existing API detail

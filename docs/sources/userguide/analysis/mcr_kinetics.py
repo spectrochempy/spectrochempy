@@ -110,6 +110,18 @@ mcr_1 = scp.MCRALS()
 _ = mcr_1.fit(D, C0)
 mcr_1.result
 
+# %% [markdown]
+# Check the stopping reason and compare the number of iterations performed
+# with the returned iteration. If the fit stops without convergence, MCR-ALS
+# returns the iterate with the lowest reconstruction error.
+
+# %%
+diagnostics = mcr_1.result.diagnostics
+{
+    key: diagnostics.get(key)
+    for key in ("converged", "convergence_reason", "n_iter", "returned_iteration")
+}
+
 # %%
 _ = mcr_1.C.T.plot()
 _ = mcr_1.St.plot()
