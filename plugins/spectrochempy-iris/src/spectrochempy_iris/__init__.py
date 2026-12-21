@@ -365,13 +365,12 @@ def iris_analysis_report(iris_object: object) -> dict:
     """
     import numpy as np  # noqa: PLC0415
 
-    kernel_name = iris_object.K.name or ""
-    suffix = " kernel matrix"
-    kernel_type = (
-        kernel_name.removesuffix(suffix)
-        if kernel_name.endswith(suffix)
-        else type(iris_object.K).__name__
-    )
+    kernel = iris_object.K
+    kernel_name = kernel.name
+    if not kernel_name or kernel_name in (kernel.id, "kernel matrix"):
+        kernel_type = type(kernel).__name__
+    else:
+        kernel_type = kernel_name.removesuffix(" kernel matrix")
 
     return {
         "kernel_type": kernel_type,

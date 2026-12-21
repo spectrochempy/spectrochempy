@@ -332,6 +332,24 @@ def test_iris_analysis_report():
     assert "q_range" in report
     assert "n_channels" in report
     assert report["n_lambdas"] == 3
+    iris.K.name = "custom"
+    assert iris_analysis_report(iris)["kernel_type"] == "custom"
+
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    import spectrochempy as scp  # noqa: PLC0415
+
+    view = SimpleNamespace(
+        K=iris.K.copy(),
+        lambdas=iris.lambdas,
+        RSS=iris.RSS,
+        SM=iris.SM,
+        q=iris.q,
+        f=iris.f,
+    )
+    assert iris_analysis_report(view)["kernel_type"] == "custom"
+    view.K = scp.NDDataset(iris.K.data)
+    assert iris_analysis_report(view)["kernel_type"] == "NDDataset"
     iris.K.name = "kernel matrix"
     assert iris_analysis_report(iris)["kernel_type"] == "NDDataset"
     assert report["n_channels"] == ds.data.shape[-1]
