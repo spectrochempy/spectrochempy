@@ -745,6 +745,13 @@ Additional changes in 1.5.0rc3
 Additional changes in 1.5.0rc4.dev
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Dataset arithmetic checks simple numeric last-axis grids in m, cm, mm, µm,
+  and nm, their inverse units, or s, ms, µs, and ns. It compares scales within
+  each family and supports converting wavelength to wavenumber and back. The
+  difference must be strictly below 0.0015 in both units. Values must be finite
+  and, for wavelength–wavenumber conversion, positive. For unsupported
+  conversions, convert the coordinates explicitly to common units (:pr:`2197`).
+
 - Native persistence and JSON serialization preserve UTC offsets and microseconds
   in datetime coordinate labels and metadata. Named time zones are restored as
   fixed offsets; previously readable legacy payloads remain readable (:pr:`2194`).
