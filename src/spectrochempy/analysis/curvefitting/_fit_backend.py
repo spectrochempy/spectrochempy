@@ -30,13 +30,19 @@ def _nonnegative_least_squares(matrix, target):
 def _native_physical_column(evaluate, current, value, step, lower, upper, limit_sign):
     """Use the displacements represented on the physical parameter grid."""
     left, right = value - lower, upper - value
-    if step <= min(left, right):
-        first, second = value - step, value + step
-    else:
-        offset = min(step, max(left, right) / 2)
-        if left > right:
-            offset = -offset
+    nearest = min(left, right)
+    one_sided = step > nearest
+    if one_sided:
+        step = min(step, max(left, right) / 2)
+        if not limit_sign and step <= nearest:
+            # Match SciPy's shortened central stencil on unchanged columns.
+            step = nearest
+            one_sided = False
+    if one_sided:
+        offset = step if right >= left else -step
         first, second = value + offset, value + 2 * offset
+    else:
+        first, second = value - step, value + step
 
     first = np.clip(first, lower, upper)
     second = np.clip(second, lower, upper)
@@ -45,6 +51,12 @@ def _native_physical_column(evaluate, current, value, step, lower, upper, limit_
         second = np.nextafter(value, direction)
 
     second_delta = second - value
+    if not limit_sign and first not in (value, second):
+        first_probe, second_probe = evaluate(first), evaluate(second)
+        if one_sided:
+            return (-3.0 * current + 4 * first_probe - second_probe) / second_delta
+        return (second_probe - first_probe) / (second - first)
+
     second_slope = (evaluate(second) - current) / second_delta
     if first in (value, second):
         return second_slope

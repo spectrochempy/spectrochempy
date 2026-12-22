@@ -583,3 +583,30 @@ def test_native_recentered_model_preserves_other_one_sided_derivatives():
     assert result.diagnostics["success"]
     assert abs(result.fitted_parameters["b"] - 1e-6) < 1e-12
     assert result.rss < 1e-10
+
+
+def test_native_mixed_fit_preserves_reduced_central_probes():
+    offset = 1e8
+    target = 2.5e-6
+
+    def curve(x, center=offset + 0.43, b=0.0):
+        z = b / 5e-6
+        return (center - offset) * x + (
+            z**3 + 3.7 * z**2 + 0.1 * z + 0.1 * z * (x**2 - 82 / 240)
+        )
+
+    coord = scp.Coord.linspace(-1, 1, 81, rounding=False)
+    data = scp.NDDataset(curve(coord.data, offset + 0.43, target), coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset, max=offset + 1),
+        b=scp.Parameter(0.0, min=-5e-6, max=5e-6),
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=100
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["b"] - target) < 1e-9
+    assert result.rss < 2e-5
