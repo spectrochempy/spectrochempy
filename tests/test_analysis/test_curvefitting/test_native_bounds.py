@@ -690,3 +690,27 @@ def test_native_zero_initial_gradient_with_informative_jacobian(mixed):
     else:
         assert fit.result.diagnostics["success"]
         assert fit.result.rss == coord.size
+
+
+@pytest.mark.parametrize("side", [-1.0, 1.0])
+def test_native_reports_flat_initial_jacobian_at_a_bound(side):
+    lower, upper = sorted((0.0, side * 5.0))
+
+    def curve(x, p=0.0):
+        assert lower <= p <= upper
+        return max(side * p - 0.1, 0.0) ** 2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, side * 2.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=lower, max=upper))
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=50
+    ).fit(data)
+
+    assert not fit.result.diagnostics["success"]
+    assert fit.result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert fit.result.diagnostics["solver_nfev"] == 1
+    assert 0 < side * fit.result.fitted_parameters["p"] < 0.1
+    assert fit.result.covariance is None
+    np.testing.assert_array_equal(fit.jacobian, 0)

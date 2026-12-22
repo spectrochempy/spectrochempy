@@ -54,6 +54,11 @@ def _native_physical_column(evaluate, current, value, step, lower, upper, limit_
     if not limit_sign and first not in (value, second):
         first_probe, second_probe = evaluate(first), evaluate(second)
         if one_sided:
+            # The weighted sum can leave roundoff even for identical samples.
+            if np.array_equal(first_probe, current) and np.array_equal(
+                second_probe, current
+            ):
+                return np.zeros_like(current)
             return (-3.0 * current + 4 * first_probe - second_probe) / second_delta
         return (second_probe - first_probe) / (second - first)
 
