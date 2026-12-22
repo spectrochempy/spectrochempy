@@ -27,7 +27,7 @@ def _nonnegative_least_squares(matrix, target):
     return optimize.nnls(matrix, target)[0]
 
 
-def _native_physical_column(evaluate, current, value, step, lower, upper):
+def _native_physical_column(evaluate, current, value, step, lower, upper, limit_sign):
     """Use the displacements represented on the physical parameter grid."""
     left, right = value - lower, upper - value
     if step <= min(left, right):
@@ -54,7 +54,7 @@ def _native_physical_column(evaluate, current, value, step, lower, upper):
     derivative = (second_delta / separation) * first_slope - (
         first_delta / separation
     ) * second_slope
-    if np.signbit(first_delta) == np.signbit(second_delta):
+    if limit_sign and np.signbit(first_delta) == np.signbit(second_delta):
         # Curvature can reverse an extrapolated slope even when both
         # one-sided secants agree in sign. Prefer the nearer secant then.
         consistent_sign = np.signbit(first_slope) == np.signbit(second_slope)
@@ -101,7 +101,9 @@ def _native_resolved_column(estimate, step, max_step):
     return fallback if best is None else best
 
 
-def _native_column(objective, current, values, index, step, bounds, max_step, args):
+def _native_column(
+    objective, current, values, index, step, bounds, max_step, args, limit_sign
+):
     value = values[index]
     lower, upper = bounds
     trial = values.copy()
@@ -112,7 +114,7 @@ def _native_column(objective, current, values, index, step, bounds, max_step, ar
 
     def estimate(probe_step):
         return _native_physical_column(
-            evaluate, current, value, probe_step, lower, upper
+            evaluate, current, value, probe_step, lower, upper, limit_sign
         )
 
     return _native_resolved_column(estimate, step, max_step)
@@ -145,6 +147,7 @@ def _native_physical_jacobian(
             (lower[index], upper[index]),
             max_step,
             args,
+            recenter[index],
         )
     return jacobian
 

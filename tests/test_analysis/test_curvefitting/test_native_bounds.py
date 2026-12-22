@@ -560,3 +560,26 @@ def test_native_probes_keep_the_local_slope_near_a_curved_bound(shift, linear):
     assert result.diagnostics["success"]
     assert result.fitted_parameters["center"] == target
     assert result.rss == 0
+
+
+def test_native_recentered_model_preserves_other_one_sided_derivatives():
+    offset = 1e8
+
+    def curve(x, center=offset + 0.43, b=0.0):
+        return (center - offset) * x + ((b - 2e-6) / 1e-6) ** 2
+
+    coord = scp.Coord.linspace(-1, 1, 81, rounding=False)
+    data = scp.NDDataset(curve(coord.data, offset + 0.57, 1e-6), coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset, max=offset + 1),
+        b=scp.Parameter(0.0, min=0, max=1),
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=100
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["b"] - 1e-6) < 1e-12
+    assert result.rss < 1e-10
