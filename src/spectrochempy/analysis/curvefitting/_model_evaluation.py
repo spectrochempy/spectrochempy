@@ -24,9 +24,32 @@ def _preserve_model_numpy_errors():
     errors = np.geterr()
     token = _CALLBACK_NUMPY_ERRORS.set(errors)
     try:
-        yield errors
+        yield
     finally:
         _CALLBACK_NUMPY_ERRORS.reset(token)
+
+
+@contextmanager
+def _use_model_numpy_errors():
+    """Run a user callback with its own policy and without the outer trial."""
+    errors = _CALLBACK_NUMPY_ERRORS.get()
+    if errors is None:
+        yield
+        return
+    token = _CALLBACK_NUMPY_ERRORS.set(None)
+    try:
+        with np.errstate(**errors):
+            yield
+    finally:
+        _CALLBACK_NUMPY_ERRORS.reset(token)
+
+
+def _use_expression_domain_errors():
+    """Keep the caller's policy for genuine domain errors in linked expressions."""
+    errors = _CALLBACK_NUMPY_ERRORS.get()
+    if errors is None:
+        return nullcontext()
+    return np.errstate(divide=errors["divide"], invalid=errors["invalid"])
 
 
 def _evaluate_callable(
@@ -37,8 +60,7 @@ def _evaluate_callable(
     if y is not None:
         y = np.array(y, dtype=np.float64)
 
-    errors = _CALLBACK_NUMPY_ERRORS.get()
-    with np.errstate(**errors) if errors is not None else nullcontext():
+    with _use_model_numpy_errors():
         val = (
             function(x, *parameters, **kwargs)
             if y is None

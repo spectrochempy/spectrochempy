@@ -1164,3 +1164,65 @@ def test_native_restart_does_not_hide_a_linked_expression_domain_error():
         scp.Optimize(
             model=model, params=params, bounds_mode="native", native_restart=True
         ).fit(data)
+
+
+@pytest.mark.parametrize("expression", ["1/(sin(q)-sin(0.5))", "log(0.1-q)+sin(q)"])
+def test_native_restart_preserves_strict_numpy_domains_in_common(expression):
+    def curve(x, p=0.0):
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    fit = scp.Optimize(
+        script=f"""COMMON:
+$ q: 0, -5, 5
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+        usermodels={"customline": curve},
+        amplitude_mode="area",
+        bounds_mode="native",
+        native_restart=True,
+    )
+
+    with (
+        np.errstate(divide="raise", invalid="raise"),
+        pytest.raises(FloatingPointError),
+    ):
+        fit.fit(data)
+
+
+def test_native_restart_does_not_change_a_nested_fit_inside_the_model():
+    def inner_curve(x, p=0.0):
+        return np.full_like(x, p)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    inner_model = scp.Model(inner_curve)
+    inner_params = inner_model.make_params(p=scp.Parameter(expr="1/(1+q*q)"))
+    inner_params.add("q", value=1e160, min=0.0, max=2e160)
+    inner = scp.Optimize(
+        model=inner_model, params=inner_params, bounds_mode="native", max_fun_calls=1
+    )
+    inner_rss = []
+
+    def curve(x, p=0.0):
+        if p == 0.5:
+            inner.fit(data)
+            inner_rss.append(inner.result.rss)
+        return p**2 * x
+
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+    result = (
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        )
+        .fit(data)
+        .result
+    )
+
+    assert inner_rss
+    np.testing.assert_allclose(inner_rss, np.full(len(inner_rss), 144.2))
+    assert result.diagnostics["restart_status"] == "accepted"

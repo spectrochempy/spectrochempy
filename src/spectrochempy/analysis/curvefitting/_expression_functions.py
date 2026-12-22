@@ -14,6 +14,9 @@ from numbers import Real
 from spectrochempy.analysis.curvefitting._model_evaluation import (
     _UnrepresentableTrialError,
 )
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _use_expression_domain_errors,
+)
 
 
 def _check_trial_expression_value(value):
@@ -59,7 +62,8 @@ def _evaluate_trial_expression(source, global_namespace, local_namespace):
         **global_namespace,
         "_check_trial_expression_value": _check_trial_expression_value,
     }
-    return eval(_trial_expression_code(source), namespace, local_namespace)  # noqa: S307
+    with _use_expression_domain_errors():
+        return eval(_trial_expression_code(source), namespace, local_namespace)  # noqa: S307
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,9 @@ from spectrochempy.analysis.curvefitting._model_evaluation import (
 from spectrochempy.analysis.curvefitting._model_evaluation import (
     _UnrepresentableTrialError,
 )
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _use_model_numpy_errors,
+)
 
 
 def _least_squares(objective, initial, **options):
@@ -487,7 +490,7 @@ def _native_least_squares_with_restart(
             )
         if model_callbacks:
             return objective(values, *args)
-        with np.errstate(**caller_errors):
+        with _use_model_numpy_errors():
             return objective(values, *args)
 
     def retry_objective(values, *args):
@@ -499,7 +502,7 @@ def _native_least_squares_with_restart(
         return residual
 
     with (
-        _preserve_model_numpy_errors() as caller_errors,
+        _preserve_model_numpy_errors(),
         np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"),
     ):
         tolerance = 16 * np.finfo(float).eps * first.cost
