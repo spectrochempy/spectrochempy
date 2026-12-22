@@ -3608,8 +3608,8 @@ def getmodel(
         lambda *values, **options: a.f(*values, **options),
         x,
         args,
+        getattr(a, "_handles_model_callback", False),
         y=y,
         amplitude_mode=amplitude_mode,
-        _handles_model_callback=getattr(a, "_handles_model_callback", False),
         **kwargs,
     )

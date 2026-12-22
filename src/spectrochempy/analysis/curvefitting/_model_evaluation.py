@@ -67,11 +67,11 @@ def _evaluate_callable(
     function,
     x,
     parameters,
+    _handles_model_callback=False,
     /,
     *,
     y=None,
     amplitude_mode="area",
-    _handles_model_callback=False,
     **kwargs,
 ):
     """Evaluate a function with physical parameters and optional height scaling."""
