@@ -115,3 +115,27 @@ def test_native_does_not_hide_user_model_warnings():
 
     with pytest.warns(RuntimeWarning, match="model warning"):
         _native_least_squares(residual, [0.0], (-np.inf, np.inf), max_nfev=2)
+
+
+def test_native_rejects_nonfinite_initial_residual_with_zero_jacobian():
+    from spectrochempy.analysis.curvefitting._fit_backend import _native_least_squares
+
+    def residual(p):
+        return np.full_like(p, np.inf) if p[0] == 0 else p**2
+
+    with pytest.raises(ValueError, match="Residuals are not finite"):
+        _native_least_squares(residual, [0.0], (-5.0, 5.0), max_nfev=2)
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+@pytest.mark.parametrize("lower", [-5.0, 1.0])
+def test_native_jacobian_accepts_residual_views_and_lists(as_list, lower):
+    from spectrochempy.analysis.curvefitting._fit_backend import _native_least_squares
+
+    def residual(p):
+        return p.tolist() if as_list else p[:]
+
+    result = _native_least_squares(residual, [1.0], (lower, 5.0), max_nfev=1)
+
+    np.testing.assert_allclose(result.jac, [[1.0]])
+    assert result.nfev == 1
