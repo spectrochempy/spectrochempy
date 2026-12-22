@@ -27,42 +27,94 @@ def _nonnegative_least_squares(matrix, target):
     return optimize.nnls(matrix, target)[0]
 
 
-def _native_physical_jacobian(objective, values, steps, lower, upper, args):
+def _native_physical_column(evaluate, current, value, step, lower, upper):
     """Use the displacements represented on the physical parameter grid."""
+    left, right = value - lower, upper - value
+    if step <= min(left, right):
+        first, second = value - step, value + step
+    else:
+        offset = min(step, max(left, right) / 2)
+        if left > right:
+            offset = -offset
+        first, second = value + offset, value + 2 * offset
+
+    first = np.clip(first, lower, upper)
+    second = np.clip(second, lower, upper)
+    if second == value:
+        direction = upper if right >= left else lower
+        second = np.nextafter(value, direction)
+
+    second_delta = second - value
+    second_slope = (evaluate(second) - current) / second_delta
+    if first in (value, second):
+        return second_slope
+    first_delta = first - value
+    first_slope = (evaluate(first) - current) / first_delta
+    separation = second_delta - first_delta
+    return (second_delta / separation) * first_slope - (
+        first_delta / separation
+    ) * second_slope
+
+
+def _native_resolved_column(estimate, step, max_step):
+    """Enlarge a local stencil when rounded outputs obscure its derivative."""
+    column = best = estimate(step)
+    best_error = np.inf
+    for _ in range(9):
+        larger = min(4 * step, max_step)
+        if larger <= step:
+            break
+        candidate = estimate(larger)
+        scale = np.max(np.abs(candidate))
+        if scale > 0:
+            error = np.max(np.abs(candidate - column)) / scale
+            if error < best_error:
+                best, best_error = candidate, error
+            if error <= 1e-5:
+                break
+        step, column = larger, candidate
+    return best
+
+
+def _native_column(objective, current, values, index, step, bounds, max_step, args):
+    value = values[index]
+    lower, upper = bounds
+    trial = values.copy()
+
+    def evaluate(probe):
+        trial[index] = probe
+        return objective(trial, *args)
+
+    def estimate(probe_step):
+        return _native_physical_column(
+            evaluate, current, value, probe_step, lower, upper
+        )
+
+    return _native_resolved_column(estimate, step, max_step)
+
+
+def _native_physical_jacobian(
+    objective, values, steps, lower, upper, recenter, probe_step, args
+):
+    """Differentiate the residual without losing changes to physical rounding."""
     current = np.atleast_1d(objective(values, *args))
     jacobian = np.empty((current.size, values.size))
     for index, value in enumerate(values):
         step = steps[index]
-        left = value - lower[index]
-        right = upper[index] - value
-        if step <= min(left, right):
-            first, second = value - step, value + step
-        else:
-            offset = min(step, max(left, right) / 2)
-            if left > right:
-                offset = -offset
-            first, second = value + offset, value + 2 * offset
-
-        first = np.clip(first, lower[index], upper[index])
-        second = np.clip(second, lower[index], upper[index])
-        if second == value:
-            direction = upper[index] if right >= left else lower[index]
-            second = np.nextafter(value, direction)
-
-        trial = values.copy()
-        trial[index] = second
-        second_delta = second - value
-        second_slope = (objective(trial, *args) - current) / second_delta
-        if first in (value, second):
-            jacobian[:, index] = second_slope
-            continue
-        trial[index] = first
-        first_delta = first - value
-        first_slope = (objective(trial, *args) - current) / first_delta
-        separation = second_delta - first_delta
-        jacobian[:, index] = (second_delta / separation) * first_slope - (
-            first_delta / separation
-        ) * second_slope
+        max_step = step
+        if recenter[index]:
+            room = max(value - lower[index], upper[index] - value)
+            max_step = min(probe_step * max(1.0, abs(value)), room)
+        jacobian[:, index] = _native_column(
+            objective,
+            current,
+            values,
+            index,
+            step,
+            (lower[index], upper[index]),
+            max_step,
+            args,
+        )
     return jacobian
 
 
@@ -98,7 +150,14 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
         def shifted_jacobian(values, *args):
             steps = probe_step * np.maximum(1.0, np.abs(values))
             return _native_physical_jacobian(
-                objective, physical_values(values), steps, lower, upper, args
+                objective,
+                physical_values(values),
+                steps,
+                lower,
+                upper,
+                recenter,
+                probe_step,
+                args,
             )
 
         residual = shifted_residual

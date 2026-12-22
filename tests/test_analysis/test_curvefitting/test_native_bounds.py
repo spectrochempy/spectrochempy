@@ -360,3 +360,38 @@ def test_native_shifted_probes_preserve_physical_covariance():
     np.testing.assert_allclose(
         fit.result.covariance, [[expected_covariance]], rtol=1e-8
     )
+
+
+@pytest.mark.parametrize(("level", "noisy"), [(2e10, True), (1e12, False)])
+def test_native_probes_resolve_changes_in_large_model_values(level, noisy):
+    offset = 1e8
+    target = offset + 0.57
+
+    def line(x, center=offset + 0.43):
+        return (center + level) * x
+
+    coord = scp.Coord.linspace(0.1, 1, 81, rounding=False)
+    x = coord.data
+    values = line(x, target)
+    if noisy:
+        values += 0.01 * np.sin(np.arange(coord.size))
+    data = scp.NDDataset(values, coordset=[coord])
+    model = scp.Model(line)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset - 100, max=offset + 100)
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=50
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["center"] - target) < 0.004
+    np.testing.assert_allclose(fit.jacobian[:, 0], -x, atol=1e-4, rtol=1e-4)
+    if noisy:
+        expected_covariance = result.rss / (coord.size - 1) / np.dot(x, x)
+        np.testing.assert_allclose(
+            result.covariance, [[expected_covariance]], rtol=2e-4
+        )
+    else:
+        assert result.rss == 0
