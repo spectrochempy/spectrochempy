@@ -70,6 +70,10 @@ def _scalar(value, factor):
         raise ValueError("Callable parameters must be finite real scalar magnitudes")
     if isinstance(value, Integral) and abs(int(value)) > 2**53:
         raise ValueError("Integer magnitude outside qualified float64 precision")
+    if isinstance(value, np.floating) and not np.isfinite(value):
+        raise _NonfiniteModelError(
+            "Callable parameters must be finite real scalar magnitudes"
+        )
     if (
         isinstance(value, np.floating)
         and value.dtype.itemsize > 8

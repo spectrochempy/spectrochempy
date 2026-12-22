@@ -456,27 +456,37 @@ def _native_least_squares_with_restart(
         return first
 
     tolerance = 16 * np.finfo(float).eps * first.cost
-    candidate, probes = _native_restart_candidate(
-        objective, first, bounds, args, available, tolerance
-    )
-    if candidate is None:
-        first.update(restart_status="no_candidate", restart_probe_evaluations=probes)
-        return first
+    caller_errors = np.geterr()
+
+    def trial_objective(values, *args):
+        # Keep the caller's policies inside the model while checking the
+        # numerical output of our own selection and retry calculations.
+        with np.errstate(**caller_errors):
+            return objective(values, *args)
 
     def retry_objective(values, *args):
-        residual = objective(values, *args)
+        residual = trial_objective(values, *args)
         if not np.all(np.isfinite(residual)):
             raise _NonfiniteModelError("The restart produced nonfinite residuals.")
         return residual
 
-    retry = _native_least_squares(
-        retry_objective,
-        candidate,
-        bounds,
-        args=args,
-        max_nfev=available - probes,
-        discard_nonfinite=True,
-    )
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+        candidate, probes = _native_restart_candidate(
+            trial_objective, first, bounds, args, available, tolerance
+        )
+        if candidate is None:
+            first.update(
+                restart_status="no_candidate", restart_probe_evaluations=probes
+            )
+            return first
+        retry = _native_least_squares(
+            retry_objective,
+            candidate,
+            bounds,
+            args=args,
+            max_nfev=available - probes,
+            discard_nonfinite=True,
+        )
     accepted = (
         np.isfinite(retry.cost)
         and retry.cost < first.cost - tolerance

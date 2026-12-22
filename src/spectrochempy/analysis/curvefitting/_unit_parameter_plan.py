@@ -30,6 +30,7 @@ from dataclasses import fields
 from dataclasses import replace
 
 from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
+from spectrochempy.analysis.curvefitting._model_evaluation import _NonfiniteModelError
 from spectrochempy.analysis.curvefitting._parameter_plan import _compile_parameter_plan
 from spectrochempy.analysis.curvefitting._parameter_plan import _ParameterPlan
 from spectrochempy.analysis.curvefitting._parameter_space import (
@@ -66,7 +67,11 @@ def _multiplicative(unit):
 
 def _scaled(value, factor):
     result = float(value) * factor
-    if not math.isfinite(result) or (value != 0 and result == 0):
+    if not math.isfinite(result):
+        raise _NonfiniteModelError(
+            "Magnitude conversion outside qualified float64 range"
+        )
+    if value != 0 and result == 0:
         raise ValueError("Magnitude conversion outside qualified float64 range")
     return result
 
