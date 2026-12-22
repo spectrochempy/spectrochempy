@@ -139,3 +139,52 @@ def test_native_jacobian_accepts_residual_views_and_lists(as_list, lower):
 
     np.testing.assert_allclose(result.jac, [[1.0]])
     assert result.nfev == 1
+
+
+@pytest.mark.parametrize("center", [0.0, 1e8])
+@pytest.mark.parametrize("final_residual", [0.0, 1.0])
+def test_native_zero_jacobian_after_step_counts_rejected_trial(
+    monkeypatch, center, final_residual
+):
+    from scipy.optimize import OptimizeResult
+
+    from spectrochempy.analysis.curvefitting import _fit_backend
+
+    def residual(p):
+        return (p - center) ** 2 + final_residual
+
+    def solve(fun, x0, *, jac, args, max_nfev, **_):
+        fun(x0, *args)
+        assert jac(x0, *args)[0, 0] > 0
+        fun(x0 + 1, *args)  # Rejected trial consumes one solver evaluation.
+        accepted = x0 - 2
+        vector = fun(accepted, *args)
+        assert max_nfev == 3
+        matrix = jac(accepted, *args)
+        return OptimizeResult(
+            x=accepted,
+            fun=vector,
+            jac=matrix,
+            nfev=3,
+            cost=0.0,
+            status=0,
+            success=False,
+        )
+
+    monkeypatch.setattr(_fit_backend, "_least_squares", solve)
+    result = _fit_backend._native_least_squares(
+        residual, [center + 2], (center - 5, center + 5), max_nfev=3
+    )
+
+    assert not result.success
+    if final_residual:
+        assert result.termination_policy == "zero_jacobian"
+        assert result.status == -2
+    else:
+        assert "termination_policy" not in result
+        assert result.status == 0
+    assert result.nfev == 3
+    assert result.cost == 0.5 * final_residual**2
+    np.testing.assert_array_equal(result.x, [center])
+    np.testing.assert_array_equal(result.fun, [final_residual])
+    np.testing.assert_array_equal(result.jac, [[0.0]])

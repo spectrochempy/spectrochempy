@@ -173,12 +173,12 @@ def _native_physical_jacobian(
     return jacobian
 
 
-class _NativeInitialStopError(Exception):
-    """Return a diagnosed result before TRF takes its first step."""
+class _NativeStopError(Exception):
+    """Return a diagnosed result from a native solver iterate."""
 
 
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
-    """Run opt-in bounded TRF with relative step termination only."""
+    """Run opt-in bounded TRF with explicit diagnostics at degenerate iterates."""
     initial = np.asarray(initial, dtype=float)
     lower, upper, _ = np.broadcast_arrays(*bounds, initial)
     probe_step = np.cbrt(np.finfo(initial.dtype).eps)
@@ -212,17 +212,17 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
 
     evaluated_at = None
     evaluated_residual = None
-    first_jacobian = True
+    solver_evaluations = 0
 
     def residual(values, *args):
-        nonlocal evaluated_at, evaluated_residual
+        nonlocal evaluated_at, evaluated_residual, solver_evaluations
+        solver_evaluations += 1
         result = objective(physical_values(values), *args)
         evaluated_at = values.copy()
         evaluated_residual = np.atleast_1d(result).copy()
         return result
 
     def jacobian(values, *args):
-        nonlocal first_jacobian
         physical = physical_values(values)
         current = evaluated_residual
         if not np.array_equal(evaluated_at, values):
@@ -247,35 +247,41 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
             args,
             current=current,
         )
-        if first_jacobian:
-            first_jacobian = False
-            exact = current.size > 0 and np.all(current == 0)
-            flat = (
-                matrix.size > 0 and np.all(matrix == 0) and np.all(np.isfinite(current))
-            )
-            if exact or flat:
-                raise _NativeInitialStopError(
-                    optimize.OptimizeResult(
-                        x=physical,
-                        fun=current,
-                        cost=0.5 * float(np.dot(current, current)),
-                        jac=matrix,
-                        optimality=0.0,
-                        nfev=1,
-                        status=1 if exact else -2,
-                        success=bool(exact),
-                        message=(
-                            "Initial residual is exactly zero."
-                            if exact
-                            else "Initial Jacobian is zero with a nonzero residual."
-                        ),
-                        termination_policy=(
-                            "exact_initial_residual"
-                            if exact
-                            else "zero_initial_jacobian"
-                        ),
-                    )
+        # TRF requests a Jacobian at the initial point and after accepting a step.
+        at_start = solver_evaluations == 1
+        exact_start = at_start and current.size > 0 and np.all(current == 0)
+        flat = (
+            matrix.size > 0
+            and np.all(matrix == 0)
+            and np.all(np.isfinite(current))
+            and np.any(current != 0)
+        )
+        if current.ndim == 1 and (exact_start or flat):
+            if exact_start:
+                policy = "exact_initial_residual"
+                message = "Initial residual is exactly zero."
+            elif at_start:
+                policy = "zero_initial_jacobian"
+                message = "Initial Jacobian is zero with a nonzero residual."
+            else:
+                policy = "zero_jacobian"
+                message = (
+                    "Jacobian is zero at the accepted point with a nonzero residual."
                 )
+            raise _NativeStopError(
+                optimize.OptimizeResult(
+                    x=physical,
+                    fun=current,
+                    cost=0.5 * float(np.dot(current, current)),
+                    jac=matrix,
+                    optimality=0.0,
+                    nfev=solver_evaluations,
+                    status=1 if exact_start else -2,
+                    success=bool(exact_start),
+                    message=message,
+                    termination_policy=policy,
+                )
+            )
         return matrix
 
     result = None
@@ -295,7 +301,7 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 gtol=None,
                 max_nfev=max_nfev,
             )
-    except _NativeInitialStopError as stop:
+    except _NativeStopError as stop:
         return stop.args[0]
     finally:
         # TRF can divide 0 by 0 in its trust-region algebra after an exact fit.

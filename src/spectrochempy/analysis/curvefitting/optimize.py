@@ -3433,10 +3433,11 @@ def _optimize(
             _restore_physical(trial, values, keys)
         return func(trial, args[0])
 
-    if solver_meta.get("termination_policy") == "zero_initial_jacobian":
+    termination_policy = solver_meta.get("termination_policy")
+    if termination_policy in ("zero_initial_jacobian", "zero_jacobian"):
         diagnostic = {
             "physical_stationarity_status": "unavailable",
-            "physical_stationarity_reason": "zero_initial_jacobian",
+            "physical_stationarity_reason": termination_policy,
             "physical_projected_gradient": None,
             "stationarity_evaluations": 0,
         }

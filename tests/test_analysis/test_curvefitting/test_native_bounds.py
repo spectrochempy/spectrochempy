@@ -714,3 +714,32 @@ def test_native_reports_flat_initial_jacobian_at_a_bound(side):
     assert 0 < side * fit.result.fitted_parameters["p"] < 0.1
     assert fit.result.covariance is None
     np.testing.assert_array_equal(fit.jacobian, 0)
+
+
+def test_native_stops_when_accepted_step_loses_all_jacobian_sensitivity():
+    def curve(x, p=0.0, q=0.0):
+        assert np.isfinite(p) and np.isfinite(q)
+        return p * q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 2.0, 2.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(0.5, min=-5, max=5),
+        q=scp.Parameter(-0.5, min=-5, max=5),
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=50
+    ).fit(data)
+
+    result = fit.result
+    assert not result.diagnostics["success"]
+    assert result.diagnostics["termination_policy"] == "zero_jacobian"
+    assert result.diagnostics["physical_stationarity_status"] == "unavailable"
+    assert result.diagnostics["physical_stationarity_reason"] == "zero_jacobian"
+    assert 1 < result.diagnostics["solver_nfev"] < 50
+    assert result.fitted_parameters["p"] == pytest.approx(0.0, abs=1e-14)
+    assert result.fitted_parameters["q"] == pytest.approx(0.0, abs=1e-14)
+    assert result.rss == pytest.approx(144.2)
+    assert result.covariance is None
+    np.testing.assert_array_equal(fit.jacobian, 0)

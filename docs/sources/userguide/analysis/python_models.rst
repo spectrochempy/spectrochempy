@@ -731,9 +731,18 @@ The supplied initial configuration remains unchanged. As documented by
 `SciPy least_squares <https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html>`_,
 TRF can adjust an endpoint internally to obtain a strictly feasible iterate;
 this is not an application-level physical epsilon or a different declaration.
-An exactly fitted, non-identifiable model can still exhaust the evaluation
-budget with this step-only policy. Its zero residual does not turn solver
-failure into success; inspect the physical stationarity and rank diagnostics.
+An exactly zero residual at the first evaluated point reports success with
+``termination_policy='exact_initial_residual'``. After a step, an exactly
+fitted, non-identifiable model can still exhaust the evaluation budget.
+Inspect the physical stationarity and rank diagnostics in its solver result.
+
+An entirely zero Jacobian with a finite, nonzero residual stops the solver
+with a failure. The termination policy is ``'zero_initial_jacobian'`` at the
+first evaluated point and ``'zero_jacobian'`` at a later accepted point.
+The result retains that point, its residual and Jacobian, and the number of
+solver evaluations, including rejected trials. Physical stationarity and
+covariance are unavailable for this stop.
+
 The backend suppresses only SciPy trust-region division warnings when the final
 residual is exactly zero. Warnings from the model remain visible. An early stop
 at the diagnostic roundoff floor is not part of this policy.
@@ -748,10 +757,11 @@ when its remaining residual is above the diagnostic roundoff floor. Solver
 tolerances and the physical cosine diagnostic are different criteria.
 
 ``result.parameters['bounds_mode']`` records the selected policy. Native
-optimizations also record ``solver_method='trf'``, ``termination_policy='step'``,
+optimizations also record ``solver_method='trf'``, ``termination_policy``,
 ``solver_gtol``, ``solver_xtol``, ``solver_optimality``, ``solver_nfev`` and
-``solver_max_nfev``. Their raw Jacobian is
-already physical, labelled ``jacobian_coordinates='physical'``; covariance
+``solver_max_nfev``. The termination policy is ``'step'`` for ordinary solver
+returns. The raw Jacobian is already physical, labelled
+``jacobian_coordinates='physical'``. Covariance
 uses the identity coordinate transform and the existing physical free order.
 The default engine retains its raw optimizer-coordinate Jacobian. Neither
 mode changes the existing exclusions for unavailable uncertainty, including
