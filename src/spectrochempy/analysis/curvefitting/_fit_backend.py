@@ -124,6 +124,11 @@ def _native_physical_jacobian(
             left, right = value - lower[index], upper[index] - value
             last_stencil = max(min(left, right), max(left, right) / 2)
             max_step = min(probe_step * max(1.0, abs(value)), last_stencil)
+            if min(left, right) < step:
+                # One-sided differences can hide a small slope near a curved
+                # bound. Try finer representable probes before widening.
+                spacing = abs(value - np.nextafter(value, 0.0))
+                step = min(step, max(step / 16, 4 * spacing))
         jacobian[:, index] = _native_column(
             objective,
             current,

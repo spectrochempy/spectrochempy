@@ -536,3 +536,26 @@ def test_native_probes_start_inside_the_physical_grid_at_a_flat_bound(endpoint):
     assert result.diagnostics["success"]
     assert result.fitted_parameters["center"] == target
     assert result.rss == 0
+
+
+def test_native_probes_keep_the_local_slope_near_a_curved_bound():
+    offset = 1e8
+    width = 0.025
+    target = offset + 0.01
+
+    def signal(x, center=offset):
+        z = (center - offset) / width
+        return (z**3 + 1e-5 * z) * x
+
+    coord = scp.Coord.linspace(0.1, 1, 81, rounding=False)
+    data = scp.NDDataset(signal(coord.data, target), coordset=[coord])
+    model = scp.Model(signal)
+    params = model.make_params(
+        center=scp.Parameter(offset, min=offset, max=offset + width)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["center"] == target
+    assert result.rss == 0
