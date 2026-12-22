@@ -535,7 +535,7 @@ def _multiple_target_coordinates():
 @pytest.mark.parametrize(
     ("make_data", "raises"),
     [
-        (_one_dimensional_target_without_X_coordinates, True),
+        (_one_dimensional_target_without_X_coordinates, False),
         # Offset-unit predictions raise or not depending on the pint version.
         (_offset_target_units, None),
         (_multiple_target_coordinates, True),

@@ -15,6 +15,11 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 Bug Fixes
 ~~~~~~~~~
 
+- One-dimensional PLS predictions now keep the target observation dimension
+  when the prediction input has no coordinate set, so univariate
+  ``cross_validate`` and ``Pipeline.evaluate`` no longer reject the prediction
+  geometry (:pr:`2207`).
+
 - Native fitting now reports an unsuccessful stop when the Jacobian becomes
   entirely zero at an accepted step with a finite, nonzero residual. The
   result preserves the accepted point and the consumed evaluation budget

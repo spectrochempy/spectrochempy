@@ -683,10 +683,10 @@ class AnalysisConfigurable(BaseConfigurable):
         if dataset.ndim == 1:
             obs_dim = dataset.dims[0]
             obs_coord = None
-            if x_predict is not None and x_predict.coordset is not None:
-                source_dim = x_predict.dims[0]
-                obs_dim = source_dim
-                obs_coord = x_predict.coordset[source_dim].copy()
+            if x_predict is not None and len(x_predict.dims) >= 1:
+                obs_dim = x_predict.dims[0]
+                if x_predict.coordset is not None:
+                    obs_coord = x_predict.coordset[obs_dim].copy()
             dataset.dims = [obs_dim]
             dataset.set_coordset({obs_dim: obs_coord})
             return dataset
