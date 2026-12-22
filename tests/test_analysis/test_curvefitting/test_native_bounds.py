@@ -1044,3 +1044,31 @@ shape: customline
     assert result.diagnostics["restart_status"] == "accepted"
     assert result.diagnostics["success"]
     assert result.rss == pytest.approx(21.0)
+
+
+def test_native_restart_rejects_nonfinite_parameters_before_calling_the_model():
+    def curve(x, p=0.0):
+        assert np.isfinite(p)
+        scaled = p / 1e160
+        return np.full_like(x, 1e150 * (1 + scaled if scaled > 0.01 else 2.0))
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(coord.data, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e160, max=1e160))
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=50,
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "discarded"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.rss == pytest.approx(8.4e301)

@@ -481,6 +481,10 @@ def _native_least_squares_with_restart(
         return first
 
     def trial_objective(values, *args):
+        if not np.all(np.isfinite(values)):
+            raise _UnrepresentableTrialError(
+                "The restart proposed nonfinite parameters."
+            )
         if model_callbacks:
             return objective(values, *args)
         with np.errstate(**caller_errors):
