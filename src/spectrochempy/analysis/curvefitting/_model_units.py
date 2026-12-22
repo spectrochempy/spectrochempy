@@ -199,6 +199,7 @@ def _model_registry(model, coordinate_unit, observation_unit):
 
         entry = usermodel()
         entry.f = adapter
+        entry._handles_model_callback = True
         entry.args = [f"a{i}" for i in range(len(defaults))]
         registry["pythonmodel" if index == 0 else f"pythonmodel{index}"] = entry
     return registry

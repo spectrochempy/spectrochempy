@@ -1925,6 +1925,9 @@ class Optimize(DecompositionAnalysis):
             if isinstance(value, models_.usermodel):
                 usermodel.f = staticmethod(value.f)
                 usermodel.args = list(value.args)
+                usermodel._handles_model_callback = getattr(
+                    value, "_handles_model_callback", False
+                )
             else:
                 usermodel.f = staticmethod(value)
                 usermodel.args = inspect.getfullargspec(value).args[1:]
@@ -3602,10 +3605,11 @@ def getmodel(
                 raise ValueError(e) from e
 
     return _evaluate_callable(
-        lambda *values, **options: a.f(*values, **options),
+        a.f,
         x,
         args,
         y=y,
         amplitude_mode=amplitude_mode,
+        _handles_model_callback=getattr(a, "_handles_model_callback", False),
         **kwargs,
     )

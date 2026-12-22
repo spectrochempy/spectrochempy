@@ -1226,3 +1226,70 @@ def test_native_restart_does_not_change_a_nested_fit_inside_the_model():
     assert inner_rss
     np.testing.assert_allclose(inner_rss, np.full(len(inner_rss), 144.2))
     assert result.diagnostics["restart_status"] == "accepted"
+
+
+@pytest.mark.parametrize("stage", ["candidate", "jacobian"])
+@pytest.mark.parametrize("frontend", ["python", "common", "typed"])
+def test_native_restart_does_not_hide_an_error_from_a_nested_fit(stage, frontend):
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    if frontend == "typed":
+        coord.units = "s"
+    data = scp.NDDataset(
+        4 * coord.data + 1.0,
+        coordset=[coord],
+        units="V" if frontend == "typed" else None,
+    )
+
+    def inner_curve(x, p=0.0):
+        return np.full_like(x, np.nan)
+
+    inner_model = scp.Model(inner_curve)
+    inner = scp.Optimize(
+        model=inner_model, params=inner_model.make_params(), bounds_mode="native"
+    )
+
+    def curve(x, p=0.0):
+        if (stage == "candidate" and p == 0.5) or (
+            stage == "jacobian" and 0.5 < p < 0.51
+        ):
+            inner.fit(data)
+        return p**2 * x
+
+    if frontend == "common":
+        options = {
+            "script": """COMMON:
+$ p: 0, -5, 5
+MODEL: first
+shape: customline
+> p: p
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    elif frontend == "typed":
+        model = scp.Model(
+            curve, input_units={"x": "s", "p": "dimensionless"}, output_unit="V"
+        )
+        options = {
+            "model": model,
+            "params": model.make_params(
+                p=scp.Parameter(
+                    0.0,
+                    min=-5,
+                    max=5,
+                    unit="dimensionless",
+                    backend_unit="dimensionless",
+                    diagnostic_reference=1.0 * scp.ur.dimensionless,
+                )
+            ),
+        }
+    else:
+        model = scp.Model(curve)
+        options = {
+            "model": model,
+            "params": model.make_params(p=scp.Parameter(0.0, min=-5, max=5)),
+        }
+    fit = scp.Optimize(bounds_mode="native", native_restart=True, **options)
+
+    with pytest.raises(ValueError, match="Model functions must return a finite"):
+        fit.fit(data)

@@ -52,20 +52,39 @@ def _use_expression_domain_errors():
     return np.errstate(divide=errors["divide"], invalid=errors["invalid"])
 
 
+def _call_model_function(function, *args, **kwargs):
+    """Keep failures in user code distinct from validation of its return value."""
+    if not _is_native_restart_trial():
+        return function(*args, **kwargs)
+    with _use_model_numpy_errors():
+        try:
+            return function(*args, **kwargs)
+        except _UnrepresentableTrialError as error:
+            raise ValueError(*error.args) from error
+
+
 def _evaluate_callable(
-    function, x, parameters, /, *, y=None, amplitude_mode="area", **kwargs
+    function,
+    x,
+    parameters,
+    /,
+    *,
+    y=None,
+    amplitude_mode="area",
+    _handles_model_callback=False,
+    **kwargs,
 ):
     """Evaluate a function with physical parameters and optional height scaling."""
     x = np.array(x, dtype=np.float64)
     if y is not None:
         y = np.array(y, dtype=np.float64)
 
-    with _use_model_numpy_errors():
-        val = (
-            function(x, *parameters, **kwargs)
-            if y is None
-            else function(x, y, *parameters, **kwargs)
-        )
+    args = (x, *parameters) if y is None else (x, y, *parameters)
+    val = (
+        function(*args, **kwargs)
+        if _handles_model_callback
+        else _call_model_function(function, *args, **kwargs)
+    )
 
     if amplitude_mode.lower() == "height":
         ampl = parameters[0]

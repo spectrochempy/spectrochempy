@@ -38,6 +38,7 @@ from numbers import Real
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._model_evaluation import _call_model_function
 from spectrochempy.analysis.curvefitting._model_evaluation import (
     _UnrepresentableTrialError,
 )
@@ -154,7 +155,9 @@ class _CallableUnitBinding:
             for value, factor in zip(values[1:], self.input_factors[1:], strict=True)
         ]
         return _vector(
-            self.function(coordinate, *parameters), self.output_factor, shape=shape
+            _call_model_function(self.function, coordinate, *parameters),
+            self.output_factor,
+            shape=shape,
         )
 
 

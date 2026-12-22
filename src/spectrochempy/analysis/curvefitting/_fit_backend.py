@@ -17,14 +17,12 @@ from itertools import islice
 import numpy as np
 from scipy import optimize
 
+from spectrochempy.analysis.curvefitting._model_evaluation import _call_model_function
 from spectrochempy.analysis.curvefitting._model_evaluation import (
     _preserve_model_numpy_errors,
 )
 from spectrochempy.analysis.curvefitting._model_evaluation import (
     _UnrepresentableTrialError,
-)
-from spectrochempy.analysis.curvefitting._model_evaluation import (
-    _use_model_numpy_errors,
 )
 
 
@@ -490,8 +488,7 @@ def _native_least_squares_with_restart(
             )
         if model_callbacks:
             return objective(values, *args)
-        with _use_model_numpy_errors():
-            return objective(values, *args)
+        return _call_model_function(objective, values, *args)
 
     def retry_objective(values, *args):
         residual = trial_objective(values, *args)
