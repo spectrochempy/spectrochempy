@@ -27,10 +27,16 @@ from types import CodeType
 
 from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
 from spectrochempy.analysis.curvefitting._expression_functions import (
+    _evaluate_trial_expression,
+)
+from spectrochempy.analysis.curvefitting._expression_functions import (
     _normalize_functions,
 )
 from spectrochempy.analysis.curvefitting._expression_functions import (
     _snapshot_expression_functions,
+)
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _is_native_restart_trial,
 )
 from spectrochempy.analysis.curvefitting._modelspec import _RE_KEYWORD
 from spectrochempy.analysis.curvefitting._modelspec import _ComponentSpec
@@ -108,8 +114,16 @@ class _ParameterPlan:
             if parameter.reference is None:
                 values[key] = parameter.value
                 namespace[symbol] = float(parameter.value)
+        restart_trial = _is_native_restart_trial()
         for step in self.expressions:
-            value = float(eval(step.code, {"__builtins__": {}}, namespace))  # noqa: S307
+            if restart_trial:
+                value = float(
+                    _evaluate_trial_expression(
+                        step.source, {"__builtins__": {}}, namespace
+                    )
+                )
+            else:
+                value = float(eval(step.code, {"__builtins__": {}}, namespace))  # noqa: S307
             values[step.name] = namespace[step.symbol] = value
         common, components = {}, {label: {} for label, _ in self.components}
         for key, _, identifier, name, vary, bounds, linked in self.sources:

@@ -1108,3 +1108,59 @@ shape: customline
     assert result.diagnostics["restart_status"] == "no_candidate"
     assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
     assert result.rss == pytest.approx(144.2)
+
+
+@pytest.mark.parametrize("frontend", ["python", "common", "common_legacy"])
+def test_native_restart_checks_linked_values_before_resolving_dependents(frontend):
+    def curve(x, p=1.0):
+        assert np.isfinite(p)
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    if frontend == "python":
+        model = scp.Model(curve)
+        params = model.make_params(p=scp.Parameter(expr="(1/a)**(-0.5)"))
+        params.add("a", expr="1+q*q")
+        params.add("q", value=0.0, min=-1e160, max=1e160)
+        options = {"model": model, "params": params}
+    else:
+        expression = (
+            "1/(1/a)+sin(q)" if frontend == "common_legacy" else "(1/a)**(-0.5)"
+        )
+        options = {
+            "script": f"""COMMON:
+$ q: 0, -1e160, 1e160
+> a: 1+q*q
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    result = (
+        scp.Optimize(bounds_mode="native", native_restart=True, **options)
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.rss == pytest.approx(144.2)
+
+
+def test_native_restart_does_not_hide_a_linked_expression_domain_error():
+    def curve(x, p=0.0):
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(expr="1/(q-0.5)"))
+    params.add("q", value=0.0, min=-5, max=5)
+
+    with pytest.raises(ZeroDivisionError):
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        ).fit(data)
