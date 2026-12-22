@@ -397,11 +397,13 @@ def test_native_probes_resolve_changes_in_large_model_values(level, noisy):
         assert result.rss == 0
 
 
-@pytest.mark.parametrize(("width", "shift"), [(100, 60), (10_000, 1_000)])
-def test_native_probes_reach_the_admissible_scale_for_weak_signals(width, shift):
+@pytest.mark.parametrize(
+    ("width", "shift", "slope"),
+    [(100, 60, 1e-5), (10_000, 1_000, 1e-5), (1, 0.57, 0.001)],
+)
+def test_native_probes_reach_the_admissible_scale_for_weak_signals(width, shift, slope):
     offset = 1e8
     level = 1e12
-    slope = 1e-5
     target = offset + shift
 
     def line(x, center=offset + 0.43):

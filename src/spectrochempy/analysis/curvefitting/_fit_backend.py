@@ -60,7 +60,6 @@ def _native_resolved_column(estimate, step, max_step):
     """Enlarge a local stencil when rounded outputs obscure its derivative."""
     column = best = estimate(step)
     previous = None
-    best_error = np.inf
     while step < max_step:
         # Non-integer ratios and three distinct scales avoid accepting
         # agreement caused by the output rounding to the same staircase.
@@ -68,15 +67,16 @@ def _native_resolved_column(estimate, step, max_step):
         candidate = estimate(larger)
         scale = np.max(np.abs(candidate))
         if scale > 0:
-            error = np.max(np.abs(candidate - column)) / scale
-            if previous is None:
-                best = candidate
-            else:
-                error = max(error, np.max(np.abs(candidate - previous)) / scale)
-                if error < best_error:
-                    best, best_error = candidate, error
-                if error <= 1e-5:
-                    break
+            best = candidate
+            if (
+                previous is not None
+                and max(
+                    np.max(np.abs(candidate - column)),
+                    np.max(np.abs(candidate - previous)),
+                )
+                <= 1e-5 * scale
+            ):
+                break
         previous, column, step = column, candidate, larger
     return best
 
