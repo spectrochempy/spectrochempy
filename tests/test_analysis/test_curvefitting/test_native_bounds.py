@@ -1072,3 +1072,39 @@ def test_native_restart_rejects_nonfinite_parameters_before_calling_the_model():
     assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
     assert result.fitted_parameters["p"] == 0.0
     assert result.rss == pytest.approx(8.4e301)
+
+
+@pytest.mark.parametrize("frontend", ["python", "common"])
+@pytest.mark.parametrize("expression", ["q*q", "q**2"])
+def test_native_restart_skips_unrepresentable_linked_parameters(frontend, expression):
+    def curve(x, p=0.0):
+        assert np.isfinite(p)
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    if frontend == "python":
+        model = scp.Model(curve)
+        params = model.make_params(p=scp.Parameter(expr=expression))
+        params.add("q", value=0.0, min=-1e160, max=1e160)
+        options = {"model": model, "params": params}
+    else:
+        options = {
+            "script": f"""COMMON:
+$ q: 0, -1e160, 1e160
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    result = (
+        scp.Optimize(bounds_mode="native", native_restart=True, **options)
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.rss == pytest.approx(144.2)

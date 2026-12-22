@@ -14,6 +14,10 @@ class _UnrepresentableTrialError(ValueError):
 _CALLBACK_NUMPY_ERRORS = ContextVar("_CALLBACK_NUMPY_ERRORS", default=None)
 
 
+def _is_native_restart_trial():
+    return _CALLBACK_NUMPY_ERRORS.get() is not None
+
+
 @contextmanager
 def _preserve_model_numpy_errors():
     """Retain the caller's NumPy policy at the model callback boundary."""

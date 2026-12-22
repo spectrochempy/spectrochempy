@@ -9,6 +9,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from dataclasses import replace
 
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
+
 
 @dataclass(frozen=True)
 class _ExpressionFunction:
@@ -22,15 +26,23 @@ class _ExpressionFunction:
     def __call__(self, value):
         value = float(value)
         if not math.isfinite(value):
-            raise ValueError(f"{self.name} requires a finite real argument")
+            raise _UnrepresentableTrialError(
+                f"{self.name} requires a finite real argument"
+            )
         try:
             result = getattr(math, self.name)(value)
-        except (ValueError, OverflowError) as error:
+        except OverflowError as error:
+            raise _UnrepresentableTrialError(
+                f"{self.name} argument outside qualified domain"
+            ) from error
+        except ValueError as error:
             raise ValueError(
                 f"{self.name} argument outside qualified domain"
             ) from error
         if not math.isfinite(result) or (self.name == "exp" and result == 0):
-            raise ValueError(f"{self.name} result outside qualified range")
+            raise _UnrepresentableTrialError(
+                f"{self.name} result outside qualified range"
+            )
         return result
 
     def derivative(self, value):

@@ -42,6 +42,12 @@ from spectrochempy.analysis.curvefitting._fit_backend import _freeze_jacobian_ar
 from spectrochempy.analysis.curvefitting._fit_backend import _normalize_solver_meta
 from spectrochempy.analysis.curvefitting._fit_backend import _run_optimizer
 from spectrochempy.analysis.curvefitting._model_evaluation import _evaluate_callable
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _is_native_restart_trial,
+)
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 from spectrochempy.analysis.curvefitting._model_units import _model_registry
 from spectrochempy.analysis.curvefitting._model_units import _prepare_model_backend
 from spectrochempy.analysis.curvefitting._model_units import _prepare_model_data
@@ -2207,9 +2213,24 @@ class Optimize(DecompositionAnalysis):
 
     def _resolve_model(self, model_spec):
         plan = getattr(self, "_parameter_plan", None)
-        resolved = (
-            prepare_model(model_spec) if plan is None else plan.resolve(model_spec)
-        )
+        restart_trial = _is_native_restart_trial()
+        try:
+            resolved = (
+                prepare_model(model_spec) if plan is None else plan.resolve(model_spec)
+            )
+        except OverflowError as error:
+            if not restart_trial:
+                raise
+            raise _UnrepresentableTrialError(
+                "The restart produced an overflowing linked parameter."
+            ) from error
+        if restart_trial and any(
+            not np.isfinite(parameter.value)
+            for parameter in _prepared_parameters(resolved)
+        ):
+            raise _UnrepresentableTrialError(
+                "The restart produced nonfinite resolved parameters."
+            )
         if getattr(self, "_python_units", None) is not None:
             self._python_units.fitted_values(
                 resolved, self._python_model_configuration[2]
