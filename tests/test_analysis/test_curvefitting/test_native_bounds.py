@@ -395,3 +395,29 @@ def test_native_probes_resolve_changes_in_large_model_values(level, noisy):
         )
     else:
         assert result.rss == 0
+
+
+@pytest.mark.parametrize(("width", "shift"), [(100, 60), (10_000, 1_000)])
+def test_native_probes_reach_the_admissible_scale_for_weak_signals(width, shift):
+    offset = 1e8
+    level = 1e12
+    slope = 1e-5
+    target = offset + shift
+
+    def line(x, center=offset + 0.43):
+        return level + slope * (center - offset) * x
+
+    coord = scp.Coord.linspace(0.1, 1, 81, rounding=False)
+    data = scp.NDDataset(line(coord.data, target), coordset=[coord])
+    model = scp.Model(line)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset - width, max=offset + width)
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=50
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["center"] - target) < np.spacing(level) / slope
+    assert result.rss == 0

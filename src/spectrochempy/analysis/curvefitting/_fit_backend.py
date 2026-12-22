@@ -60,10 +60,8 @@ def _native_resolved_column(estimate, step, max_step):
     """Enlarge a local stencil when rounded outputs obscure its derivative."""
     column = best = estimate(step)
     best_error = np.inf
-    for _ in range(9):
+    while step < max_step:
         larger = min(4 * step, max_step)
-        if larger <= step:
-            break
         candidate = estimate(larger)
         scale = np.max(np.abs(candidate))
         if scale > 0:
@@ -134,8 +132,13 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
     recenter = (
         local_bounds & (magnitude * probe_step > 1.0) & (8 * spacing <= probe_step)
     )
-    # Give TRF a nonzero starting displacement even at a physical bound.
-    origin = np.where(recenter, initial - 1.0, 0.0)
+    # Seed the trust region on the scale of the interval. A unit start can
+    # leave every trial below the model's resolution inside a wide interval.
+    with np.errstate(over="ignore", invalid="ignore"):
+        interval = np.minimum(upper - lower, magnitude / 4)
+    displacement = np.copysign(np.maximum(1.0, interval), initial)
+    origin = np.where(recenter, initial - displacement, 0.0)
+    solver_initial = initial - origin
     shifted = np.any(recenter)
     residual = objective
     jacobian = "3-point"
@@ -148,7 +151,8 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
             return objective(physical_values(values), *args)
 
         def shifted_jacobian(values, *args):
-            steps = probe_step * np.maximum(1.0, np.abs(values))
+            local = values - np.where(recenter, solver_initial, 0.0)
+            steps = probe_step * np.maximum(1.0, np.abs(local))
             return _native_physical_jacobian(
                 objective,
                 physical_values(values),
@@ -169,7 +173,7 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
         with warnings.catch_warnings(record=True) as emitted:
             result = _least_squares(
                 residual,
-                initial - origin,
+                solver_initial,
                 bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
