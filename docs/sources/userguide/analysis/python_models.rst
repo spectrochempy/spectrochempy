@@ -750,7 +750,7 @@ time, by 5% or 50% of its interval. A candidate with the same residual sum of
 squares (RSS) is eligible if local differences detect a finite, nonzero
 Jacobian column. Selection skips nonfinite candidate residuals. The result
 retains the retry only if it improves the RSS beyond roundoff. A retry that
-produces a nonfinite residual is discarded.
+produces nonfinite residual or Jacobian calculations is discarded.
 Solver success and uncertainty are evaluated for the retained result. The
 option applies to the estimator instance.
 

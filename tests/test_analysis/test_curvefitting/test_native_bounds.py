@@ -888,13 +888,24 @@ def test_native_restart_skips_a_nonfinite_candidate(kind):
     assert result.rss == pytest.approx(21.0 * observation_scale**2)
 
 
-@pytest.mark.parametrize("frontend", ["python", "common"])
-def test_native_restart_keeps_the_first_fit_if_retry_encounters_a_nonfinite_model(
-    frontend,
+@pytest.mark.parametrize(
+    "frontend,trial_output,budget",
+    [
+        ("python", None, 4),
+        ("common", None, 50),
+        ("python", 1e305, 4),
+        ("python", 1e305, 50),
+        ("python", 1e151, 50),
+    ],
+)
+def test_native_restart_keeps_the_first_fit_after_nonfinite_calculations(
+    frontend, trial_output, budget
 ):
     def curve(x, p=0.0):
         if p == 0.5:
             return x
+        if trial_output is not None:
+            return np.full_like(x, trial_output if p > 0.5 else 0.0)
         if abs(p) < 0.1:
             return np.zeros_like(x)
         return np.full_like(x, np.nan)
@@ -919,7 +930,7 @@ shape: customline
     fit = scp.Optimize(
         bounds_mode="native",
         native_restart=True,
-        max_fun_calls=4 if frontend == "python" else 50,
+        max_fun_calls=budget,
         **model_options,
     ).fit(data)
     result = fit.result

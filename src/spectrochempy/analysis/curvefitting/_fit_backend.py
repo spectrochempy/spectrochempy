@@ -225,6 +225,10 @@ def _native_least_squares(
         result = objective(physical_values(values), *args)
         evaluated_at = values.copy()
         evaluated_residual = np.atleast_1d(result).copy()
+        if discard_nonfinite and not np.isfinite(
+            np.dot(evaluated_residual, evaluated_residual)
+        ):
+            raise _NonfiniteModelError("The restart produced a nonfinite cost.")
         return result
 
     def jacobian(values, *args):
@@ -252,6 +256,13 @@ def _native_least_squares(
             args,
             current=current,
         )
+        if discard_nonfinite:
+            with np.errstate(over="ignore", invalid="ignore"):
+                norms = np.linalg.norm(matrix, axis=0)
+            if not np.all(np.isfinite(norms)):
+                raise _NonfiniteModelError(
+                    "The restart produced a nonfinite Jacobian scale."
+                )
         # TRF requests a Jacobian at the initial point and after accepting a step.
         at_start = solver_evaluations == 1
         exact_start = at_start and current.size > 0 and np.all(current == 0)
@@ -466,7 +477,11 @@ def _native_least_squares_with_restart(
         max_nfev=available - probes,
         discard_nonfinite=True,
     )
-    accepted = np.isfinite(retry.cost) and retry.cost < first.cost - tolerance
+    accepted = (
+        np.isfinite(retry.cost)
+        and retry.cost < first.cost - tolerance
+        and np.isfinite(retry.optimality)
+    )
     result = retry if accepted else first
     result.update(
         restart_status="accepted" if accepted else "discarded",
