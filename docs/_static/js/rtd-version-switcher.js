@@ -1,4 +1,10 @@
 (() => {
+  const channelSlugs = new Set(["latest", "stable", "prerelease"]);
+
+  function displayVersion(value) {
+    return String(value || "").replace(/^spectrochempy-v(?=\d)/, "");
+  }
+
   function documentationURL(version) {
     try {
       const url = new URL(version.urls.documentation);
@@ -19,21 +25,26 @@
     document.querySelectorAll(".scp-version-switcher").forEach((container) => {
       const select = container.querySelector("select");
       const current = versions.current;
+      const buildVersion = displayVersion(
+        container.dataset.buildVersion || container.dataset.buildLabel,
+      );
       const label = localPreview
         ? container.dataset.buildLabel
         : current.type === "external"
-          ? `PR #${current.slug}`
-          : container.dataset.buildLabel;
+          ? `PR #${current.slug} · ${buildVersion}`
+          : channelSlugs.has(current.slug)
+            ? `${buildVersion} · ${current.slug}`
+            : displayVersion(container.dataset.buildLabel);
       select.title = localPreview
         ? "Documentation version — local preview"
         : `Documentation version — ${current.slug}`;
       select.replaceChildren(new Option(label, "", true, true));
       available.forEach((version) => {
-        const name = version.display_name || (
+        const name = displayVersion(version.display_name || (
           ["latest", "stable"].includes(version.slug)
             ? version.slug
             : version.verbose_name || version.slug
-        );
+        ));
         const option = new Option(name, documentationURL(version));
         option.title = version.slug;
         select.add(option);

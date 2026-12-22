@@ -158,7 +158,7 @@ code.literal {
 }
 
 .scp-version-switcher select {
-  max-width: 8rem;
+  max-width: min(14rem, 42vw);
   padding: 0.35rem 0.5rem;
   border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 0.3rem;
