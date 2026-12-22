@@ -3378,7 +3378,7 @@ def _optimize(
         solver_meta.update(
             bounds_mode="native",
             solver_method="trf",
-            termination_policy="step",
+            termination_policy=getattr(result, "termination_policy", "step"),
             solver_gtol=None,
             solver_xtol=1e-12,
             solver_optimality=float(result.optimality),
