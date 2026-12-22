@@ -249,7 +249,10 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
         if first_jacobian:
             first_jacobian = False
             exact = current.size > 0 and np.all(current == 0)
-            if exact or (matrix.size > 0 and np.all(matrix == 0)):
+            flat = (
+                matrix.size > 0 and np.all(matrix == 0) and np.all(np.isfinite(current))
+            )
+            if exact or flat:
                 raise _NativeInitialStopError(
                     optimize.OptimizeResult(
                         x=physical,
