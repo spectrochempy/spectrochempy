@@ -490,6 +490,22 @@ def test_public_pipeline_supports_univariate_target_and_distinct_axes(supervised
     assert univariate_y.coordset == y_before.coordset
 
 
+def test_univariate_target_without_coordinates_restores_prediction_geometry():
+    X = scp.NDDataset([[i, i * i] for i in range(8)])
+    y = scp.NDDataset([2 * i + 1 for i in range(8)], dims=["y"])
+    model = scp.PLSRegression(n_components=1, scale=False).fit(X, y)
+
+    assert model.predict(X).dims == ["y"]
+
+    result = scp.cross_validate(model, X, y, cv=4)
+    assert result.oof_predictions.dims == y.dims
+    assert result.oof_predictions.shape == y.shape
+
+    pipeline = scp.Pipeline([("pls", scp.PLSRegression(n_components=1, scale=False))])
+    pipeline.fit(X, y)
+    assert pipeline.evaluate(X, y).predictions.dims == y.dims
+
+
 def test_pls_engine_matches_independent_manual_loop_and_materializes_once(
     supervised_data,
 ):
