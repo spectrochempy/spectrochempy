@@ -27,6 +27,45 @@ def _nonnegative_least_squares(matrix, target):
     return optimize.nnls(matrix, target)[0]
 
 
+def _native_physical_jacobian(objective, values, steps, lower, upper, args):
+    """Use the displacements represented on the physical parameter grid."""
+    current = np.atleast_1d(objective(values, *args))
+    jacobian = np.empty((current.size, values.size))
+    for index, value in enumerate(values):
+        step = steps[index]
+        left = value - lower[index]
+        right = upper[index] - value
+        if step <= min(left, right):
+            first, second = value - step, value + step
+        else:
+            offset = min(step, max(left, right) / 2)
+            if left > right:
+                offset = -offset
+            first, second = value + offset, value + 2 * offset
+
+        first = np.clip(first, lower[index], upper[index])
+        second = np.clip(second, lower[index], upper[index])
+        if second == value:
+            direction = upper[index] if right >= left else lower[index]
+            second = np.nextafter(value, direction)
+
+        trial = values.copy()
+        trial[index] = second
+        second_delta = second - value
+        second_slope = (objective(trial, *args) - current) / second_delta
+        if first in (value, second):
+            jacobian[:, index] = second_slope
+            continue
+        trial[index] = first
+        first_delta = first - value
+        first_slope = (objective(trial, *args) - current) / first_delta
+        separation = second_delta - first_delta
+        jacobian[:, index] = (second_delta / separation) * first_slope - (
+            first_delta / separation
+        ) * second_slope
+    return jacobian
+
+
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
     """Run opt-in bounded TRF with relative step termination only."""
     initial = np.asarray(initial, dtype=float)
@@ -43,9 +82,11 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
     recenter = (
         local_bounds & (magnitude * probe_step > 1.0) & (8 * spacing <= probe_step)
     )
-    origin = np.where(recenter, initial, 0.0)
+    # Give TRF a nonzero starting displacement even at a physical bound.
+    origin = np.where(recenter, initial - 1.0, 0.0)
     shifted = np.any(recenter)
     residual = objective
+    jacobian = "3-point"
     if shifted:
 
         def physical_values(values):
@@ -54,7 +95,14 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
         def shifted_residual(values, *args):
             return objective(physical_values(values), *args)
 
+        def shifted_jacobian(values, *args):
+            steps = probe_step * np.maximum(1.0, np.abs(values))
+            return _native_physical_jacobian(
+                objective, physical_values(values), steps, lower, upper, args
+            )
+
         residual = shifted_residual
+        jacobian = shifted_jacobian
 
     result = None
     emitted = []
@@ -66,7 +114,7 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
-                jac="3-point",
+                jac=jacobian,
                 x_scale="jac",
                 ftol=None,
                 xtol=1e-12,

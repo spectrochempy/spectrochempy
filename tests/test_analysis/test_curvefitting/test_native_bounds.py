@@ -303,8 +303,11 @@ def test_native_legacy_sentinels_and_experiment_layout(experiments):
     assert np.isscalar(restored.data["a"]) == (experiments == 1)
 
 
-@pytest.mark.parametrize("bounds", [(0.0, 1.0), (-100.0, 100.0)])
-def test_native_probes_resolve_a_shifted_gaussian(bounds):
+@pytest.mark.parametrize(
+    ("bounds", "start"),
+    [((0.0, 1.0), 0.43), ((-100.0, 100.0), 0.43), ((0.0, 1.0), 0.0), ((0.0, 1.0), 1.0)],
+)
+def test_native_probes_resolve_a_shifted_gaussian(bounds, start):
     offset = 1e8
     target = offset + 0.57
 
@@ -312,15 +315,18 @@ def test_native_probes_resolve_a_shifted_gaussian(bounds):
         assert offset + bounds[0] <= center <= offset + bounds[1]
         return np.exp(-0.5 * ((x - center) / 0.18) ** 2)
 
-    coord = scp.Coord.linspace(offset, offset + 1, 81, rounding=False)
+    # Keep both starting profiles fully on the grid in the endpoint cases.
+    # Otherwise truncation can make an endpoint a local minimum.
+    grid = (-1, 2) if start in bounds else (0, 1)
+    coord = scp.Coord.linspace(offset + grid[0], offset + grid[1], 81, rounding=False)
     data = scp.NDDataset(gaussian(coord.data, target), coordset=[coord])
     model = scp.Model(gaussian)
     params = model.make_params(
         center=scp.Parameter(
-            offset + 0.43, min=offset + bounds[0], max=offset + bounds[1]
+            offset + start, min=offset + bounds[0], max=offset + bounds[1]
         )
     )
-    assert scp.Optimize(model=model, params=params).bounds_mode == "transform"
+    assert scp.Optimize().bounds_mode == "transform"
 
     fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
 
@@ -328,3 +334,29 @@ def test_native_probes_resolve_a_shifted_gaussian(bounds):
     assert result.diagnostics["success"]
     assert abs(result.fitted_parameters["center"] - target) <= 2 * np.spacing(target)
     assert result.rss < 1e-12
+
+
+def test_native_shifted_probes_preserve_physical_covariance():
+    offset = 3e9
+    target = offset + 0.57
+
+    def line(x, center=offset + 0.43):
+        return (center - offset) * (x - offset)
+
+    coord = scp.Coord.linspace(offset, offset + 1, 81, rounding=False)
+    basis = coord.data - offset
+    noise = 0.01 * np.sin(np.arange(coord.size))
+    norm = np.dot(basis, basis)
+    noise -= (np.dot(noise, basis) / norm) * basis
+    data = scp.NDDataset(line(coord.data, target) + noise, coordset=[coord])
+    model = scp.Model(line)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset, max=offset + 1)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    np.testing.assert_allclose(fit.jacobian[:, 0], -basis, atol=1e-10, rtol=1e-10)
+    expected_covariance = np.dot(noise, noise) / (coord.size - 1) / norm
+    np.testing.assert_allclose(
+        fit.result.covariance, [[expected_covariance]], rtol=1e-8
+    )
