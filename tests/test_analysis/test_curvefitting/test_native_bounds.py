@@ -480,13 +480,20 @@ def test_native_probes_keep_local_derivatives_for_shifted_peaks(
     assert result.rss < 1e-12
 
 
-def test_native_local_derivative_preserves_covariance_on_a_large_baseline():
+@pytest.mark.parametrize("baseline_slope", [0.0, 0.01])
+def test_native_local_derivative_preserves_covariance_on_a_large_baseline(
+    baseline_slope,
+):
     offset = 1e8
     sigma = 0.18
     target = offset + 0.57
 
     def gaussian(x, center=offset + 0.43):
-        return 1e9 + np.exp(-0.5 * ((x - center) / sigma) ** 2)
+        return (
+            1e9
+            + baseline_slope * (x - center)
+            + np.exp(-0.5 * ((x - center) / sigma) ** 2)
+        )
 
     coord = scp.Coord.linspace(offset, offset + 1, 81, rounding=False)
     x = coord.data
@@ -502,7 +509,7 @@ def test_native_local_derivative_preserves_covariance_on_a_large_baseline():
     assert result.diagnostics["success"]
     center = result.fitted_parameters["center"]
     d = (x - center) / sigma
-    expected = -np.exp(-0.5 * d**2) * d / sigma
+    expected = baseline_slope - np.exp(-0.5 * d**2) * d / sigma
     np.testing.assert_allclose(fit.jacobian[:, 0], expected, atol=2e-4, rtol=2e-4)
     expected_covariance = result.rss / (coord.size - 1) / np.dot(expected, expected)
     np.testing.assert_allclose(result.covariance, [[expected_covariance]], rtol=5e-4)

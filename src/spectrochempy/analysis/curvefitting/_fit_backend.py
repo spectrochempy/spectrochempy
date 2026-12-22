@@ -69,6 +69,12 @@ def _native_resolved_column(estimate, step, max_step):
         candidate = estimate(larger)
         scale = np.max(np.abs(candidate))
         if scale > 0:
+            # Beyond a locally consistent window, a material change in
+            # derivative is evidence of curvature, not increased resolution.
+            if best_error < 0.05 and np.max(np.abs(candidate - best)) > (
+                4 * best_error * np.max(np.abs(best))
+            ):
+                break
             fallback = candidate
             # A zero column is not evidence that an adjacent informative
             # estimate is stable. Rank only windows with three signals.
