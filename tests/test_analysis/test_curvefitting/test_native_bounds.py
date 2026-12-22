@@ -743,3 +743,176 @@ def test_native_stops_when_accepted_step_loses_all_jacobian_sensitivity():
     assert result.rss == pytest.approx(144.2)
     assert result.covariance is None
     np.testing.assert_array_equal(fit.jacobian, 0)
+
+
+@pytest.mark.parametrize("restart,budget", [(False, 50), (True, 50), (True, 4)])
+def test_native_restart_is_opt_in_and_can_cross_a_wide_plateau(restart, budget):
+    def curve(x, p=0.0):
+        assert 0.0 <= p <= 5.0
+        return max(p - 2.0, 0.0) ** 2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 4.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=0.0, max=5.0))
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=restart,
+            max_fun_calls=budget,
+        )
+        .fit(data)
+        .result
+    )
+
+    if restart:
+        diagnostics = result.diagnostics
+        assert diagnostics["restart_status"] == "accepted"
+        assert result.parameters["native_restart"] is True
+        used = diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"]
+        assert used <= budget
+        if budget == 4:
+            assert used == budget
+            assert not diagnostics["success"]
+            assert 21.0 < result.rss < 144.2
+        else:
+            assert diagnostics["success"]
+            assert result.fitted_parameters["p"] == pytest.approx(4.0)
+            assert result.rss == pytest.approx(21.0)
+    else:
+        assert "restart_status" not in result.diagnostics
+        assert not result.diagnostics["success"]
+        assert result.rss == pytest.approx(144.2)
+    assert not scp.Optimize().native_restart
+
+
+@pytest.mark.parametrize("start", [(0.0, 0.0), (0.5, -0.5)])
+def test_native_restart_can_use_equal_rss_with_an_informative_jacobian(start):
+    def curve(x, p=0.0, q=0.0):
+        assert np.isfinite(p) and np.isfinite(q)
+        return p * q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 2.0, 2.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(start[0], min=-5, max=5),
+        q=scp.Parameter(start[1], min=-5, max=5),
+    )
+    budget = 60
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=budget,
+        )
+        .fit(data)
+        .result
+    )
+
+    diagnostics = result.diagnostics
+    assert diagnostics["restart_status"] == "accepted"
+    assert diagnostics["success"]
+    assert result.rss == pytest.approx(21.0)
+    assert result.covariance is None
+    assert diagnostics["covariance_reason"] == "rank_deficient"
+    assert diagnostics["restart_probe_evaluations"] > 0
+    assert (
+        diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"] <= budget
+    )
+
+
+def test_native_restart_requires_native_bounds():
+    with pytest.raises(ValueError, match="native_restart requires"):
+        scp.Optimize(native_restart=True, bounds_mode="transform")
+
+
+def test_native_restart_is_an_estimator_option_and_reset_restores_the_default():
+    fit = scp.Optimize(bounds_mode="native", native_restart=True)
+    assert fit.get_params()["native_restart"] is True
+    assert not scp.Optimize(warm_start=True).native_restart
+
+    fit.reset()
+
+    assert not fit.native_restart
+    assert fit.bounds_mode == "transform"
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_native_restart_skips_a_nonfinite_candidate(typed):
+    def curve(x, p=0.0):
+        if p > 0.1:
+            return np.full_like(x, np.nan)
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    model_options = {}
+    parameter_options = {}
+    dataset_options = {}
+    if typed:
+        coord.units = "s"
+        model_options = {
+            "input_units": {"x": "s", "p": "dimensionless"},
+            "output_unit": "V",
+        }
+        parameter_options = {
+            "unit": "dimensionless",
+            "backend_unit": "dimensionless",
+            "diagnostic_reference": 1.0 * scp.ur.dimensionless,
+        }
+        dataset_options = {"units": "V"}
+    data = scp.NDDataset(
+        curve(coord.data, -2.0) + 1.0, coordset=[coord], **dataset_options
+    )
+    model = scp.Model(curve, **model_options)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5, **parameter_options))
+    result = (
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "accepted"
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == pytest.approx(-2.0)
+    assert result.rss == pytest.approx(21.0)
+
+
+def test_native_restart_keeps_the_first_fit_if_retry_encounters_a_nonfinite_model():
+    def curve(x, p=0.0):
+        if p == 0.5:
+            return x
+        if abs(p) < 0.1:
+            return np.zeros_like(x)
+        return np.full_like(x, np.nan)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(2 * coord.data + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=4,
+        )
+        .fit(data)
+        .result
+    )
+
+    diagnostics = result.diagnostics
+    assert diagnostics["restart_status"] == "discarded"
+    assert diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert not diagnostics["success"]
+    assert diagnostics["restart_nfev"] == 1
+    assert diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"] == 4
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.rss == pytest.approx(51.8)

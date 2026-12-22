@@ -1049,6 +1049,10 @@ class Optimize(DecompositionAnalysis):
     # ----------------------------------------------------------------------------------
     # Runtime Parameters (in addition to those of AnalysisConfigurable)
     # ----------------------------------------------------------------------------------
+    native_restart = tr.Bool(
+        default_value=False,
+        help="Try one bounded restart after native TRF stops with a zero Jacobian.",
+    )
     usermodels = tr.Dict(default_value={}, help="User defined models.")
     fp = tr.Instance(FitParameters, allow_none=True)
     modeldata = tr.List(Array())
@@ -1071,6 +1075,7 @@ class Optimize(DecompositionAnalysis):
         linear_amplitudes=False,
         solver_options=None,
         parameter_coordinates=None,
+        native_restart=False,
         **kwargs,
     ):
         """
@@ -1186,6 +1191,10 @@ class Optimize(DecompositionAnalysis):
             supplied endpoint internally to obtain a strictly feasible iterate.
             ND peaks, grid callbacks and named curves retain their own policy
             and reject this option when it is set to 'native'.
+        native_restart : bool, optional
+            Opt in to one bounded restart after a zero-Jacobian failure in
+            native mode. The first solve, candidate probes and retry share
+            the solver evaluation budget. Defaults to False for each estimator.
         **kwargs : dict
             Additional keyword arguments.
         """
@@ -1338,6 +1347,7 @@ class Optimize(DecompositionAnalysis):
         super().__init__(
             log_level=log_level,
             warm_start=warm_start,
+            native_restart=native_restart,
             **kwargs,
         )
         if defer_script:
@@ -1363,6 +1373,12 @@ class Optimize(DecompositionAnalysis):
             self._script_kind = "continuous-1"
             self._set_rendered_script(initial_script, initial=True)
 
+    def params(self, default=False):
+        """Return fitting parameters, including the per-estimator restart option."""
+        values = super().params(default=default)
+        values["native_restart"] = False if default else self.native_restart
+        return values
+
     @property
     def initial_script(self):
         """
@@ -1376,6 +1392,8 @@ class Optimize(DecompositionAnalysis):
 
     def _validate_bounds_mode(self):
         """Validate the selected policy without changing parameter declarations."""
+        if self.native_restart and self.bounds_mode.lower() != "native":
+            raise ValueError("native_restart requires bounds_mode='native'")
         if (
             getattr(self, "_python_units", None) is not None
             and self.bounds_mode.lower() != "native"
@@ -1753,6 +1771,8 @@ class Optimize(DecompositionAnalysis):
             "amplitude_mode": self.amplitude_mode,
             "constraints": self.constraints,
         }
+        if self.native_restart:
+            fit_config["native_restart"] = True
         if coordinate_config is not None:
             fit_config["parameter_coordinates"] = coordinate_config
         if getattr(self, "_python_units", None) is not None:
@@ -1799,6 +1819,7 @@ class Optimize(DecompositionAnalysis):
                 constraints=self.constraints,
                 callback=callback,
                 bounds_mode=self.bounds_mode,
+                native_restart=self.native_restart,
                 parameter_plan=self._parameter_plan,
                 **coordinate_options,
             )
@@ -3231,6 +3252,7 @@ def _optimize(
     parameter_coordinates=None,
     reference_stationarity=None,
     reference_covariance=False,
+    native_restart=False,
 ):
     """
     Fit using historical coordinates unless a private coordinate space is given.
@@ -3293,6 +3315,8 @@ def _optimize(
     native = bounds_mode.lower() == "native"
     if bounds_mode.lower() not in ("native", "transform"):
         raise ValueError("Unknown bounds_mode")
+    if native_restart and not native:
+        raise ValueError("native_restart requires bounds_mode='native'")
     if native and constraints:
         raise ValueError("Native bounds do not accept legacy constraints")
     if native and method.lower() not in ("least_squares", "leastsq"):
@@ -3331,7 +3355,12 @@ def _optimize(
             if parameter_coordinates is not None
             else native_bounds
         )
-        result = _fit_backend._native_least_squares(
+        solve = (
+            _fit_backend._native_least_squares_with_restart
+            if native_restart
+            else _fit_backend._native_least_squares
+        )
+        result = solve(
             internal_func, par, solver_bounds.T, args=tuple(args), max_nfev=maxfun
         )
     else:
@@ -3385,6 +3414,12 @@ def _optimize(
             solver_nfev=int(result.nfev),
             solver_max_nfev=maxfun,
         )
+        if native_restart:
+            solver_meta.update(
+                restart_status=result.restart_status,
+                restart_probe_evaluations=result.restart_probe_evaluations,
+                restart_nfev=result.restart_nfev,
+            )
     else:
         solver_artifacts.update(
             space.transform_artifacts(res)

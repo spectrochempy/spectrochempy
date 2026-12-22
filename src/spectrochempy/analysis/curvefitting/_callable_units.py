@@ -38,6 +38,7 @@ from numbers import Real
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._model_evaluation import _NonfiniteModelError
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import _multiplicative
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import _scaled
 from spectrochempy.core.units import ur
@@ -99,7 +100,7 @@ def _vector(value, factor):
             "Callable coordinates/results must be nonempty real numerical vectors"
         )
     if not np.all(np.isfinite(array)):
-        raise ValueError("Callable coordinates/results must be finite")
+        raise _NonfiniteModelError("Callable coordinates/results must be finite")
     if array.dtype.kind in "iu" and (np.any(array > 2**53) or np.any(array < -(2**53))):
         raise ValueError("Integer vector outside qualified float64 precision")
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):

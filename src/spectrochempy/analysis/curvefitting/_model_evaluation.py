@@ -3,6 +3,10 @@
 import numpy as np
 
 
+class _NonfiniteModelError(ValueError):
+    """A model trial produced nonfinite values on its coordinate grid."""
+
+
 def _evaluate_callable(
     function, x, parameters, /, *, y=None, amplitude_mode="area", **kwargs
 ):

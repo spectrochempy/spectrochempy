@@ -12,9 +12,12 @@ physical covariance or residual statistics.
 """
 
 import warnings
+from itertools import islice
 
 import numpy as np
 from scipy import optimize
+
+from spectrochempy.analysis.curvefitting._model_evaluation import _NonfiniteModelError
 
 
 def _least_squares(objective, initial, **options):
@@ -177,7 +180,9 @@ class _NativeStopError(Exception):
     """Return a diagnosed result from a native solver iterate."""
 
 
-def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
+def _native_least_squares(
+    objective, initial, bounds, *, args=(), max_nfev=None, discard_nonfinite=False
+):
     """Run opt-in bounded TRF with explicit diagnostics at degenerate iterates."""
     initial = np.asarray(initial, dtype=float)
     lower, upper, _ = np.broadcast_arrays(*bounds, initial)
@@ -303,6 +308,10 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
             )
     except _NativeStopError as stop:
         return stop.args[0]
+    except _NonfiniteModelError:
+        if not discard_nonfinite:
+            raise
+        return optimize.OptimizeResult(cost=np.inf, nfev=solver_evaluations)
     finally:
         # TRF can divide 0 by 0 in its trust-region algebra after an exact fit.
         # Keep the solver's budget/status honest and suppress only those numerical
@@ -328,6 +337,137 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 )
     if shifted:
         result.x = physical_values(result.x)
+    return result
+
+
+def _native_restart_candidates(values, lower, upper):
+    """Displace one bounded coordinate at a time, keeping two local scales."""
+    for index, (value, low, high) in enumerate(zip(values, lower, upper, strict=True)):
+        if not (np.isfinite(low) and np.isfinite(high)):
+            continue
+        value, low, high = map(float, (value, low, high))
+        width = high - low
+        seen = {value}
+        for fraction in (0.05, 0.5):
+            step = (
+                fraction * width
+                if np.isfinite(width)
+                else fraction * high - fraction * low
+            )
+            for direction in (1, -1):
+                moved = value + direction * step
+                if low < moved < high and moved not in seen:
+                    seen.add(moved)
+                    candidate = values.copy()
+                    candidate[index] = moved
+                    yield candidate
+
+
+def _native_restart_candidate(objective, first, bounds, args, available, tolerance):
+    """Choose one candidate, charging selection probes to the shared budget."""
+    lower, upper, _ = np.broadcast_arrays(*bounds, first.x)
+    probes = 0
+
+    def evaluate(values, *args):
+        nonlocal probes
+        probes += 1
+        try:
+            return np.array(objective(values, *args), ndmin=1)
+        except _NonfiniteModelError:
+            return np.full(first.fun.shape, np.nan)
+
+    def informative(candidate, residual):
+        epsilon = np.finfo(candidate.dtype).eps
+        if np.issubdtype(residual.dtype, np.inexact):
+            epsilon = max(epsilon, np.finfo(residual.dtype).eps)
+        factor = epsilon ** (1 / 3)
+        for index, value in enumerate(candidate):
+            # A column takes at most two probes. Reserve one solver evaluation.
+            if available - probes < 3:
+                break
+            low, high = map(float, (lower[index], upper[index]))
+            scale = min(max(1.0, abs(float(value))), high - low)
+            step = factor * scale
+            column = _native_column(
+                evaluate,
+                residual,
+                candidate,
+                index,
+                step,
+                (low, high),
+                step,
+                args,
+                False,
+            )
+            if np.all(np.isfinite(column)) and np.any(column != 0):
+                return True
+        return False
+
+    best = None
+    best_cost = first.cost
+    for candidate in islice(_native_restart_candidates(first.x, lower, upper), 8):
+        if available - probes < 2:
+            break
+        residual = evaluate(candidate, *args)
+        if not np.all(np.isfinite(residual)):
+            continue
+        cost = 0.5 * float(np.dot(residual, residual))
+        if cost < best_cost - tolerance:
+            best, best_cost = candidate, cost
+        elif (
+            best is None
+            and abs(cost - first.cost) <= tolerance
+            and informative(candidate, residual)
+        ):
+            best = candidate
+    return best, probes
+
+
+def _native_least_squares_with_restart(
+    objective, initial, bounds, *, args=(), max_nfev
+):
+    """Try one bounded restart after an all-zero Jacobian stops native TRF."""
+    first = _native_least_squares(
+        objective, initial, bounds, args=args, max_nfev=max_nfev
+    )
+    first.update(
+        restart_status="not_needed", restart_probe_evaluations=0, restart_nfev=0
+    )
+    if first.get("termination_policy") not in (
+        "zero_initial_jacobian",
+        "zero_jacobian",
+    ) or not np.isfinite(first.cost):
+        return first
+
+    available = max_nfev - first.nfev
+    if available < 2:
+        first.restart_status = "insufficient_budget"
+        return first
+
+    tolerance = 16 * np.finfo(float).eps * first.cost
+    candidate, probes = _native_restart_candidate(
+        objective, first, bounds, args, available, tolerance
+    )
+    if candidate is None:
+        first.update(restart_status="no_candidate", restart_probe_evaluations=probes)
+        return first
+
+    retry = _native_least_squares(
+        objective,
+        candidate,
+        bounds,
+        args=args,
+        max_nfev=available - probes,
+        discard_nonfinite=True,
+    )
+    accepted = np.isfinite(retry.cost) and retry.cost < first.cost - tolerance
+    result = retry if accepted else first
+    result.update(
+        restart_status="accepted" if accepted else "discarded",
+        restart_probe_evaluations=probes,
+        restart_nfev=retry.nfev,
+        nfev=first.nfev + retry.nfev,
+    )
     return result
 
 
