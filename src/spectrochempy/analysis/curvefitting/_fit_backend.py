@@ -127,7 +127,8 @@ def _native_column(
 
     def evaluate(probe):
         trial[index] = probe
-        return objective(trial, *args)
+        # A residual can be a view of the trial array reused by the next probe.
+        return np.array(objective(trial, *args), ndmin=1)
 
     def estimate(probe_step):
         return _native_physical_column(
