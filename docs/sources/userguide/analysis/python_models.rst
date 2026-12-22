@@ -749,8 +749,8 @@ are tried by moving one free coordinate within its finite solver bounds at a
 time, by 5% or 50% of its interval. A candidate with the same residual sum of
 squares (RSS) is eligible if local differences detect a finite, nonzero
 Jacobian column. Selection skips nonfinite candidate residuals. The result
-retains the retry only if it improves the RSS beyond roundoff. If a Python
-model rejects a nonfinite value during the retry, the first fit is retained.
+retains the retry only if it improves the RSS beyond roundoff. A retry that
+produces a nonfinite residual is discarded.
 Solver success and uncertainty are evaluated for the retained result. The
 option applies to the estimator instance.
 

@@ -452,8 +452,14 @@ def _native_least_squares_with_restart(
         first.update(restart_status="no_candidate", restart_probe_evaluations=probes)
         return first
 
+    def retry_objective(values, *args):
+        residual = objective(values, *args)
+        if not np.all(np.isfinite(residual)):
+            raise _NonfiniteModelError("The restart produced nonfinite residuals.")
+        return residual
+
     retry = _native_least_squares(
-        objective,
+        retry_objective,
         candidate,
         bounds,
         args=args,

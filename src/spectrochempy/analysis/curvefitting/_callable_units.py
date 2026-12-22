@@ -112,7 +112,9 @@ def _vector(value, factor):
         ):
             raise ValueError("Extended vector outside qualified float64 precision")
         converted = converted * factor
-    if not np.all(np.isfinite(converted)) or np.any((array != 0) & (converted == 0)):
+    if not np.all(np.isfinite(converted)):
+        raise _NonfiniteModelError("Vector conversion outside qualified float64 range")
+    if np.any((array != 0) & (converted == 0)):
         raise ValueError("Vector conversion outside qualified float64 range")
     return converted
 
