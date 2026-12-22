@@ -27,7 +27,8 @@ Bug Fixes
 .. Add here new bug fixes (do not delete this comment)
 
 - Native fitting keeps finite-difference probes local for bounded parameters
-  with large offsets, improving fits on narrow and wide offset intervals.
+  with large offsets, improving fits on narrow and wide offset intervals
+  (:pr:`2202`).
 
 - The documentation version selector now shows the full documentation version
   next to the ``latest``, ``stable`` and ``prerelease`` channels. It keeps all
