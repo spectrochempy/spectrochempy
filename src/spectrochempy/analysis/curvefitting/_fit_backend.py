@@ -51,9 +51,16 @@ def _native_physical_column(evaluate, current, value, step, lower, upper):
     first_delta = first - value
     first_slope = (evaluate(first) - current) / first_delta
     separation = second_delta - first_delta
-    return (second_delta / separation) * first_slope - (
+    derivative = (second_delta / separation) * first_slope - (
         first_delta / separation
     ) * second_slope
+    if np.signbit(first_delta) == np.signbit(second_delta):
+        # Curvature can reverse an extrapolated slope even when both
+        # one-sided secants agree in sign. Prefer the nearer secant then.
+        consistent_sign = np.signbit(first_slope) == np.signbit(second_slope)
+        reversed_sign = np.signbit(derivative) != np.signbit(first_slope)
+        derivative = np.where(consistent_sign & reversed_sign, first_slope, derivative)
+    return derivative
 
 
 def _native_resolved_column(estimate, step, max_step):

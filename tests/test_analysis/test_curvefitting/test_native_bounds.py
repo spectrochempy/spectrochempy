@@ -538,14 +538,15 @@ def test_native_probes_start_inside_the_physical_grid_at_a_flat_bound(endpoint):
     assert result.rss == 0
 
 
-def test_native_probes_keep_the_local_slope_near_a_curved_bound():
+@pytest.mark.parametrize(("shift", "linear"), [(0.01, 1e-5), (0.015, 1e-8)])
+def test_native_probes_keep_the_local_slope_near_a_curved_bound(shift, linear):
     offset = 1e8
     width = 0.025
-    target = offset + 0.01
+    target = offset + shift
 
     def signal(x, center=offset):
         z = (center - offset) / width
-        return (z**3 + 1e-5 * z) * x
+        return (z**3 + linear * z) * x
 
     coord = scp.Coord.linspace(0.1, 1, 81, rounding=False)
     data = scp.NDDataset(signal(coord.data, target), coordset=[coord])
