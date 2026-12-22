@@ -15,6 +15,10 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 Bug Fixes
 ~~~~~~~~~
 
+- Native fitting reports an unsuccessful stop when the initial Jacobian is
+  entirely zero and the residual is nonzero, keeping the initial parameters
+  and residual available for diagnosis.
+
 - Native fitting now reports success when the initial solver evaluation has
   an exactly zero residual, preserving the Jacobian for uncertainty diagnostics
   (:pr:`2203`).

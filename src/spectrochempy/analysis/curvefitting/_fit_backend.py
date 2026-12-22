@@ -138,7 +138,9 @@ def _native_physical_jacobian(
     """Differentiate the residual without losing changes to physical rounding."""
     if current is None:
         current = np.atleast_1d(objective(values, *args))
-    jacobian = np.empty((current.size, values.size))
+    jacobian = np.empty(
+        (current.size, values.size), order="C" if np.any(recenter) else "F"
+    )
     for index, value in enumerate(values):
         step = steps[index]
         max_step = step
@@ -165,8 +167,8 @@ def _native_physical_jacobian(
     return jacobian
 
 
-class _ExactNativeStartError(Exception):
-    """Stop TRF before it takes a step from a zero-residual initial point."""
+class _NativeInitialStopError(Exception):
+    """Return a diagnosed result before TRF takes its first step."""
 
 
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
@@ -202,12 +204,35 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
     def physical_values(values):
         return np.clip(values + origin, lower, upper) if shifted else values
 
-    def physical_jacobian(values, *args, current=None):
+    evaluated_at = None
+    evaluated_residual = None
+    first_jacobian = True
+
+    def residual(values, *args):
+        nonlocal evaluated_at, evaluated_residual
+        result = objective(physical_values(values), *args)
+        evaluated_at = values.copy()
+        evaluated_residual = np.atleast_1d(result).copy()
+        return result
+
+    def jacobian(values, *args):
+        nonlocal first_jacobian
+        physical = physical_values(values)
+        current = evaluated_residual
+        if not np.array_equal(evaluated_at, values):
+            current = np.atleast_1d(objective(physical, *args))
         local = values - np.where(recenter, solver_initial, 0.0)
-        steps = probe_step * np.maximum(1.0, np.abs(local))
-        return _native_physical_jacobian(
+        step_factor = probe_step
+        if not shifted:
+            # Match SciPy's three-point step, including the residual precision.
+            epsilon = np.finfo(values.dtype).eps
+            if np.issubdtype(current.dtype, np.inexact):
+                epsilon = max(epsilon, np.finfo(current.dtype).eps)
+            step_factor = epsilon ** (1 / 3)
+        steps = step_factor * np.maximum(1.0, np.abs(local))
+        matrix = _native_physical_jacobian(
             objective,
-            physical_values(values),
+            physical,
             steps,
             lower,
             upper,
@@ -216,18 +241,33 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
             args,
             current=current,
         )
-
-    first_evaluation = True
-
-    def residual(values, *args):
-        nonlocal first_evaluation
-        evaluated = objective(physical_values(values), *args)
-        if first_evaluation:
-            first_evaluation = False
-            vector = np.atleast_1d(evaluated)
-            if vector.ndim == 1 and vector.size and np.all(vector == 0):
-                raise _ExactNativeStartError(values.copy(), vector.copy())
-        return evaluated
+        if first_jacobian:
+            first_jacobian = False
+            exact = current.size > 0 and np.all(current == 0)
+            if exact or (matrix.size > 0 and np.all(matrix == 0)):
+                raise _NativeInitialStopError(
+                    optimize.OptimizeResult(
+                        x=physical,
+                        fun=current,
+                        cost=0.5 * float(np.dot(current, current)),
+                        jac=matrix,
+                        optimality=0.0,
+                        nfev=1,
+                        status=1 if exact else -2,
+                        success=bool(exact),
+                        message=(
+                            "Initial residual is exactly zero."
+                            if exact
+                            else "Initial Jacobian is zero with a nonzero residual."
+                        ),
+                        termination_policy=(
+                            "exact_initial_residual"
+                            if exact
+                            else "zero_initial_jacobian"
+                        ),
+                    )
+                )
+        return matrix
 
     result = None
     emitted = []
@@ -239,27 +279,15 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
-                jac=physical_jacobian if shifted else "3-point",
+                jac=jacobian,
                 x_scale="jac",
                 ftol=None,
                 xtol=1e-12,
                 gtol=None,
                 max_nfev=max_nfev,
             )
-    except _ExactNativeStartError as stop:
-        values, vector = stop.args
-        return optimize.OptimizeResult(
-            x=physical_values(values),
-            fun=vector,
-            cost=0.0,
-            jac=physical_jacobian(values, *args, current=vector),
-            optimality=0.0,
-            nfev=1,
-            status=1,
-            success=True,
-            message="Initial residual is exactly zero.",
-            termination_policy="exact_initial_residual",
-        )
+    except _NativeInitialStopError as stop:
+        return stop.args[0]
     finally:
         # TRF can divide 0 by 0 in its trust-region algebra after an exact fit.
         # Keep the solver's budget/status honest and suppress only those numerical

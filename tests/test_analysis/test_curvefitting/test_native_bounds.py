@@ -631,8 +631,62 @@ def test_native_exact_initial_fit_at_flat_interior_point(degree, target):
     assert result.diagnostics["success"] == exact
     assert result.diagnostics["solver_nfev"] == 1
     assert result.diagnostics["termination_policy"] == (
-        "exact_initial_residual" if exact else "step"
+        "exact_initial_residual" if exact else "zero_initial_jacobian"
     )
     assert result.fitted_parameters["p"] == 0
     assert (result.rss == 0) == exact
     assert result.covariance is None
+
+
+@pytest.mark.parametrize("degree", [0, 2, 4])
+@pytest.mark.parametrize("budget", [1, 50])
+@pytest.mark.parametrize("offset", [0.0, 1e8])
+def test_native_reports_zero_initial_jacobian_with_nonzero_residual(
+    degree, budget, offset
+):
+    def curve(x, p=offset):
+        assert np.isfinite(p)
+        return (p - offset) ** degree * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, offset + 2.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(offset, min=offset - 5, max=offset + 5))
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=budget
+    ).fit(data)
+
+    result = fit.result
+    assert not result.diagnostics["success"]
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.diagnostics["physical_stationarity_status"] == "unavailable"
+    assert result.diagnostics["physical_stationarity_reason"] == "zero_initial_jacobian"
+    assert result.diagnostics["solver_nfev"] == 1
+    assert result.fitted_parameters["p"] == offset
+    assert result.rss > 0
+    assert result.covariance is None
+    np.testing.assert_array_equal(fit.jacobian, 0)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_native_zero_initial_gradient_with_informative_jacobian(mixed):
+    def linear(x, p=0.0):
+        return p * x
+
+    def partially_flat(x, p=0.0, q=0.0):
+        return p**2 + q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    model = scp.Model(partially_flat if mixed else linear)
+    initial = scp.Parameter(0.0, min=-5, max=5)
+    params = model.make_params(p=initial, **({"q": initial} if mixed else {}))
+    signal = 2 * coord.data if mixed else np.ones(coord.size)
+    data = scp.NDDataset(signal, coordset=[coord])
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    assert fit.result.diagnostics["termination_policy"] == "step"
+    if mixed:
+        assert fit.result.fitted_parameters["q"] == pytest.approx(2.0)
+    else:
+        assert fit.result.diagnostics["success"]
+        assert fit.result.rss == coord.size
