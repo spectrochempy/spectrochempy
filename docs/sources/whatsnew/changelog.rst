@@ -30,6 +30,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- ``Coord`` no longer rewrites integer coordinate values through an inexact
+  ``float64`` linear grid: values that are not exactly representable are kept
+  as provided (:pr:`2208`).
+
 - One-dimensional PLS predictions now keep the target observation dimension
   when the prediction input has no coordinate set, so univariate
   ``cross_validate`` and ``Pipeline.evaluate`` no longer reject the prediction
