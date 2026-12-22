@@ -158,8 +158,13 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
     with np.errstate(over="ignore", invalid="ignore"):
         interval = np.minimum(upper - lower, magnitude / 4)
     displacement = np.copysign(np.maximum(1.0, interval), initial)
+    # SciPy's inward move in solver coordinates may round back to the
+    # physical endpoint. Start at the nearest representable interior value.
+    interior = np.where(initial == lower, np.nextafter(lower, upper), initial)
+    interior = np.where(initial == upper, np.nextafter(upper, lower), interior)
+    recenter &= (lower < interior) & (interior < upper)
     origin = np.where(recenter, initial - displacement, 0.0)
-    solver_initial = initial - origin
+    solver_initial = np.where(recenter, interior, initial) - origin
     shifted = np.any(recenter)
     residual = objective
     jacobian = "3-point"

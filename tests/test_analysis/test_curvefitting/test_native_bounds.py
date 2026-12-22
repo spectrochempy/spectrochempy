@@ -513,3 +513,26 @@ def test_native_local_derivative_preserves_covariance_on_a_large_baseline(
     np.testing.assert_allclose(fit.jacobian[:, 0], expected, atol=2e-4, rtol=2e-4)
     expected_covariance = result.rss / (coord.size - 1) / np.dot(expected, expected)
     np.testing.assert_allclose(result.covariance, [[expected_covariance]], rtol=5e-4)
+
+
+@pytest.mark.parametrize("endpoint", [0.0, 1.0])
+def test_native_probes_start_inside_the_physical_grid_at_a_flat_bound(endpoint):
+    offset = 1e8
+    initial = offset + endpoint
+    target = offset + 0.5
+
+    def quadratic(x, center=initial):
+        return (center - initial) ** 2 * x
+
+    coord = scp.Coord.linspace(1, 81, 81, rounding=False)
+    data = scp.NDDataset(quadratic(coord.data, target), coordset=[coord])
+    model = scp.Model(quadratic)
+    params = model.make_params(
+        center=scp.Parameter(initial, min=offset, max=offset + 1)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["center"] == target
+    assert result.rss == 0
