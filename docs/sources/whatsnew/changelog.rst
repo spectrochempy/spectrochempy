@@ -26,6 +26,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Native fitting now reports an unsuccessful stop when the Jacobian becomes
+  entirely zero at an accepted step with a finite, nonzero residual. The
+  result preserves the accepted point and the consumed evaluation budget.
+
 - Native fitting reports an unsuccessful stop when the initial Jacobian is
   entirely zero and the residual is nonzero, keeping the initial parameters
   and residual available for diagnosis (:pr:`2204`).
