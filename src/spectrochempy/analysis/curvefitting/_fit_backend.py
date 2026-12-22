@@ -27,19 +27,210 @@ def _nonnegative_least_squares(matrix, target):
     return optimize.nnls(matrix, target)[0]
 
 
+def _native_physical_column(evaluate, current, value, step, lower, upper, limit_sign):
+    """Use the displacements represented on the physical parameter grid."""
+    left, right = value - lower, upper - value
+    nearest = min(left, right)
+    one_sided = step > nearest
+    if one_sided:
+        step = min(step, max(left, right) / 2)
+        if not limit_sign and step <= nearest:
+            # Match SciPy's shortened central stencil on unchanged columns.
+            step = nearest
+            one_sided = False
+    if one_sided:
+        offset = step if right >= left else -step
+        first, second = value + offset, value + 2 * offset
+    else:
+        first, second = value - step, value + step
+
+    first = np.clip(first, lower, upper)
+    second = np.clip(second, lower, upper)
+    if second == value:
+        direction = upper if right >= left else lower
+        second = np.nextafter(value, direction)
+
+    second_delta = second - value
+    if not limit_sign and first not in (value, second):
+        first_probe, second_probe = evaluate(first), evaluate(second)
+        if one_sided:
+            return (-3.0 * current + 4 * first_probe - second_probe) / second_delta
+        return (second_probe - first_probe) / (second - first)
+
+    second_slope = (evaluate(second) - current) / second_delta
+    if first in (value, second):
+        return second_slope
+    first_delta = first - value
+    first_slope = (evaluate(first) - current) / first_delta
+    separation = second_delta - first_delta
+    derivative = (second_delta / separation) * first_slope - (
+        first_delta / separation
+    ) * second_slope
+    if limit_sign and np.signbit(first_delta) == np.signbit(second_delta):
+        # Curvature can reverse an extrapolated slope even when both
+        # one-sided secants agree in sign. Prefer the nearer secant then.
+        consistent_sign = np.signbit(first_slope) == np.signbit(second_slope)
+        reversed_sign = np.signbit(derivative) != np.signbit(first_slope)
+        derivative = np.where(consistent_sign & reversed_sign, first_slope, derivative)
+    return derivative
+
+
+def _native_resolved_column(estimate, step, max_step):
+    """Enlarge a local stencil when rounded outputs obscure its derivative."""
+    column = fallback = estimate(step)
+    previous = None
+    best = None
+    best_error = np.inf
+    while step < max_step:
+        # Non-integer ratios and three distinct scales avoid accepting
+        # agreement caused by the output rounding to the same staircase.
+        larger = min(3.7 * step, max_step)
+        candidate = estimate(larger)
+        scale = np.max(np.abs(candidate))
+        if scale > 0:
+            # Beyond a locally consistent window, a material change in
+            # derivative is evidence of curvature, not increased resolution.
+            if best_error < 0.05 and np.max(np.abs(candidate - best)) > (
+                4 * best_error * np.max(np.abs(best))
+            ):
+                break
+            fallback = candidate
+            # A zero column is not evidence that an adjacent informative
+            # estimate is stable. Rank only windows with three signals.
+            if previous is not None and np.any(previous) and np.any(column):
+                error = (
+                    max(
+                        np.max(np.abs(candidate - column)),
+                        np.max(np.abs(candidate - previous)),
+                    )
+                    / scale
+                )
+                if error < best_error:
+                    best, best_error = candidate, error
+                if error <= 1e-5:
+                    break
+        previous, column, step = column, candidate, larger
+    return fallback if best is None else best
+
+
+def _native_column(
+    objective, current, values, index, step, bounds, max_step, args, limit_sign
+):
+    value = values[index]
+    lower, upper = bounds
+    trial = values.copy()
+
+    def evaluate(probe):
+        trial[index] = probe
+        return objective(trial, *args)
+
+    def estimate(probe_step):
+        return _native_physical_column(
+            evaluate, current, value, probe_step, lower, upper, limit_sign
+        )
+
+    return _native_resolved_column(estimate, step, max_step)
+
+
+def _native_physical_jacobian(
+    objective, values, steps, lower, upper, recenter, probe_step, args
+):
+    """Differentiate the residual without losing changes to physical rounding."""
+    current = np.atleast_1d(objective(values, *args))
+    jacobian = np.empty((current.size, values.size))
+    for index, value in enumerate(values):
+        step = steps[index]
+        max_step = step
+        if recenter[index]:
+            left, right = value - lower[index], upper[index] - value
+            last_stencil = max(min(left, right), max(left, right) / 2)
+            max_step = min(probe_step * max(1.0, abs(value)), last_stencil)
+            if min(left, right) < step:
+                # One-sided differences can hide a small slope near a curved
+                # bound. Try finer representable probes before widening.
+                spacing = abs(value - np.nextafter(value, 0.0))
+                step = min(step, max(step / 16, 4 * spacing))
+        jacobian[:, index] = _native_column(
+            objective,
+            current,
+            values,
+            index,
+            step,
+            (lower[index], upper[index]),
+            max_step,
+            args,
+            recenter[index],
+        )
+    return jacobian
+
+
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
     """Run opt-in bounded TRF with relative step termination only."""
+    initial = np.asarray(initial, dtype=float)
+    lower, upper, _ = np.broadcast_arrays(*bounds, initial)
+    probe_step = np.cbrt(np.finfo(initial.dtype).eps)
+    magnitude = np.abs(initial)
+    # Translate intervals near their starting value. Both bounds stay within
+    # a factor of two of the start, so subtracting the origin is exact.
+    with np.errstate(over="ignore", invalid="ignore"):
+        spacing = np.abs(initial - np.nextafter(initial, 0.0))
+        local_bounds = (np.abs(lower - initial) <= magnitude / 2) & (
+            np.abs(upper - initial) <= magnitude / 2
+        )
+    recenter = (
+        local_bounds & (magnitude * probe_step > 1.0) & (8 * spacing <= probe_step)
+    )
+    # Seed the trust region on the scale of the interval. A unit start can
+    # leave every trial below the model's resolution inside a wide interval.
+    with np.errstate(over="ignore", invalid="ignore"):
+        interval = np.minimum(upper - lower, magnitude / 4)
+    displacement = np.copysign(np.maximum(1.0, interval), initial)
+    # SciPy's inward move in solver coordinates may round back to the
+    # physical endpoint. Start at the nearest representable interior value.
+    interior = np.where(initial == lower, np.nextafter(lower, upper), initial)
+    interior = np.where(initial == upper, np.nextafter(upper, lower), interior)
+    recenter &= (lower < interior) & (interior < upper)
+    origin = np.where(recenter, initial - displacement, 0.0)
+    solver_initial = np.where(recenter, interior, initial) - origin
+    shifted = np.any(recenter)
+    residual = objective
+    jacobian = "3-point"
+    if shifted:
+
+        def physical_values(values):
+            return np.clip(values + origin, lower, upper)
+
+        def shifted_residual(values, *args):
+            return objective(physical_values(values), *args)
+
+        def shifted_jacobian(values, *args):
+            local = values - np.where(recenter, solver_initial, 0.0)
+            steps = probe_step * np.maximum(1.0, np.abs(local))
+            return _native_physical_jacobian(
+                objective,
+                physical_values(values),
+                steps,
+                lower,
+                upper,
+                recenter,
+                probe_step,
+                args,
+            )
+
+        residual = shifted_residual
+        jacobian = shifted_jacobian
+
     result = None
     emitted = []
     try:
         with warnings.catch_warnings(record=True) as emitted:
             result = _least_squares(
-                objective,
-                initial,
-                bounds=bounds,
+                residual,
+                solver_initial,
+                bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
-                jac="3-point",
+                jac=jacobian,
                 x_scale="jac",
                 ftol=None,
                 xtol=1e-12,
@@ -69,6 +260,8 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 warnings.warn_explicit(
                     warning.message, warning.category, warning.filename, warning.lineno
                 )
+    if shifted:
+        result.x = physical_values(result.x)
     return result
 
 
