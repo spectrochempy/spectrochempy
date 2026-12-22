@@ -748,9 +748,9 @@ single retry after either zero-Jacobian failure. Up to eight candidate points
 are tried by moving one free coordinate within its finite solver bounds at a
 time, by 5% or 50% of its interval. A candidate with the same residual sum of
 squares (RSS) is eligible if local differences detect a finite, nonzero
-Jacobian column. Selection skips nonfinite candidate residuals. The result
-retains the retry only if it improves the RSS beyond roundoff. A retry that
-produces nonfinite residual or Jacobian calculations is discarded.
+Jacobian column. Selection skips candidate evaluations outside the numerical
+range. The result retains the retry only if it improves the RSS beyond
+roundoff. A retry with unrepresentable numerical calculations is discarded.
 Solver success and uncertainty are evaluated for the retained result. The
 option applies to the estimator instance.
 

@@ -842,15 +842,31 @@ def test_native_restart_is_an_estimator_option_and_reset_restores_the_default():
     assert fit.bounds_mode == "transform"
 
 
-@pytest.mark.parametrize("kind", ["plain", "typed", "typed_overflow", "typed_sequence"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "plain",
+        "typed",
+        "typed_overflow",
+        "typed_underflow",
+        "typed_sequence",
+        "bad_shape",
+    ],
+)
 def test_native_restart_skips_a_nonfinite_candidate(kind):
-    observation_scale = 1000 if kind == "typed_overflow" else 1
+    observation_scale, observation_unit = {
+        "typed_overflow": (1000.0, "mV"),
+        "typed_underflow": (0.001, "kV"),
+    }.get(kind, (1.0, "V"))
 
     def curve(x, p=0.0):
         if p > 0.1:
             if kind == "typed_sequence":
                 return [np.longdouble(np.nan)] * x.size
-            return np.full_like(x, 1e307 if kind == "typed_overflow" else np.nan)
+            if kind == "bad_shape":
+                return np.array([np.nan])
+            trial = {"typed_overflow": 1e307, "typed_underflow": 1e-322}
+            return np.full_like(x, trial.get(kind, np.nan))
         return p**2 * x
 
     coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
@@ -868,7 +884,7 @@ def test_native_restart_skips_a_nonfinite_candidate(kind):
             "backend_unit": "dimensionless",
             "diagnostic_reference": 1.0 * scp.ur.dimensionless,
         }
-        dataset_options = {"units": "mV" if kind == "typed_overflow" else "V"}
+        dataset_options = {"units": observation_unit}
     data = scp.NDDataset(
         observation_scale * (curve(coord.data, -2.0) + 1.0),
         coordset=[coord],
@@ -876,13 +892,14 @@ def test_native_restart_skips_a_nonfinite_candidate(kind):
     )
     model = scp.Model(curve, **model_options)
     params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5, **parameter_options))
-    result = (
-        scp.Optimize(
-            model=model, params=params, bounds_mode="native", native_restart=True
-        )
-        .fit(data)
-        .result
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", native_restart=True
     )
+    if kind == "bad_shape":
+        with pytest.raises(ValueError, match="coordinate grid shape"):
+            fit.fit(data)
+        return
+    result = fit.fit(data).result
 
     assert result.diagnostics["restart_status"] == "accepted"
     assert result.diagnostics["success"]
@@ -995,3 +1012,35 @@ def test_native_restart_preserves_user_numpy_errors_in_selection():
 
     with np.errstate(over="raise"), pytest.raises(FloatingPointError, match="overflow"):
         optimize.fit(data)
+
+
+def test_native_restart_skips_nonfinite_common_sum_in_strict_numpy_mode():
+    def curve(x, p=0.0):
+        if p > 0.1:
+            return np.full_like(x, 1e308)
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    fit = scp.Optimize(
+        script="""COMMON:
+$ p: 0, -5, 5
+MODEL: first
+shape: customline
+> p: p
+MODEL: second
+shape: customline
+> p: p
+""",
+        usermodels={"customline": curve},
+        amplitude_mode="area",
+        bounds_mode="native",
+        native_restart=True,
+    )
+
+    with np.errstate(over="raise"):
+        result = fit.fit(data).result
+
+    assert result.diagnostics["restart_status"] == "accepted"
+    assert result.diagnostics["success"]
+    assert result.rss == pytest.approx(21.0)

@@ -3355,14 +3355,19 @@ def _optimize(
             if parameter_coordinates is not None
             else native_bounds
         )
-        solve = (
-            _fit_backend._native_least_squares_with_restart
-            if native_restart
-            else _fit_backend._native_least_squares
-        )
-        result = solve(
-            internal_func, par, solver_bounds.T, args=tuple(args), max_nfev=maxfun
-        )
+        if native_restart:
+            result = _fit_backend._native_least_squares_with_restart(
+                internal_func,
+                par,
+                solver_bounds.T,
+                args=tuple(args),
+                max_nfev=maxfun,
+                model_callbacks=True,
+            )
+        else:
+            result = _fit_backend._native_least_squares(
+                internal_func, par, solver_bounds.T, args=tuple(args), max_nfev=maxfun
+            )
     else:
         result = _run_optimizer(
             internal_func,

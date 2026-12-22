@@ -17,7 +17,12 @@ from itertools import islice
 import numpy as np
 from scipy import optimize
 
-from spectrochempy.analysis.curvefitting._model_evaluation import _NonfiniteModelError
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _preserve_model_numpy_errors,
+)
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 
 
 def _least_squares(objective, initial, **options):
@@ -210,6 +215,7 @@ def _native_least_squares(
     recenter &= (lower < interior) & (interior < upper)
     origin = np.where(recenter, initial - displacement, 0.0)
     solver_initial = np.where(recenter, interior, initial) - origin
+    solver_lower, solver_upper = lower - origin, upper - origin
     shifted = np.any(recenter)
 
     def physical_values(values):
@@ -218,6 +224,7 @@ def _native_least_squares(
     evaluated_at = None
     evaluated_residual = None
     solver_evaluations = 0
+    retry_scale = None
 
     def residual(values, *args):
         nonlocal evaluated_at, evaluated_residual, solver_evaluations
@@ -228,10 +235,11 @@ def _native_least_squares(
         if discard_nonfinite and not np.isfinite(
             np.dot(evaluated_residual, evaluated_residual)
         ):
-            raise _NonfiniteModelError("The restart produced a nonfinite cost.")
+            raise _UnrepresentableTrialError("The restart produced a nonfinite cost.")
         return result
 
     def jacobian(values, *args):
+        nonlocal retry_scale
         physical = physical_values(values)
         current = evaluated_residual
         if not np.array_equal(evaluated_at, values):
@@ -257,11 +265,28 @@ def _native_least_squares(
             current=current,
         )
         if discard_nonfinite:
-            with np.errstate(over="ignore", invalid="ignore"):
-                norms = np.linalg.norm(matrix, axis=0)
-            if not np.all(np.isfinite(norms)):
-                raise _NonfiniteModelError(
-                    "The restart produced a nonfinite Jacobian scale."
+            norms = np.linalg.norm(matrix, axis=0)
+            retry_scale = (
+                np.where(norms > 0, norms, 1.0)
+                if retry_scale is None
+                else np.maximum(retry_scale, norms)
+            )
+            gradient = matrix.T @ current
+            # TRF weights its Jacobian by distances to bounds in descent directions.
+            distances = np.select(
+                [
+                    (gradient > 0) & np.isfinite(solver_lower),
+                    (gradient < 0) & np.isfinite(solver_upper),
+                ],
+                [values - solver_lower, solver_upper - values],
+            )
+            if (
+                not np.all(np.isfinite(norms))
+                or not np.all(np.isfinite(gradient))
+                or not np.all(np.isfinite(distances * retry_scale))
+            ):
+                raise _UnrepresentableTrialError(
+                    "The restart produced nonfinite Jacobian scaling."
                 )
         # TRF requests a Jacobian at the initial point and after accepting a step.
         at_start = solver_evaluations == 1
@@ -307,7 +332,7 @@ def _native_least_squares(
             result = _least_squares(
                 residual,
                 solver_initial,
-                bounds=(lower - origin, upper - origin),
+                bounds=(solver_lower, solver_upper),
                 args=args,
                 method="trf",
                 jac=jacobian,
@@ -319,7 +344,7 @@ def _native_least_squares(
             )
     except _NativeStopError as stop:
         return stop.args[0]
-    except _NonfiniteModelError:
+    except _UnrepresentableTrialError:
         if not discard_nonfinite:
             raise
         return optimize.OptimizeResult(cost=np.inf, nfev=solver_evaluations)
@@ -384,7 +409,7 @@ def _native_restart_candidate(objective, first, bounds, args, available, toleran
         probes += 1
         try:
             return np.array(objective(values, *args), ndmin=1)
-        except _NonfiniteModelError:
+        except _UnrepresentableTrialError:
             return np.full(first.fun.shape, np.nan)
 
     def informative(candidate, residual):
@@ -435,7 +460,7 @@ def _native_restart_candidate(objective, first, bounds, args, available, toleran
 
 
 def _native_least_squares_with_restart(
-    objective, initial, bounds, *, args=(), max_nfev
+    objective, initial, bounds, *, args=(), max_nfev, model_callbacks=False
 ):
     """Try one bounded restart after an all-zero Jacobian stops native TRF."""
     first = _native_least_squares(
@@ -455,22 +480,25 @@ def _native_least_squares_with_restart(
         first.restart_status = "insufficient_budget"
         return first
 
-    tolerance = 16 * np.finfo(float).eps * first.cost
-    caller_errors = np.geterr()
-
     def trial_objective(values, *args):
-        # Keep the caller's policies inside the model while checking the
-        # numerical output of our own selection and retry calculations.
+        if model_callbacks:
+            return objective(values, *args)
         with np.errstate(**caller_errors):
             return objective(values, *args)
 
     def retry_objective(values, *args):
         residual = trial_objective(values, *args)
         if not np.all(np.isfinite(residual)):
-            raise _NonfiniteModelError("The restart produced nonfinite residuals.")
+            raise _UnrepresentableTrialError(
+                "The restart produced nonfinite residuals."
+            )
         return residual
 
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+    with (
+        _preserve_model_numpy_errors() as caller_errors,
+        np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"),
+    ):
+        tolerance = 16 * np.finfo(float).eps * first.cost
         candidate, probes = _native_restart_candidate(
             trial_objective, first, bounds, args, available, tolerance
         )
@@ -487,11 +515,11 @@ def _native_least_squares_with_restart(
             max_nfev=available - probes,
             discard_nonfinite=True,
         )
-    accepted = (
-        np.isfinite(retry.cost)
-        and retry.cost < first.cost - tolerance
-        and np.isfinite(retry.optimality)
-    )
+        accepted = (
+            np.isfinite(retry.cost)
+            and retry.cost < first.cost - tolerance
+            and np.isfinite(retry.optimality)
+        )
     result = retry if accepted else first
     result.update(
         restart_status="accepted" if accepted else "discarded",
