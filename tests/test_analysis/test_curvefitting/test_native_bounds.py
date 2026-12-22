@@ -421,3 +421,31 @@ def test_native_probes_reach_the_admissible_scale_for_weak_signals(width, shift)
     assert result.diagnostics["success"]
     assert abs(result.fitted_parameters["center"] - target) < np.spacing(level) / slope
     assert result.rss == 0
+
+
+def test_native_probes_disambiguate_repeated_quantized_slopes():
+    offset = 1e8
+    target = offset + 0.57
+
+    def constant(x, center=target):
+        return (1e12 + 2 * (center - offset)) * np.ones_like(x)
+
+    coord = scp.Coord.linspace(0.1, 1, 81, rounding=False)
+    signal = constant(coord.data) + 0.01 * np.sin(np.arange(coord.size))
+    data = scp.NDDataset(signal, coordset=[coord])
+    model = scp.Model(constant)
+    params = model.make_params(
+        center=scp.Parameter(target, min=offset - 100, max=offset + 100)
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=50
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    np.testing.assert_allclose(fit.jacobian[:, 0], -2.0, rtol=2e-5)
+    np.testing.assert_allclose(
+        result.covariance,
+        [[result.rss / (coord.size - 1) / (coord.size * 4)]],
+        rtol=4e-5,
+    )

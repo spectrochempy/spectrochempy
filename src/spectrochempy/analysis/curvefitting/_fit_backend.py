@@ -59,18 +59,25 @@ def _native_physical_column(evaluate, current, value, step, lower, upper):
 def _native_resolved_column(estimate, step, max_step):
     """Enlarge a local stencil when rounded outputs obscure its derivative."""
     column = best = estimate(step)
+    previous = None
     best_error = np.inf
     while step < max_step:
-        larger = min(4 * step, max_step)
+        # Non-integer ratios and three distinct scales avoid accepting
+        # agreement caused by the output rounding to the same staircase.
+        larger = min(3.7 * step, max_step)
         candidate = estimate(larger)
         scale = np.max(np.abs(candidate))
         if scale > 0:
             error = np.max(np.abs(candidate - column)) / scale
-            if error < best_error:
-                best, best_error = candidate, error
-            if error <= 1e-5:
-                break
-        step, column = larger, candidate
+            if previous is None:
+                best = candidate
+            else:
+                error = max(error, np.max(np.abs(candidate - previous)) / scale)
+                if error < best_error:
+                    best, best_error = candidate, error
+                if error <= 1e-5:
+                    break
+        previous, column, step = column, candidate, larger
     return best
 
 
@@ -101,8 +108,9 @@ def _native_physical_jacobian(
         step = steps[index]
         max_step = step
         if recenter[index]:
-            room = max(value - lower[index], upper[index] - value)
-            max_step = min(probe_step * max(1.0, abs(value)), room)
+            left, right = value - lower[index], upper[index] - value
+            last_stencil = max(min(left, right), max(left, right) / 2)
+            max_step = min(probe_step * max(1.0, abs(value)), last_stencil)
         jacobian[:, index] = _native_column(
             objective,
             current,
