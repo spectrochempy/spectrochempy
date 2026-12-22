@@ -52,7 +52,7 @@ def _use_expression_domain_errors():
     return np.errstate(divide=errors["divide"], invalid=errors["invalid"])
 
 
-def _call_model_function(function, *args, **kwargs):
+def _call_model_function(function, /, *args, **kwargs):
     """Keep failures in user code distinct from validation of its return value."""
     if not _is_native_restart_trial():
         return function(*args, **kwargs)

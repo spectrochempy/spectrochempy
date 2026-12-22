@@ -3605,7 +3605,7 @@ def getmodel(
                 raise ValueError(e) from e
 
     return _evaluate_callable(
-        a.f,
+        lambda *values, **options: a.f(*values, **options),
         x,
         args,
         y=y,
