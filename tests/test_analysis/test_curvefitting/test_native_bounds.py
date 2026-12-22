@@ -610,3 +610,29 @@ def test_native_mixed_fit_preserves_reduced_central_probes():
     assert result.diagnostics["success"]
     assert abs(result.fitted_parameters["b"] - target) < 1e-9
     assert result.rss < 2e-5
+
+
+@pytest.mark.parametrize("degree", [2, 4])
+@pytest.mark.parametrize("target", [0.0, 2.0])
+def test_native_exact_initial_fit_at_flat_interior_point(degree, target):
+    def curve(x, p=0.0):
+        return p**degree * x
+
+    coord = scp.Coord.linspace(0.1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, target), coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=1
+    ).fit(data)
+    result = fit.result
+
+    exact = target == 0
+    assert result.diagnostics["success"] == exact
+    assert result.diagnostics["solver_nfev"] == 1
+    assert result.diagnostics["termination_policy"] == (
+        "exact_initial_residual" if exact else "step"
+    )
+    assert result.fitted_parameters["p"] == 0
+    assert (result.rss == 0) == exact
+    assert result.covariance is None

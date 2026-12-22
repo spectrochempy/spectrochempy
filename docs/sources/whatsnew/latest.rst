@@ -15,6 +15,9 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 Bug Fixes
 ~~~~~~~~~
 
+- Native fitting now reports success when the initial solver evaluation has
+  an exactly zero residual, preserving the Jacobian for uncertainty diagnostics.
+
 - Native fitting keeps finite-difference probes local for bounded parameters
   with large offsets, improving fits on narrow and wide offset intervals
   (:pr:`2202`).

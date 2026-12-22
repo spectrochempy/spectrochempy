@@ -98,9 +98,10 @@ def test_native_exact_rank_deficient_residual_keeps_budget_status(target, initia
         )
     assert not emitted
     assert np.all(result.fun == 0)
-    assert result.status in (0, 3)
-    assert result.success == (result.status == 3)
-    assert result.nfev <= 100
+    assert result.success
+    assert result.termination_policy == "exact_initial_residual"
+    assert result.nfev == 1
+    assert np.linalg.matrix_rank(result.jac) == 1
 
 
 def test_native_does_not_hide_user_model_warnings():

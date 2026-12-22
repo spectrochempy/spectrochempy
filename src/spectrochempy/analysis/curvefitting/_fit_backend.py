@@ -133,10 +133,11 @@ def _native_column(
 
 
 def _native_physical_jacobian(
-    objective, values, steps, lower, upper, recenter, probe_step, args
+    objective, values, steps, lower, upper, recenter, probe_step, args, *, current=None
 ):
     """Differentiate the residual without losing changes to physical rounding."""
-    current = np.atleast_1d(objective(values, *args))
+    if current is None:
+        current = np.atleast_1d(objective(values, *args))
     jacobian = np.empty((current.size, values.size))
     for index, value in enumerate(values):
         step = steps[index]
@@ -162,6 +163,10 @@ def _native_physical_jacobian(
             recenter[index],
         )
     return jacobian
+
+
+class _ExactNativeStartError(Exception):
+    """Stop TRF before it takes a step from a zero-residual initial point."""
 
 
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
@@ -193,32 +198,36 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
     origin = np.where(recenter, initial - displacement, 0.0)
     solver_initial = np.where(recenter, interior, initial) - origin
     shifted = np.any(recenter)
-    residual = objective
-    jacobian = "3-point"
-    if shifted:
 
-        def physical_values(values):
-            return np.clip(values + origin, lower, upper)
+    def physical_values(values):
+        return np.clip(values + origin, lower, upper) if shifted else values
 
-        def shifted_residual(values, *args):
-            return objective(physical_values(values), *args)
+    def physical_jacobian(values, *args, current=None):
+        local = values - np.where(recenter, solver_initial, 0.0)
+        steps = probe_step * np.maximum(1.0, np.abs(local))
+        return _native_physical_jacobian(
+            objective,
+            physical_values(values),
+            steps,
+            lower,
+            upper,
+            recenter,
+            probe_step,
+            args,
+            current=current,
+        )
 
-        def shifted_jacobian(values, *args):
-            local = values - np.where(recenter, solver_initial, 0.0)
-            steps = probe_step * np.maximum(1.0, np.abs(local))
-            return _native_physical_jacobian(
-                objective,
-                physical_values(values),
-                steps,
-                lower,
-                upper,
-                recenter,
-                probe_step,
-                args,
-            )
+    first_evaluation = True
 
-        residual = shifted_residual
-        jacobian = shifted_jacobian
+    def residual(values, *args):
+        nonlocal first_evaluation
+        evaluated = objective(physical_values(values), *args)
+        if first_evaluation:
+            first_evaluation = False
+            vector = np.atleast_1d(evaluated)
+            if vector.ndim == 1 and vector.size and np.all(vector == 0):
+                raise _ExactNativeStartError(values.copy(), vector.copy())
+        return evaluated
 
     result = None
     emitted = []
@@ -230,13 +239,27 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
-                jac=jacobian,
+                jac=physical_jacobian if shifted else "3-point",
                 x_scale="jac",
                 ftol=None,
                 xtol=1e-12,
                 gtol=None,
                 max_nfev=max_nfev,
             )
+    except _ExactNativeStartError as stop:
+        values, vector = stop.args
+        return optimize.OptimizeResult(
+            x=physical_values(values),
+            fun=vector,
+            cost=0.0,
+            jac=physical_jacobian(values, *args, current=vector),
+            optimality=0.0,
+            nfev=1,
+            status=1,
+            success=True,
+            message="Initial residual is exactly zero.",
+            termination_policy="exact_initial_residual",
+        )
     finally:
         # TRF can divide 0 by 0 in its trust-region algebra after an exact fit.
         # Keep the solver's budget/status honest and suppress only those numerical
