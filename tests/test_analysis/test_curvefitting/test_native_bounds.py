@@ -301,3 +301,30 @@ def test_native_legacy_sentinels_and_experiment_layout(experiments):
     restored = _restore_native(legacy, values + 1, keys)
     assert_allclose(restored.data["a"], [2.0] * experiments)
     assert np.isscalar(restored.data["a"]) == (experiments == 1)
+
+
+@pytest.mark.parametrize("bounds", [(0.0, 1.0), (-100.0, 100.0)])
+def test_native_probes_resolve_a_shifted_gaussian(bounds):
+    offset = 1e8
+    target = offset + 0.57
+
+    def gaussian(x, center=offset + 0.43):
+        assert offset + bounds[0] <= center <= offset + bounds[1]
+        return np.exp(-0.5 * ((x - center) / 0.18) ** 2)
+
+    coord = scp.Coord.linspace(offset, offset + 1, 81, rounding=False)
+    data = scp.NDDataset(gaussian(coord.data, target), coordset=[coord])
+    model = scp.Model(gaussian)
+    params = model.make_params(
+        center=scp.Parameter(
+            offset + 0.43, min=offset + bounds[0], max=offset + bounds[1]
+        )
+    )
+    assert scp.Optimize(model=model, params=params).bounds_mode == "transform"
+
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["center"] - target) <= 2 * np.spacing(target)
+    assert result.rss < 1e-12

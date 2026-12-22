@@ -29,14 +29,41 @@ def _nonnegative_least_squares(matrix, target):
 
 def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None):
     """Run opt-in bounded TRF with relative step termination only."""
+    initial = np.asarray(initial, dtype=float)
+    lower, upper, _ = np.broadcast_arrays(*bounds, initial)
+    probe_step = np.cbrt(np.finfo(initial.dtype).eps)
+    magnitude = np.abs(initial)
+    # Translate intervals near their starting value. Both bounds stay within
+    # a factor of two of the start, so subtracting the origin is exact.
+    with np.errstate(over="ignore", invalid="ignore"):
+        spacing = np.abs(initial - np.nextafter(initial, 0.0))
+        local_bounds = (np.abs(lower - initial) <= magnitude / 2) & (
+            np.abs(upper - initial) <= magnitude / 2
+        )
+    recenter = (
+        local_bounds & (magnitude * probe_step > 1.0) & (8 * spacing <= probe_step)
+    )
+    origin = np.where(recenter, initial, 0.0)
+    shifted = np.any(recenter)
+    residual = objective
+    if shifted:
+
+        def physical_values(values):
+            return np.clip(values + origin, lower, upper)
+
+        def shifted_residual(values, *args):
+            return objective(physical_values(values), *args)
+
+        residual = shifted_residual
+
     result = None
     emitted = []
     try:
         with warnings.catch_warnings(record=True) as emitted:
             result = _least_squares(
-                objective,
-                initial,
-                bounds=bounds,
+                residual,
+                initial - origin,
+                bounds=(lower - origin, upper - origin),
                 args=args,
                 method="trf",
                 jac="3-point",
@@ -69,6 +96,8 @@ def _native_least_squares(objective, initial, bounds, *, args=(), max_nfev=None)
                 warnings.warn_explicit(
                     warning.message, warning.category, warning.filename, warning.lineno
                 )
+    if shifted:
+        result.x = physical_values(result.x)
     return result
 
 
