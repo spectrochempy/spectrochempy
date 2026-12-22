@@ -451,3 +451,58 @@ def test_native_probes_disambiguate_repeated_quantized_slopes():
         [[result.rss / (coord.size - 1) / (coord.size * 4)]],
         rtol=4e-5,
     )
+
+
+@pytest.mark.parametrize(
+    ("level", "sigma", "grid", "target_shift"),
+    [(1e9, 0.18, (0.0, 1.0), 0.57), (0.0, 0.01, (0.4, 0.46), 0.4375)],
+)
+def test_native_probes_keep_local_derivatives_for_shifted_peaks(
+    level, sigma, grid, target_shift
+):
+    offset = 1e8
+    target = offset + target_shift
+
+    def gaussian(x, center=offset + 0.43):
+        return level + np.exp(-0.5 * ((x - center) / sigma) ** 2)
+
+    coord = scp.Coord.linspace(offset + grid[0], offset + grid[1], 81, rounding=False)
+    data = scp.NDDataset(gaussian(coord.data, target), coordset=[coord])
+    model = scp.Model(gaussian)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset - 1, max=offset + 1)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert abs(result.fitted_parameters["center"] - target) <= 2 * np.spacing(target)
+    assert result.rss < 1e-12
+
+
+def test_native_local_derivative_preserves_covariance_on_a_large_baseline():
+    offset = 1e8
+    sigma = 0.18
+    target = offset + 0.57
+
+    def gaussian(x, center=offset + 0.43):
+        return 1e9 + np.exp(-0.5 * ((x - center) / sigma) ** 2)
+
+    coord = scp.Coord.linspace(offset, offset + 1, 81, rounding=False)
+    x = coord.data
+    signal = gaussian(x, target) + 0.001 * np.sin(np.arange(coord.size))
+    data = scp.NDDataset(signal, coordset=[coord])
+    model = scp.Model(gaussian)
+    params = model.make_params(
+        center=scp.Parameter(offset + 0.43, min=offset - 100, max=offset + 100)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    center = result.fitted_parameters["center"]
+    d = (x - center) / sigma
+    expected = -np.exp(-0.5 * d**2) * d / sigma
+    np.testing.assert_allclose(fit.jacobian[:, 0], expected, atol=2e-4, rtol=2e-4)
+    expected_covariance = result.rss / (coord.size - 1) / np.dot(expected, expected)
+    np.testing.assert_allclose(result.covariance, [[expected_covariance]], rtol=5e-4)

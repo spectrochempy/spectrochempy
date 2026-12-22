@@ -58,8 +58,10 @@ def _native_physical_column(evaluate, current, value, step, lower, upper):
 
 def _native_resolved_column(estimate, step, max_step):
     """Enlarge a local stencil when rounded outputs obscure its derivative."""
-    column = best = estimate(step)
+    column = fallback = estimate(step)
     previous = None
+    best = None
+    best_error = np.inf
     while step < max_step:
         # Non-integer ratios and three distinct scales avoid accepting
         # agreement caused by the output rounding to the same staircase.
@@ -67,18 +69,23 @@ def _native_resolved_column(estimate, step, max_step):
         candidate = estimate(larger)
         scale = np.max(np.abs(candidate))
         if scale > 0:
-            best = candidate
-            if (
-                previous is not None
-                and max(
-                    np.max(np.abs(candidate - column)),
-                    np.max(np.abs(candidate - previous)),
+            fallback = candidate
+            # A zero column is not evidence that an adjacent informative
+            # estimate is stable. Rank only windows with three signals.
+            if previous is not None and np.any(previous) and np.any(column):
+                error = (
+                    max(
+                        np.max(np.abs(candidate - column)),
+                        np.max(np.abs(candidate - previous)),
+                    )
+                    / scale
                 )
-                <= 1e-5 * scale
-            ):
-                break
+                if error < best_error:
+                    best, best_error = candidate, error
+                if error <= 1e-5:
+                    break
         previous, column, step = column, candidate, larger
-    return best
+    return fallback if best is None else best
 
 
 def _native_column(objective, current, values, index, step, bounds, max_step, args):
