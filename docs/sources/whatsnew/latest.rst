@@ -17,7 +17,7 @@ Bug Fixes
 
 - Native fitting reports an unsuccessful stop when the initial Jacobian is
   entirely zero and the residual is nonzero, keeping the initial parameters
-  and residual available for diagnosis.
+  and residual available for diagnosis (:pr:`2204`).
 
 - Native fitting now reports success when the initial solver evaluation has
   an exactly zero residual, preserving the Jacobian for uncertainty diagnostics
