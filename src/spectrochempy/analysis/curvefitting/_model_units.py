@@ -13,6 +13,9 @@ from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
 from spectrochempy.analysis.curvefitting._callable_units import _vector
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 from spectrochempy.analysis.curvefitting._models import usermodel
 from spectrochempy.analysis.curvefitting._parameter_space import _prepared_parameters
 from spectrochempy.analysis.curvefitting._parameter_units import _bind_parameter_units
@@ -121,7 +124,12 @@ class _ModelUnitBackend:
                     resolved.common_params[names[name]].value, factor
                 )
             except ValueError as error:
-                raise ValueError(
+                error_type = (
+                    _UnrepresentableTrialError
+                    if isinstance(error, _UnrepresentableTrialError)
+                    else ValueError
+                )
+                raise error_type(
                     f"Parameter {name!r} is outside its declared-unit range"
                 ) from error
         return result
@@ -191,6 +199,7 @@ def _model_registry(model, coordinate_unit, observation_unit):
 
         entry = usermodel()
         entry.f = adapter
+        entry._handles_model_callback = True
         entry.args = [f"a{i}" for i in range(len(defaults))]
         registry["pythonmodel" if index == 0 else f"pythonmodel{index}"] = entry
     return registry

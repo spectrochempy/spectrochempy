@@ -36,6 +36,46 @@ def configured(model=None):
     )
 
 
+@pytest.mark.parametrize("expression", ["exp(q)", "1e2*q"])
+def test_native_restart_skips_unrepresentable_typed_linked_parameters(expression):
+    def curve(x, p=0.0):
+        assert np.isfinite(p)
+        return np.zeros_like(x)
+
+    if expression == "exp(q)":
+        declared = backend = q_unit = "dimensionless"
+        bound = 1e4
+    else:
+        declared, backend, q_unit = "pm", "m", "m"
+        bound = 1e300
+    model = scp.Model(curve, input_units={"x": "s", "p": backend}, output_unit="V")
+    params = model.make_params(
+        p=scp.Parameter(expr=expression, unit=declared, backend_unit=backend),
+    )
+    params.add(
+        "q",
+        value=0.0,
+        min=-bound,
+        max=bound,
+        unit=q_unit,
+        backend_unit=q_unit,
+        diagnostic_reference=1.0 * scp.ur.Unit(q_unit),
+    )
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False, units="s")
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord], units="V")
+    result = (
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.rss == pytest.approx(144.2)
+
+
 def test_quantity_configuration_keeps_declared_units_and_atomic_updates():
     p = scp.Parameter(
         0.5 * scp.ur.s,

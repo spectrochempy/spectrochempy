@@ -31,6 +31,71 @@ def problem(scale=1):
     return model, params, data, x, y
 
 
+def test_native_restart_preserves_physical_log_parameter_values():
+    def curve(x, p=0.2):
+        assert 0.1 <= p <= 20.0
+        return max(p - 1.0, 0.0) ** 2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 4.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(0.2, min=0.1, max=20.0, scale="log", log_reference=1.0)
+    )
+    budget = 50
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=budget,
+        )
+        .fit(data)
+        .result
+    )
+
+    diagnostics = result.diagnostics
+    assert diagnostics["restart_status"] == "accepted"
+    assert diagnostics["success"]
+    assert diagnostics["jacobian_coordinates"] == "solver"
+    assert result.fitted_parameters["p"] == pytest.approx(4.0)
+    assert result.rss == pytest.approx(21.0)
+    assert (
+        diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"] <= budget
+    )
+
+
+def test_native_restart_discards_a_log_trial_outside_physical_range():
+    def curve(x, p=0.0, q=1e308):
+        return (q / 1e308) * x if p > 0.1 else np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(2 * coord.data + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(0.0, min=-5, max=5),
+        q=scp.Parameter(1e308, min=1e300, scale="log", log_reference=1e308),
+    )
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=50,
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "discarded"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.fitted_parameters["q"] == 1e308
+    assert result.rss == pytest.approx(51.8)
+
+
 @pytest.mark.parametrize("scale", [1e-6, 1, 1e6])
 def test_public_log_fit_covariance_copies_and_repeated_fit(scale):
     model, params, data, x, y = problem(scale)

@@ -19,6 +19,10 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- Native least-squares fitting supports an opt-in bounded restart after an
+  all-zero Jacobian, with one shared evaluation budget for both fits and
+  the restart-selection probes (:pr:`2206`).
+
 
 .. section
 

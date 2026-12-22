@@ -24,6 +24,12 @@ from typing import Any
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._expression_functions import (
+    _evaluate_trial_expression,
+)
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _is_native_restart_trial,
+)
 from spectrochempy.analysis.curvefitting._parameters import FitParameters
 
 # Sentinel bound thresholds (same as FitParameters.__str__)
@@ -427,6 +433,8 @@ def _resolve_expression(expr: str, lookup: dict[str, Any]) -> float:
         if resolved == current:
             break
         current = resolved
+    if _is_native_restart_trial():
+        return float(_evaluate_trial_expression(current, globals(), locals()))
     return float(eval(str(current)))  # noqa: S307
 
 

@@ -38,6 +38,10 @@ from numbers import Real
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._model_evaluation import _call_model_function
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import _multiplicative
 from spectrochempy.analysis.curvefitting._unit_parameter_plan import _scaled
 from spectrochempy.core.units import ur
@@ -69,6 +73,10 @@ def _scalar(value, factor):
         raise ValueError("Callable parameters must be finite real scalar magnitudes")
     if isinstance(value, Integral) and abs(int(value)) > 2**53:
         raise ValueError("Integer magnitude outside qualified float64 precision")
+    if isinstance(value, np.floating) and not np.isfinite(value):
+        raise _UnrepresentableTrialError(
+            "Callable parameters must be finite real scalar magnitudes"
+        )
     if (
         isinstance(value, np.floating)
         and value.dtype.itemsize > 8
@@ -78,11 +86,13 @@ def _scalar(value, factor):
     return _scaled(value, factor)
 
 
-def _vector(value, factor):
+def _vector(value, factor, *, shape=None):
     if np.ma.isMaskedArray(value) or hasattr(value, "units"):
         raise ValueError(
             "Bindings require numerical vectors; masks/units belong to the caller"
         )
+    if shape is not None and np.shape(value) != shape:
+        raise ValueError("Callable result must preserve the coordinate grid shape")
     if isinstance(value, Sequence) and not isinstance(
         value, (np.ndarray, memoryview, str, bytes)
     ):
@@ -99,7 +109,7 @@ def _vector(value, factor):
             "Callable coordinates/results must be nonempty real numerical vectors"
         )
     if not np.all(np.isfinite(array)):
-        raise ValueError("Callable coordinates/results must be finite")
+        raise _UnrepresentableTrialError("Callable coordinates/results must be finite")
     if array.dtype.kind in "iu" and (np.any(array > 2**53) or np.any(array < -(2**53))):
         raise ValueError("Integer vector outside qualified float64 precision")
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
@@ -112,7 +122,9 @@ def _vector(value, factor):
             raise ValueError("Extended vector outside qualified float64 precision")
         converted = converted * factor
     if not np.all(np.isfinite(converted)) or np.any((array != 0) & (converted == 0)):
-        raise ValueError("Vector conversion outside qualified float64 range")
+        raise _UnrepresentableTrialError(
+            "Vector conversion outside qualified float64 range"
+        )
     return converted
 
 
@@ -142,10 +154,11 @@ class _CallableUnitBinding:
             _scalar(value, factor)
             for value, factor in zip(values[1:], self.input_factors[1:], strict=True)
         ]
-        output = _vector(self.function(coordinate, *parameters), self.output_factor)
-        if output.shape != shape:
-            raise ValueError("Callable result must preserve the coordinate grid shape")
-        return output
+        return _vector(
+            _call_model_function(self.function, coordinate, *parameters),
+            self.output_factor,
+            shape=shape,
+        )
 
 
 def _bind_callable_units(

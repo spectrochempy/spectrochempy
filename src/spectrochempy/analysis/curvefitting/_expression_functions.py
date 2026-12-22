@@ -8,6 +8,62 @@ import tokenize
 from copy import deepcopy
 from dataclasses import dataclass
 from dataclasses import replace
+from functools import lru_cache
+from numbers import Real
+
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _use_expression_domain_errors,
+)
+
+
+def _check_trial_expression_value(value):
+    if isinstance(value, Real) and not math.isfinite(value):
+        raise _UnrepresentableTrialError(
+            "The restart produced a nonfinite linked expression intermediate."
+        )
+    return value
+
+
+class _GuardTrialArithmetic(ast.NodeTransformer):
+    """Check intermediates without changing expression precedence or call order."""
+
+    def visit(self, node):
+        node = super().visit(node)
+        nonfinite_literal = (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, float)
+            and not math.isfinite(node.value)
+        )
+        if (
+            not isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Call))
+            and not nonfinite_literal
+        ):
+            return node
+        checked = ast.Call(
+            func=ast.Name(id="_check_trial_expression_value", ctx=ast.Load()),
+            args=[node],
+            keywords=[],
+        )
+        return ast.copy_location(checked, node)
+
+
+@lru_cache(maxsize=256)
+def _trial_expression_code(source):
+    tree = _GuardTrialArithmetic().visit(ast.parse(source, mode="eval"))
+    return compile(ast.fix_missing_locations(tree), "<fit trial expression>", "eval")
+
+
+def _evaluate_trial_expression(source, global_namespace, local_namespace):
+    """Evaluate the same linked expression with checks at numeric intermediates."""
+    namespace = {
+        **global_namespace,
+        "_check_trial_expression_value": _check_trial_expression_value,
+    }
+    with _use_expression_domain_errors():
+        return eval(_trial_expression_code(source), namespace, local_namespace)  # noqa: S307
 
 
 @dataclass(frozen=True)
@@ -22,15 +78,23 @@ class _ExpressionFunction:
     def __call__(self, value):
         value = float(value)
         if not math.isfinite(value):
-            raise ValueError(f"{self.name} requires a finite real argument")
+            raise _UnrepresentableTrialError(
+                f"{self.name} requires a finite real argument"
+            )
         try:
             result = getattr(math, self.name)(value)
-        except (ValueError, OverflowError) as error:
+        except OverflowError as error:
+            raise _UnrepresentableTrialError(
+                f"{self.name} argument outside qualified domain"
+            ) from error
+        except ValueError as error:
             raise ValueError(
                 f"{self.name} argument outside qualified domain"
             ) from error
         if not math.isfinite(result) or (self.name == "exp" and result == 0):
-            raise ValueError(f"{self.name} result outside qualified range")
+            raise _UnrepresentableTrialError(
+                f"{self.name} result outside qualified range"
+            )
         return result
 
     def derivative(self, value):

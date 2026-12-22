@@ -17,6 +17,9 @@ from dataclasses import field
 
 import numpy as np
 
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 from spectrochempy.analysis.curvefitting._prepared_parameter import _ParameterLayout
 
 
@@ -200,11 +203,17 @@ class _ParameterCoordinates:
                         else np.exp(np.log(reference) + result[index])
                     )
                     if result[index] == 0:
-                        raise ValueError("Log physical values underflow to zero")
+                        raise _UnrepresentableTrialError(
+                            "Log physical values underflow to zero"
+                        )
                 elif original[index] != 0 and result[index] == 0:
-                    raise ValueError("Linear physical values underflow to zero")
+                    raise _UnrepresentableTrialError(
+                        "Linear physical values underflow to zero"
+                    )
         if not np.isfinite(result).all():
-            raise ValueError("Solver values overflow physical magnitudes")
+            raise _UnrepresentableTrialError(
+                "Solver values overflow physical magnitudes"
+            )
         return result
 
     def derivatives(self, values):

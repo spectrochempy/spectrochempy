@@ -743,3 +743,553 @@ def test_native_stops_when_accepted_step_loses_all_jacobian_sensitivity():
     assert result.rss == pytest.approx(144.2)
     assert result.covariance is None
     np.testing.assert_array_equal(fit.jacobian, 0)
+
+
+@pytest.mark.parametrize("restart,budget", [(False, 50), (True, 50), (True, 4)])
+def test_native_restart_is_opt_in_and_can_cross_a_wide_plateau(restart, budget):
+    def curve(x, p=0.0):
+        assert 0.0 <= p <= 5.0
+        return max(p - 2.0, 0.0) ** 2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 4.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=0.0, max=5.0))
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=restart,
+            max_fun_calls=budget,
+        )
+        .fit(data)
+        .result
+    )
+
+    if restart:
+        diagnostics = result.diagnostics
+        assert diagnostics["restart_status"] == "accepted"
+        assert result.parameters["native_restart"] is True
+        used = diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"]
+        assert used <= budget
+        if budget == 4:
+            assert used == budget
+            assert not diagnostics["success"]
+            assert 21.0 < result.rss < 144.2
+        else:
+            assert diagnostics["success"]
+            assert result.fitted_parameters["p"] == pytest.approx(4.0)
+            assert result.rss == pytest.approx(21.0)
+    else:
+        assert "restart_status" not in result.diagnostics
+        assert not result.diagnostics["success"]
+        assert result.rss == pytest.approx(144.2)
+    assert not scp.Optimize().native_restart
+
+
+@pytest.mark.parametrize("start", [(0.0, 0.0), (0.5, -0.5)])
+def test_native_restart_can_use_equal_rss_with_an_informative_jacobian(start):
+    def curve(x, p=0.0, q=0.0):
+        assert np.isfinite(p) and np.isfinite(q)
+        return p * q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(curve(coord.data, 2.0, 2.0) + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(start[0], min=-5, max=5),
+        q=scp.Parameter(start[1], min=-5, max=5),
+    )
+    budget = 60
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=budget,
+        )
+        .fit(data)
+        .result
+    )
+
+    diagnostics = result.diagnostics
+    assert diagnostics["restart_status"] == "accepted"
+    assert diagnostics["success"]
+    assert result.rss == pytest.approx(21.0)
+    assert result.covariance is None
+    assert diagnostics["covariance_reason"] == "rank_deficient"
+    assert diagnostics["restart_probe_evaluations"] > 0
+    assert (
+        diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"] <= budget
+    )
+
+
+def test_native_restart_requires_native_bounds():
+    with pytest.raises(ValueError, match="native_restart requires"):
+        scp.Optimize(native_restart=True, bounds_mode="transform")
+
+
+def test_native_restart_is_an_estimator_option_and_reset_restores_the_default():
+    fit = scp.Optimize(bounds_mode="native", native_restart=True)
+    assert fit.get_params()["native_restart"] is True
+    assert not scp.Optimize(warm_start=True).native_restart
+
+    fit.reset()
+
+    assert not fit.native_restart
+    assert fit.bounds_mode == "transform"
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "plain",
+        "typed",
+        "typed_overflow",
+        "typed_underflow",
+        "typed_sequence",
+        "bad_shape",
+    ],
+)
+def test_native_restart_skips_a_nonfinite_candidate(kind):
+    observation_scale, observation_unit = {
+        "typed_overflow": (1000.0, "mV"),
+        "typed_underflow": (0.001, "kV"),
+    }.get(kind, (1.0, "V"))
+
+    def curve(x, p=0.0):
+        if p > 0.1:
+            if kind == "typed_sequence":
+                return [np.longdouble(np.nan)] * x.size
+            if kind == "bad_shape":
+                return np.array([np.nan])
+            trial = {"typed_overflow": 1e307, "typed_underflow": 1e-322}
+            return np.full_like(x, trial.get(kind, np.nan))
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    model_options = {}
+    parameter_options = {}
+    dataset_options = {}
+    if kind != "plain":
+        coord.units = "s"
+        model_options = {
+            "input_units": {"x": "s", "p": "dimensionless"},
+            "output_unit": "V",
+        }
+        parameter_options = {
+            "unit": "dimensionless",
+            "backend_unit": "dimensionless",
+            "diagnostic_reference": 1.0 * scp.ur.dimensionless,
+        }
+        dataset_options = {"units": observation_unit}
+    data = scp.NDDataset(
+        observation_scale * (curve(coord.data, -2.0) + 1.0),
+        coordset=[coord],
+        **dataset_options,
+    )
+    model = scp.Model(curve, **model_options)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5, **parameter_options))
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", native_restart=True
+    )
+    if kind == "bad_shape":
+        with pytest.raises(ValueError, match="coordinate grid shape"):
+            fit.fit(data)
+        return
+    result = fit.fit(data).result
+
+    assert result.diagnostics["restart_status"] == "accepted"
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == pytest.approx(-2.0)
+    assert result.rss == pytest.approx(21.0 * observation_scale**2)
+
+
+@pytest.mark.parametrize(
+    "frontend,trial_output,budget",
+    [
+        ("python", None, 4),
+        ("common", None, 50),
+        ("python", 1e305, 4),
+        ("python", 1e305, 50),
+        ("python", 1e151, 50),
+    ],
+)
+@pytest.mark.parametrize("overflow", ["warn", "raise"])
+def test_native_restart_keeps_the_first_fit_after_nonfinite_calculations(
+    frontend, trial_output, budget, overflow
+):
+    def curve(x, p=0.0):
+        if p == 0.5:
+            return x
+        if trial_output is not None:
+            return np.full_like(x, trial_output if p > 0.5 else 0.0)
+        if abs(p) < 0.1:
+            return np.zeros_like(x)
+        return np.full_like(x, np.nan)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(2 * coord.data + 1.0, coordset=[coord])
+    if frontend == "python":
+        model = scp.Model(curve)
+        params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+        model_options = {"model": model, "params": params}
+    else:
+        model_options = {
+            "script": """COMMON:
+$ p: 0, -5, 5
+MODEL: peak
+shape: customline
+> p: p
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    with np.errstate(over=overflow):
+        fit = scp.Optimize(
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=budget,
+            **model_options,
+        ).fit(data)
+    result = fit.result
+
+    diagnostics = result.diagnostics
+    assert diagnostics["restart_status"] == "discarded"
+    assert diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert not diagnostics["success"]
+    assert diagnostics["restart_nfev"] == 1
+    assert diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"] == 4
+    np.testing.assert_array_equal(result.fitted.data, 0)
+    assert result.rss == pytest.approx(51.8)
+
+
+def test_native_restart_skips_unrepresentable_parameter_unit_conversions():
+    def curve(x, p=0.0):
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False, units="s")
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord], units="V")
+    model = scp.Model(curve, input_units={"x": "s", "p": "pm"}, output_unit="V")
+    params = model.make_params(
+        p=scp.Parameter(
+            0.0,
+            min=-1e300,
+            max=1e300,
+            unit="m",
+            backend_unit="m",
+            diagnostic_reference=1.0 * scp.ur.m,
+        )
+    )
+    result = (
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.rss == pytest.approx(144.2)
+
+
+def test_native_restart_preserves_user_numpy_errors_in_selection():
+    def curve(x, p=0.0):
+        if p > 0.1:
+            return np.exp(1000.0) * x
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+    optimize = scp.Optimize(
+        model=model, params=params, bounds_mode="native", native_restart=True
+    )
+
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError, match="overflow"):
+        optimize.fit(data)
+
+
+def test_native_restart_skips_nonfinite_common_sum_in_strict_numpy_mode():
+    def curve(x, p=0.0):
+        if p > 0.1:
+            return np.full_like(x, 1e308)
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    fit = scp.Optimize(
+        script="""COMMON:
+$ p: 0, -5, 5
+MODEL: first
+shape: customline
+> p: p
+MODEL: second
+shape: customline
+> p: p
+""",
+        usermodels={"customline": curve},
+        amplitude_mode="area",
+        bounds_mode="native",
+        native_restart=True,
+    )
+
+    with np.errstate(over="raise"):
+        result = fit.fit(data).result
+
+    assert result.diagnostics["restart_status"] == "accepted"
+    assert result.diagnostics["success"]
+    assert result.rss == pytest.approx(21.0)
+
+
+def test_native_restart_rejects_nonfinite_parameters_before_calling_the_model():
+    def curve(x, p=0.0):
+        assert np.isfinite(p)
+        scaled = p / 1e160
+        return np.full_like(x, 1e150 * (1 + scaled if scaled > 0.01 else 2.0))
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(coord.data, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e160, max=1e160))
+    result = (
+        scp.Optimize(
+            model=model,
+            params=params,
+            bounds_mode="native",
+            native_restart=True,
+            max_fun_calls=50,
+        )
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "discarded"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.rss == pytest.approx(8.4e301)
+
+
+@pytest.mark.parametrize("frontend", ["python", "common"])
+@pytest.mark.parametrize("expression", ["q*q", "q**2"])
+def test_native_restart_skips_unrepresentable_linked_parameters(frontend, expression):
+    def curve(x, p=0.0):
+        assert np.isfinite(p)
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    if frontend == "python":
+        model = scp.Model(curve)
+        params = model.make_params(p=scp.Parameter(expr=expression))
+        params.add("q", value=0.0, min=-1e160, max=1e160)
+        options = {"model": model, "params": params}
+    else:
+        options = {
+            "script": f"""COMMON:
+$ q: 0, -1e160, 1e160
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    result = (
+        scp.Optimize(bounds_mode="native", native_restart=True, **options)
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.rss == pytest.approx(144.2)
+
+
+@pytest.mark.parametrize("frontend", ["python", "common", "common_legacy"])
+def test_native_restart_checks_linked_values_before_resolving_dependents(frontend):
+    def curve(x, p=1.0):
+        assert np.isfinite(p)
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    if frontend == "python":
+        model = scp.Model(curve)
+        params = model.make_params(p=scp.Parameter(expr="(1/a)**(-0.5)"))
+        params.add("a", expr="1+q*q")
+        params.add("q", value=0.0, min=-1e160, max=1e160)
+        options = {"model": model, "params": params}
+    else:
+        expression = (
+            "1/(1/a)+sin(q)" if frontend == "common_legacy" else "(1/a)**(-0.5)"
+        )
+        options = {
+            "script": f"""COMMON:
+$ q: 0, -1e160, 1e160
+> a: 1+q*q
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    result = (
+        scp.Optimize(bounds_mode="native", native_restart=True, **options)
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["restart_status"] == "no_candidate"
+    assert result.diagnostics["termination_policy"] == "zero_initial_jacobian"
+    assert result.rss == pytest.approx(144.2)
+
+
+def test_native_restart_does_not_hide_a_linked_expression_domain_error():
+    def curve(x, p=0.0):
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(expr="1/(q-0.5)"))
+    params.add("q", value=0.0, min=-5, max=5)
+
+    with pytest.raises(ZeroDivisionError):
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        ).fit(data)
+
+
+@pytest.mark.parametrize("expression", ["1/(sin(q)-sin(0.5))", "log(0.1-q)+sin(q)"])
+def test_native_restart_preserves_strict_numpy_domains_in_common(expression):
+    def curve(x, p=0.0):
+        return np.zeros_like(x)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    fit = scp.Optimize(
+        script=f"""COMMON:
+$ q: 0, -5, 5
+MODEL: first
+shape: customline
+> p: {expression}
+""",
+        usermodels={"customline": curve},
+        amplitude_mode="area",
+        bounds_mode="native",
+        native_restart=True,
+    )
+
+    with (
+        np.errstate(divide="raise", invalid="raise"),
+        pytest.raises(FloatingPointError),
+    ):
+        fit.fit(data)
+
+
+def test_native_restart_does_not_change_a_nested_fit_inside_the_model():
+    def inner_curve(x, p=0.0):
+        return np.full_like(x, p)
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data + 1.0, coordset=[coord])
+    inner_model = scp.Model(inner_curve)
+    inner_params = inner_model.make_params(p=scp.Parameter(expr="1/(1+q*q)"))
+    inner_params.add("q", value=1e160, min=0.0, max=2e160)
+    inner = scp.Optimize(
+        model=inner_model, params=inner_params, bounds_mode="native", max_fun_calls=1
+    )
+    inner_rss = []
+
+    def curve(x, p=0.0):
+        if p == 0.5:
+            inner.fit(data)
+            inner_rss.append(inner.result.rss)
+        return p**2 * x
+
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-5, max=5))
+    result = (
+        scp.Optimize(
+            model=model, params=params, bounds_mode="native", native_restart=True
+        )
+        .fit(data)
+        .result
+    )
+
+    assert inner_rss
+    np.testing.assert_allclose(inner_rss, np.full(len(inner_rss), 144.2))
+    assert result.diagnostics["restart_status"] == "accepted"
+
+
+@pytest.mark.parametrize("stage", ["candidate", "jacobian"])
+@pytest.mark.parametrize("frontend", ["python", "common", "typed"])
+def test_native_restart_does_not_hide_an_error_from_a_nested_fit(stage, frontend):
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    if frontend == "typed":
+        coord.units = "s"
+    data = scp.NDDataset(
+        4 * coord.data + 1.0,
+        coordset=[coord],
+        units="V" if frontend == "typed" else None,
+    )
+
+    def inner_curve(x, p=0.0):
+        return np.full_like(x, np.nan)
+
+    inner_model = scp.Model(inner_curve)
+    inner = scp.Optimize(
+        model=inner_model, params=inner_model.make_params(), bounds_mode="native"
+    )
+
+    def curve(x, p=0.0):
+        if (stage == "candidate" and p == 0.5) or (
+            stage == "jacobian" and 0.5 < p < 0.51
+        ):
+            inner.fit(data)
+        return p**2 * x
+
+    if frontend == "common":
+        options = {
+            "script": """COMMON:
+$ p: 0, -5, 5
+MODEL: first
+shape: customline
+> p: p
+""",
+            "usermodels": {"customline": curve},
+            "amplitude_mode": "area",
+        }
+    elif frontend == "typed":
+        model = scp.Model(
+            curve, input_units={"x": "s", "p": "dimensionless"}, output_unit="V"
+        )
+        options = {
+            "model": model,
+            "params": model.make_params(
+                p=scp.Parameter(
+                    0.0,
+                    min=-5,
+                    max=5,
+                    unit="dimensionless",
+                    backend_unit="dimensionless",
+                    diagnostic_reference=1.0 * scp.ur.dimensionless,
+                )
+            ),
+        }
+    else:
+        model = scp.Model(curve)
+        options = {
+            "model": model,
+            "params": model.make_params(p=scp.Parameter(0.0, min=-5, max=5)),
+        }
+    fit = scp.Optimize(bounds_mode="native", native_restart=True, **options)
+
+    with pytest.raises(ValueError, match="Model functions must return a finite"):
+        fit.fit(data)

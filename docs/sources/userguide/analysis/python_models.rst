@@ -725,7 +725,7 @@ near an optimum. The evaluation budget is
 ``max_fun_calls`` or ``4 * max_iter``; exhausting it reports solver failure.
 Three-point differences and physical stationarity probes require additional
 model calls beyond the solver's ``nfev`` counter. Native mode may cost more
-than the historical route and does not restart an optimization automatically.
+than the historical route. Restart is disabled by default.
 
 The supplied initial configuration remains unchanged. As documented by
 `SciPy least_squares <https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html>`_,
@@ -742,6 +742,30 @@ first evaluated point and ``'zero_jacobian'`` at a later accepted point.
 The result retains that point, its residual and Jacobian, and the number of
 solver evaluations, including rejected trials. Physical stationarity and
 covariance are unavailable for this stop.
+
+Set ``native_restart=True`` together with ``bounds_mode='native'`` to allow a
+single retry after either zero-Jacobian failure. Up to eight candidate points
+are tried by moving one free coordinate within its finite solver bounds at a
+time, by 5% or 50% of its interval. A candidate with the same residual sum of
+squares (RSS) is eligible if local differences detect a finite, nonzero
+Jacobian column. Selection skips candidate evaluations outside the numerical
+range. The result retains the retry only if it improves the RSS beyond
+roundoff. A retry with unrepresentable numerical calculations is discarded.
+Solver success and uncertainty are evaluated for the retained result. The
+option applies to the estimator instance.
+
+The initial solve, candidate residual evaluations, sensitivity probes used
+to select a restart, and retry share the evaluation budget.
+``solver_nfev`` counts the two solver runs, including a discarded retry.
+``restart_probe_evaluations`` reports the additional selection probes and
+``restart_nfev`` is the part of ``solver_nfev`` spent on the retry. These counts
+accompany ``restart_status`` when restart is enabled. The status reports whether
+restart was unnecessary (``'not_needed'``), lacked budget
+(``'insufficient_budget'``), had no eligible starting point
+(``'no_candidate'``), or produced a result that was retained
+(``'accepted'``) or discarded (``'discarded'``). As with a single solve,
+the solver's own finite differences and the final stationarity diagnostic
+can require additional model calls.
 
 The backend suppresses only SciPy trust-region division warnings when the final
 residual is exactly zero. Warnings from the model remain visible. An early stop

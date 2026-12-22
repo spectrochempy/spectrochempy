@@ -64,8 +64,21 @@ def test_custom_model_keeps_legacy_arguments_and_height_normalization():
     class Plane:
         args = ["AMPL", "slope"]
 
-        def f(self, x, y, ampl, slope, *, offset, function, parameters):
-            return ampl * (function(x) + slope * y + offset + parameters)
+        def f(
+            self,
+            x,
+            y,
+            ampl,
+            slope,
+            *,
+            offset,
+            function,
+            parameters,
+            _handles_model_callback,
+        ):
+            return ampl * (
+                function(x) + slope * y + offset + parameters + _handles_model_callback
+            )
 
     class Parameters(dict):
         model = {"custom": "plane"}
@@ -80,8 +93,9 @@ def test_custom_model_keeps_legacy_arguments_and_height_normalization():
         offset=4,
         function=lambda x: x,
         parameters=0,
+        _handles_model_callback=1,
     )
-    raw = np.array([27.0, 36.0])
+    raw = np.array([30.0, 39.0])
     np.testing.assert_array_equal(actual, 3 * raw / raw.max())
 
 

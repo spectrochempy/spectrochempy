@@ -188,3 +188,92 @@ def test_native_zero_jacobian_after_step_counts_rejected_trial(
     np.testing.assert_array_equal(result.x, [center])
     np.testing.assert_array_equal(result.fun, [final_residual])
     np.testing.assert_array_equal(result.jac, [[0.0]])
+
+
+def test_native_restart_does_not_retry_a_constant_residual():
+    from spectrochempy.analysis.curvefitting import _fit_backend
+
+    result = _fit_backend._native_least_squares_with_restart(
+        lambda p: np.full_like(p, 3.0), [0.0], (-5.0, 5.0), max_nfev=50
+    )
+
+    assert result.termination_policy == "zero_initial_jacobian"
+    assert result.restart_status == "no_candidate"
+    assert result.restart_nfev == 0
+    assert result.restart_probe_evaluations == 6
+    assert result.nfev == 1
+    assert not result.success
+
+
+def test_native_restart_does_not_underflow_tolerance_in_strict_numpy_mode():
+    from spectrochempy.analysis.curvefitting import _fit_backend
+
+    with np.errstate(under="raise"):
+        result = _fit_backend._native_least_squares_with_restart(
+            lambda p: np.full_like(p, 1e-150), [0.0], (-5.0, 5.0), max_nfev=50
+        )
+
+    assert result.restart_status == "no_candidate"
+    assert result.termination_policy == "zero_initial_jacobian"
+
+
+def test_native_restart_discards_unrepresentable_bound_distances():
+    from spectrochempy.analysis.curvefitting import _fit_backend
+
+    def residual(p):
+        x = p[0] / 1e308
+        return np.array([1.0 + x if x > 0.01 else 2.0])
+
+    result = _fit_backend._native_least_squares_with_restart(
+        residual, [0.0], (-1.7e308, 1.7e308), max_nfev=50
+    )
+
+    assert result.restart_status == "discarded"
+    assert result.termination_policy == "zero_initial_jacobian"
+    np.testing.assert_array_equal(result.x, [0.0])
+    np.testing.assert_array_equal(result.fun, [2.0])
+
+
+@pytest.mark.parametrize("budget", [1, 3])
+def test_native_restart_preserves_first_result_without_rss_improvement(
+    monkeypatch, budget
+):
+    from scipy.optimize import OptimizeResult
+
+    from spectrochempy.analysis.curvefitting import _fit_backend
+
+    budgets = []
+
+    def solve(objective, initial, bounds, *, args, max_nfev, discard_nonfinite=False):
+        budgets.append(max_nfev)
+        if len(budgets) == 1:
+            assert not discard_nonfinite
+            return OptimizeResult(
+                x=np.array([0.0]),
+                fun=np.array([3.0]),
+                cost=4.5,
+                success=False,
+                nfev=1,
+                termination_policy="zero_jacobian",
+            )
+        assert discard_nonfinite
+        return OptimizeResult(x=initial, cost=4.5, success=True, nfev=1)
+
+    monkeypatch.setattr(_fit_backend, "_native_least_squares", solve)
+    result = _fit_backend._native_least_squares_with_restart(
+        lambda p: 3 - p**2, [0.0], (-5.0, 5.0), max_nfev=budget
+    )
+
+    assert result.termination_policy == "zero_jacobian"
+    assert not result.success
+    assert result.cost == 4.5
+    np.testing.assert_array_equal(result.x, [0.0])
+    if budget == 1:
+        assert budgets == [1]
+        assert result.restart_status == "insufficient_budget"
+        assert result.restart_nfev == result.restart_probe_evaluations == 0
+    else:
+        assert budgets == [3, 1]
+        assert result.restart_status == "discarded"
+        assert result.restart_nfev == result.restart_probe_evaluations == 1
+    assert result.nfev + result.restart_probe_evaluations == budget

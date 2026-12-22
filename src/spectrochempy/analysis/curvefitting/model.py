@@ -15,6 +15,10 @@ from spectrochempy.analysis.curvefitting._callable_units import _factor
 from spectrochempy.analysis.curvefitting._callable_units import _scalar
 from spectrochempy.analysis.curvefitting._callable_units import _unit
 from spectrochempy.analysis.curvefitting._expression_functions import _FUNCTIONS
+from spectrochempy.analysis.curvefitting._model_evaluation import _call_model_function
+from spectrochempy.analysis.curvefitting._model_evaluation import (
+    _UnrepresentableTrialError,
+)
 from spectrochempy.analysis.curvefitting._model_units import _diagnostic_reference
 from spectrochempy.analysis.curvefitting._model_units import _magnitude
 from spectrochempy.analysis.curvefitting._model_units import _model_contract
@@ -581,14 +585,17 @@ def _prepare_public_model(model, params):
         local_names = list(defaults)
 
         def adapter(x, *values, function=function):
-            values = np.asarray(function(x, *values))
+            values = np.asarray(_call_model_function(function, x, *values))
             if (
                 values.shape != x.shape
                 or not np.issubdtype(values.dtype, np.number)
                 or not np.isrealobj(values)
-                or not np.all(np.isfinite(values))
             ):
                 raise ValueError(
+                    "Model functions must return a finite real vector on the coordinate grid"
+                )
+            if not np.all(np.isfinite(values)):
+                raise _UnrepresentableTrialError(
                     "Model functions must return a finite real vector on the coordinate grid"
                 )
             return values
@@ -607,6 +614,8 @@ def _prepare_public_model(model, params):
             for argument, name in zip(arguments, local_names, strict=True)
         }
     spec, registry = _callable_models_spec(functions, definitions, common_params=common)
+    for entry in registry.values():
+        entry._handles_model_callback = True
     try:
         resolved = (
             (
