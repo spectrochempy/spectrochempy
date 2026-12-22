@@ -16,7 +16,8 @@ Bug Fixes
 ~~~~~~~~~
 
 - Native fitting now reports success when the initial solver evaluation has
-  an exactly zero residual, preserving the Jacobian for uncertainty diagnostics.
+  an exactly zero residual, preserving the Jacobian for uncertainty diagnostics
+  (:pr:`2203`).
 
 - Native fitting keeps finite-difference probes local for bounded parameters
   with large offsets, improving fits on narrow and wide offset intervals
