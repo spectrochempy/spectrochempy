@@ -26,6 +26,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- The documentation version selector now shows the full documentation version
+  next to the ``latest``, ``stable`` and ``prerelease`` channels. It keeps all
+  visible release choices and shortens legacy version names to numeric labels.
+
 - ``spectrochempy-iris`` reports the named kernel in
   ``iris_analysis_report`` when available (:pr:`2200`).
 
