@@ -244,5 +244,27 @@ def test_zero_fill_extends_large_integer_coordinates_exactly(direction):
     result = source.zf_size(size=8)
 
     expected = origin + direction * np.arange(8, dtype=np.int64)
-    np.testing.assert_array_equal(result.x._data, expected)
-    np.testing.assert_array_equal(result.x.data, expected)
+    np.testing.assert_array_equal(result.x._data, expected, strict=True)
+    np.testing.assert_array_equal(result.x.data, expected, strict=True)
+
+
+def test_zero_fill_extends_integer_coordinate_at_float_precision_boundary():
+    origin = 2**53
+    axis = np.array([origin - 6, origin - 3, origin], dtype=np.uint64)
+    source = NDDataset(np.arange(3.0), coordset=[Coord(axis, rounding=False)])
+
+    result = source.zf_size(size=4)
+
+    expected = np.array([origin - 6, origin - 3, origin, origin + 3], dtype=np.uint64)
+    np.testing.assert_array_equal(result.x._data, expected, strict=True)
+
+
+def test_zero_fill_rejects_overflowing_integer_coordinate():
+    last = np.iinfo(np.int64).max
+    axis = np.array([last - 20010, last - 10005, last], dtype=np.int64)
+    source = NDDataset(np.arange(3.0), coordset=[Coord(axis, rounding=False)])
+
+    with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+        source.zf_size(size=4)
+
+    np.testing.assert_array_equal(source.x._data, axis, strict=True)

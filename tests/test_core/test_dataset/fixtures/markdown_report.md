@@ -12,7 +12,7 @@
 
 #### Coordinates
 
-- `x` — Wavenumber; size: 3; unit: `cm⁻¹`; min 1.0; max 3.0
+- `x` — Wavenumber; size: 3; unit: `cm⁻¹`; min 1; max 3
 
 #### Selected metadata
 

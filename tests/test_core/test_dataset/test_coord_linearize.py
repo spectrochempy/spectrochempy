@@ -248,8 +248,8 @@ def test_large_integer_values_are_not_rewritten_by_linearization(rounding, rever
         values = values[::-1].copy()
     coord = Coord(values, dtype=np.int64, units="Hz", rounding=rounding)
 
-    np.testing.assert_array_equal(coord._data, values)
-    np.testing.assert_array_equal(coord.data, values)
+    np.testing.assert_array_equal(coord._data, values, strict=True)
+    np.testing.assert_array_equal(coord.data, values, strict=True)
     assert coord.linear
     assert np.sign(coord.spacing) == (-1 if reverse else 1)
     assert (coord._uniform_grid is not None) is not rounding
@@ -268,8 +268,8 @@ def test_large_integer_axis_native_roundtrip(tmp_path, rounding):
 
     restored = NDDataset.load(dataset.write(tmp_path / "large-int.scp"))
 
-    np.testing.assert_array_equal(restored.x._data, values)
-    np.testing.assert_array_equal(restored.x.data, values)
+    np.testing.assert_array_equal(restored.x._data, values, strict=True)
+    np.testing.assert_array_equal(restored.x.data, values, strict=True)
     assert restored.x.linear
     assert restored.x.spacing == 1.0 * restored.x.units
 
@@ -308,7 +308,7 @@ def test_approximately_uniform_integer_axis_keeps_values(values, rounding, rever
         values = values[::-1].copy()
     coord = Coord(values, rounding=rounding)
 
-    np.testing.assert_array_equal(coord.data, values)
+    np.testing.assert_array_equal(coord.data, values, strict=True)
     assert not coord.linear
     assert coord._uniform_grid is None
 
@@ -318,9 +318,19 @@ def test_large_unsigned_integer_values_are_preserved(rounding):
     values = np.uint64(2**53) + np.arange(5, dtype=np.uint64)
     coord = Coord(values, rounding=rounding)
 
-    np.testing.assert_array_equal(coord._data, values)
-    np.testing.assert_array_equal(coord.data, values)
+    np.testing.assert_array_equal(coord._data, values, strict=True)
+    np.testing.assert_array_equal(coord.data, values, strict=True)
     assert coord.linear
+
+
+def test_non_uniform_unsigned_axis_is_not_linear():
+    origin = np.uint64(2**53)
+    values = origin + np.array([0, 10000, 20002], dtype=np.uint64)
+    coord = Coord(values, rounding=False)
+
+    np.testing.assert_array_equal(coord._data, values, strict=True)
+    assert not coord.linear
+    assert coord._uniform_grid is None
 
 
 @pytest.mark.parametrize(
@@ -333,7 +343,7 @@ def test_large_unsigned_integer_values_are_preserved(rounding):
 def test_integer_bounds_are_preserved(values):
     coord = Coord(values, dtype=np.int64, rounding=False)
 
-    np.testing.assert_array_equal(coord._data, values)
+    np.testing.assert_array_equal(coord._data, values, strict=True)
     assert coord.linear
     assert np.sign(coord.spacing) == np.sign(values[-1] - values[0])
 

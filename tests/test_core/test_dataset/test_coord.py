@@ -39,7 +39,7 @@ def test_coord():
     # init with a list of values
     a = Coord([1, 2, 3], name="x")
     assert_array_equal(a.data, np.array([1, 2, 3]))
-    assert a.dtype == np.dtype(float)
+    assert a.dtype == np.dtype(np.int64)
     assert a.is_1d
     assert not a.is_descendant
     assert a.id is not None
