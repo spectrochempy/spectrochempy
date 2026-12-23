@@ -128,27 +128,75 @@ def _native_resolved_column(estimate, step, max_step):
 
 
 def _native_column(
-    objective, current, values, index, step, bounds, max_step, args, limit_sign
+    objective,
+    current,
+    values,
+    index,
+    step,
+    bounds,
+    max_step,
+    args,
+    limit_sign,
+    *,
+    flat_descent=None,
 ):
     value = values[index]
     lower, upper = bounds
     trial = values.copy()
+    local_probes = []
 
     def evaluate(probe):
         trial[index] = probe
         # A residual can be a view of the trial array reused by the next probe.
-        return np.array(objective(trial, *args), ndmin=1)
+        residual = np.array(objective(trial, *args), ndmin=1)
+        if flat_descent is not None and len(local_probes) < 2:
+            local_probes.append(residual)
+        return residual
 
     def estimate(probe_step):
         return _native_physical_column(
             evaluate, current, value, probe_step, lower, upper, limit_sign
         )
 
-    return _native_resolved_column(estimate, step, max_step)
+    column = _native_resolved_column(estimate, step, max_step)
+    if (
+        local_probes
+        and not np.any(column)
+        and _native_probe_lowers_cost(current, local_probes)
+    ):
+        flat_descent.append(index)
+    return column
+
+
+def _native_probe_lowers_cost(current, probes):
+    precision = np.finfo(float).eps
+    if np.issubdtype(current.dtype, np.inexact):
+        precision = max(precision, np.finfo(current.dtype).eps)
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        residual = current.astype(float, copy=False)
+        rss = np.dot(residual, residual)
+        if not np.isfinite(rss) or rss <= 0:
+            return False
+        threshold = rss - (16 * precision) * rss
+        for probe in probes:
+            residual = probe.astype(float, copy=False)
+            if np.dot(residual, residual) < threshold:
+                return True
+        return False
 
 
 def _native_physical_jacobian(
-    objective, values, steps, lower, upper, recenter, probe_step, args, *, current=None
+    objective,
+    values,
+    steps,
+    lower,
+    upper,
+    recenter,
+    probe_step,
+    args,
+    *,
+    current=None,
+    flat_descent=None,
 ):
     """Differentiate the residual without losing changes to physical rounding."""
     if current is None:
@@ -178,6 +226,7 @@ def _native_physical_jacobian(
             max_step,
             args,
             recenter[index],
+            flat_descent=flat_descent,
         )
     return jacobian
 
@@ -226,6 +275,7 @@ def _native_least_squares(
     evaluated_residual = None
     solver_evaluations = 0
     retry_scale = None
+    flat_descent = []
 
     def residual(values, *args):
         nonlocal evaluated_at, evaluated_residual, solver_evaluations
@@ -254,6 +304,7 @@ def _native_least_squares(
                 epsilon = max(epsilon, np.finfo(current.dtype).eps)
             step_factor = epsilon ** (1 / 3)
         steps = step_factor * np.maximum(1.0, np.abs(local))
+        flat_descent.clear()
         matrix = _native_physical_jacobian(
             objective,
             physical,
@@ -264,6 +315,7 @@ def _native_least_squares(
             probe_step,
             args,
             current=current,
+            flat_descent=flat_descent,
         )
         if discard_nonfinite:
             norms = np.linalg.norm(matrix, axis=0)
@@ -374,12 +426,22 @@ def _native_least_squares(
                 )
     if shifted:
         result.x = physical_values(result.x)
+    if result.success and flat_descent:
+        result.update(
+            status=-2,
+            success=False,
+            message="A local probe reduced the cost along a zero Jacobian column.",
+            termination_policy="partial_jacobian_descent",
+            flat_descent_columns=tuple(flat_descent),
+        )
     return result
 
 
-def _native_restart_candidates(values, lower, upper):
+def _native_restart_candidates(values, lower, upper, indices=None):
     """Displace one bounded coordinate at a time, keeping two local scales."""
     for index, (value, low, high) in enumerate(zip(values, lower, upper, strict=True)):
+        if indices is not None and index not in indices:
+            continue
         if not (np.isfinite(low) and np.isfinite(high)):
             continue
         value, low, high = map(float, (value, low, high))
@@ -442,7 +504,9 @@ def _native_restart_candidate(objective, first, bounds, args, available, toleran
 
     best = None
     best_cost = first.cost
-    for candidate in islice(_native_restart_candidates(first.x, lower, upper), 8):
+    indices = first.get("flat_descent_columns")
+    candidates = _native_restart_candidates(first.x, lower, upper, indices)
+    for candidate in islice(candidates, 8):
         if available - probes < 2:
             break
         residual = evaluate(candidate, *args)
@@ -452,7 +516,8 @@ def _native_restart_candidate(objective, first, bounds, args, available, toleran
         if cost < best_cost - tolerance:
             best, best_cost = candidate, cost
         elif (
-            best is None
+            indices is None
+            and best is None
             and abs(cost - first.cost) <= tolerance
             and informative(candidate, residual)
         ):
@@ -463,7 +528,7 @@ def _native_restart_candidate(objective, first, bounds, args, available, toleran
 def _native_least_squares_with_restart(
     objective, initial, bounds, *, args=(), max_nfev, model_callbacks=False
 ):
-    """Try one bounded restart after an all-zero Jacobian stops native TRF."""
+    """Try one bounded restart after a diagnosed flat direction."""
     first = _native_least_squares(
         objective, initial, bounds, args=args, max_nfev=max_nfev
     )
@@ -473,6 +538,7 @@ def _native_least_squares_with_restart(
     if first.get("termination_policy") not in (
         "zero_initial_jacobian",
         "zero_jacobian",
+        "partial_jacobian_descent",
     ) or not np.isfinite(first.cost):
         return first
 

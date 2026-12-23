@@ -692,6 +692,48 @@ def test_native_zero_initial_gradient_with_informative_jacobian(mixed):
         assert fit.result.rss == coord.size
 
 
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("intercept", [-4.0, 4.0])
+def test_native_partial_jacobian_checks_descent_in_flat_column(restart, intercept):
+    def curve(x, p=0.0, q=0.0):
+        return p**2 + q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(intercept + 2 * coord.data, coordset=[coord])
+    model = scp.Model(curve)
+    initial = scp.Parameter(0.0, min=-5, max=5)
+    fit = scp.Optimize(
+        model=model,
+        params=model.make_params(p=initial, q=initial),
+        bounds_mode="native",
+        native_restart=restart,
+        max_fun_calls=100,
+    ).fit(data)
+
+    result = fit.result
+    diagnostics = result.diagnostics
+    assert result.fitted_parameters["q"] == pytest.approx(2, abs=1e-6)
+    if intercept < 0:
+        assert diagnostics["success"]
+        assert result.fitted_parameters["p"] == 0
+        assert result.rss == pytest.approx(336)
+        if restart:
+            assert diagnostics["restart_status"] == "not_needed"
+    elif restart:
+        assert diagnostics["success"]
+        assert diagnostics["restart_status"] == "accepted"
+        used = diagnostics["solver_nfev"] + diagnostics["restart_probe_evaluations"]
+        assert used <= 100
+        assert abs(result.fitted_parameters["p"]) == pytest.approx(2)
+        assert result.rss < 1e-18
+    else:
+        assert not diagnostics["success"]
+        assert diagnostics["termination_policy"] == "partial_jacobian_descent"
+        assert diagnostics["physical_stationarity_status"] == "unavailable"
+        assert result.covariance is None
+        assert result.rss == pytest.approx(336)
+
+
 @pytest.mark.parametrize("side", [-1.0, 1.0])
 def test_native_reports_flat_initial_jacobian_at_a_bound(side):
     lower, upper = sorted((0.0, side * 5.0))

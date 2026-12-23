@@ -1057,7 +1057,7 @@ class Optimize(DecompositionAnalysis):
     # ----------------------------------------------------------------------------------
     native_restart = tr.Bool(
         default_value=False,
-        help="Try one bounded restart after native TRF stops with a zero Jacobian.",
+        help="Try one bounded restart after native TRF stops on a flat direction.",
     )
     usermodels = tr.Dict(default_value={}, help="User defined models.")
     fp = tr.Instance(FitParameters, allow_none=True)
@@ -1198,9 +1198,10 @@ class Optimize(DecompositionAnalysis):
             ND peaks, grid callbacks and named curves retain their own policy
             and reject this option when it is set to 'native'.
         native_restart : bool, optional
-            Opt in to one bounded restart after a zero-Jacobian failure in
-            native mode. The first solve, candidate probes and retry share
-            the solver evaluation budget. Defaults to False for each estimator.
+            Opt in to one bounded restart in native mode after a zero-Jacobian
+            failure or when a local probe finds descent along a flat direction.
+            The first solve, candidate probes and retry share the solver
+            evaluation budget. Defaults to False for each estimator.
         **kwargs : dict
             Additional keyword arguments.
         """
@@ -3498,7 +3499,11 @@ def _optimize(
         return func(trial, args[0])
 
     termination_policy = solver_meta.get("termination_policy")
-    if termination_policy in ("zero_initial_jacobian", "zero_jacobian"):
+    if termination_policy in (
+        "zero_initial_jacobian",
+        "zero_jacobian",
+        "partial_jacobian_descent",
+    ):
         diagnostic = {
             "physical_stationarity_status": "unavailable",
             "physical_stationarity_reason": termination_policy,

@@ -743,12 +743,21 @@ The result retains that point, its residual and Jacobian, and the number of
 solver evaluations, including rejected trials. Physical stationarity and
 covariance are unavailable for this stop.
 
+A step-size stop reports failure with
+``termination_policy='partial_jacobian_descent'`` if a local
+finite-difference probe along a zero Jacobian column lowers the residual sum
+of squares (RSS) beyond roundoff. This check reuses the solver's probes. The
+final parameters and residual are retained, and physical stationarity and
+covariance are unavailable for this stop.
+
 Set ``native_restart=True`` together with ``bounds_mode='native'`` to allow a
-single retry after either zero-Jacobian failure. Up to eight candidate points
+single retry after any of these failures. Up to eight candidate points
 are tried by moving one free coordinate within its finite solver bounds at a
-time, by 5% or 50% of its interval. A candidate with the same residual sum of
-squares (RSS) is eligible if local differences detect a finite, nonzero
-Jacobian column. Selection skips candidate evaluations outside the numerical
+time, by 5% or 50% of its interval. After a partial-Jacobian stop, candidates
+must move a coordinate where a probe found descent and reduce the RSS.
+After an entirely zero Jacobian, a candidate with the same RSS is eligible
+if local differences detect a finite, nonzero Jacobian column.
+Selection skips candidate evaluations outside the numerical
 range. The result retains the retry only if it improves the RSS beyond
 roundoff. A retry with unrepresentable numerical calculations is discarded.
 Solver success and uncertainty are evaluated for the retained result. The
