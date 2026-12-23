@@ -32,7 +32,7 @@ Bug Fixes
 
 - Native fitting reports an unsuccessful stop when a local probe finds a
   lower residual along a zero Jacobian column. An opt-in bounded restart can
-  retry from a better point along that coordinate.
+  retry from a better point along that coordinate (:pr:`2209`).
 
 - ``Coord`` keeps signed integer coordinate values when the ``float64``
   linear grid cannot represent them exactly. Exactly uniform integer axes
