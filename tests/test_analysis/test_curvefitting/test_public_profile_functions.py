@@ -239,3 +239,15 @@ def test_legacy_profile_accepts_vector_positions_on_integer_axis():
         expected = scp.gaussian(values.astype(float), 1, values.astype(float), 2)
 
     np.testing.assert_array_equal(actual, expected)
+
+
+def test_vector_positions_on_large_integer_axis_keep_exact_distances():
+    x = np.array([2**53 + 1, 2**53 + 3, 2**53 + 5], dtype=np.int64)
+    positions = np.array([2**53, 2**53 + 2, 2**53 + 4], dtype=np.int64)
+
+    with pytest.warns(DeprecationWarning):
+        actual = scp.gaussian(scp.Coord(x), 1.0, positions, 2.0).data
+    with pytest.warns(DeprecationWarning):
+        reference = scp.gaussian(scp.Coord(x), 1.0, positions[1], 2.0).data
+
+    np.testing.assert_array_equal(actual, np.full(3, reference[1]))

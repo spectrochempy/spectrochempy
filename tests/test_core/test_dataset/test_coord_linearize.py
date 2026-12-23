@@ -385,6 +385,16 @@ def test_non_uniform_unsigned_float_storage_survives_unit_conversion(units, fact
     np.testing.assert_allclose(inplace._data, expected, rtol=1e-15)
 
 
+def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
+    dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
+
+    dataset.x.ito("ms")
+
+    assert dataset.x.linear
+    np.testing.assert_array_equal(dataset.x._data, [0.0, 1000.0, 2000.0], strict=True)
+    assert dataset.zf_size(size=6).shape == (6,)
+
+
 @pytest.mark.parametrize(
     "values",
     [

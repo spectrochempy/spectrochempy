@@ -108,7 +108,11 @@ def make_units_compatibility(func):
                 x = _axis_offsets(x, origin)
                 newargs[index] = position - origin
             else:
-                x = x.astype(float)
+                origin = int(x[0])
+                x = _axis_offsets(x, origin)
+                newargs[index] = (np.asarray(position, dtype=object) - origin).astype(
+                    float
+                )
 
         ampl_units = None
         if hasattr(newargs[0], "units"):

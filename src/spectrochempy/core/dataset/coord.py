@@ -492,6 +492,19 @@ class Coord(NDMath, NDArray):
         new = super().to(other, force=force)
 
         source_uniform = self._has_uniform_grid()
+        integer_provenance = (
+            self._keep_integer_storage or self._integer_float_grid is not None
+        )
+        if (
+            not source_uniform
+            and integer_provenance
+            and self.has_data
+            and self.size >= 3
+        ):
+            intervals = np.diff(
+                self._data.astype(object if self.dtype.kind in "iu" else np.int64)
+            )
+            source_uniform = bool(np.all(intervals == intervals[0]))
         uniform = source_uniform and np.array_equal(self._data, new._data)
         if (
             source_uniform
