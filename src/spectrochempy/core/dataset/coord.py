@@ -1186,18 +1186,25 @@ class Coord(NDMath, NDArray):
             step = differences[0]
             self._linear = bool(np.all(differences == step))
             if (
-                self._linear
-                and not integer_float_grid
+                not integer_float_grid
                 and self._dtype is None
                 and not self._keep_integer_storage
             ):
-                first, last = int(data[0]), int(data[-1])
-                # Keep the ordinary floating representation only when integer
-                # precision is safe for the grid and a neighboring sample in
-                # either direction. A later extension checks its full range.
-                if max(abs(first - step), abs(last + step), abs(last - first)) <= 2**53:
+                if self._linear:
+                    first, last = int(data[0]), int(data[-1])
+                    # Keep the ordinary floating representation only when integer
+                    # precision is safe for the grid and a neighboring sample in
+                    # either direction. A later extension checks its full range.
+                    if (
+                        max(abs(first - step), abs(last + step), abs(last - first))
+                        <= 2**53
+                    ):
+                        self._data = data.astype(float)
+                        self._remember_integer_float_grid()
+                elif data.dtype.kind == "u" and int(data.max()) <= 2**53:
+                    # Unsigned arithmetic wraps and fractional assignment
+                    # truncates: ordinary unsigned samples use float storage.
                     self._data = data.astype(float)
-                    self._remember_integer_float_grid()
             self._keep_integer_storage = self.dtype.kind in "iu"
             if self._linear and not self._rounding:
                 self._remember_uniform_grid()
