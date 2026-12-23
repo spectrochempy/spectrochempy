@@ -362,6 +362,81 @@ def test_native_shifted_probes_preserve_physical_covariance():
     )
 
 
+@pytest.mark.parametrize("q_lower", [None, 1e12 - 1], ids=["free", "semibounded"])
+def test_native_large_offset_mixed_fit_does_not_stop_early(q_lower):
+    offset = 1e12
+
+    def line(x, p=offset + 1, q=offset):
+        return (p - offset) * x + (q - offset)
+
+    coord = scp.Coord.linspace(0, 3, 4, rounding=False)
+    data = scp.NDDataset(3.5 * coord.data + 2, coordset=[coord])
+    model = scp.Model(line)
+    params = model.make_params(
+        p=scp.Parameter(offset + 1, min=offset, max=offset + 4),
+        q=scp.Parameter(offset, min=q_lower),
+    )
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", max_fun_calls=100
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert np.finfo(float).eps < result.diagnostics["solver_xtol"] < 1e-12
+    assert result.diagnostics["physical_stationarity_status"] == "satisfied"
+    assert result.fitted_parameters["p"] == offset + 3.5
+    assert result.fitted_parameters["q"] == offset + 2
+    assert result.rss == 0
+
+
+def test_native_large_offset_fit_reaches_active_bound():
+    offset = 1e12
+
+    def line(x, p=offset + 1):
+        return (p - offset) * x
+
+    coord = scp.Coord.linspace(0, 3, 4, rounding=False)
+    data = scp.NDDataset(5 * coord.data, coordset=[coord])
+    model = scp.Model(line)
+    upper = offset + 4
+    params = model.make_params(p=scp.Parameter(offset + 1, min=offset, max=upper))
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert np.nextafter(upper, offset) <= result.fitted_parameters["p"] <= upper
+    assert 14 <= result.rss <= 14 * (1 + np.spacing(upper)) ** 2
+
+
+@pytest.mark.parametrize("start_ulps", [0, 1, 4])
+def test_native_large_offset_four_ulp_covariance(start_ulps):
+    offset = 1e12
+    ulp = np.spacing(offset)
+
+    def line(x, p=offset + ulp):
+        return (p - offset) * x
+
+    coord = scp.Coord.linspace(0, 3, 4, rounding=False)
+    x = coord.data
+    noise = ulp / 8 * np.array([1.0, -2.0, 1.0, 0.0])
+    data = scp.NDDataset(2 * ulp * x + noise, coordset=[coord])
+    model = scp.Model(line)
+    params = model.make_params(
+        p=scp.Parameter(offset + start_ulps * ulp, min=offset, max=offset + 4 * ulp)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset + 2 * ulp
+    assert result.rss == np.dot(noise, noise)
+    np.testing.assert_array_equal(fit.jacobian[:, 0], -x)
+    expected_covariance = np.dot(noise, noise) / (coord.size - 1) / np.dot(x, x)
+    np.testing.assert_allclose(
+        result.covariance, [[expected_covariance]], rtol=1e-12, atol=0
+    )
+
+
 @pytest.mark.parametrize(("level", "noisy"), [(2e10, True), (1e12, False)])
 def test_native_probes_resolve_changes_in_large_model_values(level, noisy):
     offset = 1e8

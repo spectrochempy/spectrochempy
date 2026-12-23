@@ -717,12 +717,15 @@ With linear declarations, native mode optimizes physical free magnitudes;
 log declarations use the solver coordinates described above. Both use bounded
 TRF, three-point finite differences and ``x_scale='jac'``. The policy sets
 ``ftol=None``, ``gtol=None``
-and ``xtol=1e-12``: cost-change and absolute scaled-gradient stopping are disabled
+and normally ``xtol=1e-12``: cost-change and absolute scaled-gradient stopping are disabled
 because either can produce premature stops after endpoint initialization,
 including small-signal fits. Relative step-size stopping remains enabled so
 finite-difference gradient noise need not consume the entire evaluation budget
 near an optimum. The evaluation budget is
 ``max_fun_calls`` or ``4 * max_iter``; exhausting it reports solver failure.
+For large offsets on bounded coordinates that cannot be recentered, the solver
+reduces ``xtol`` according to the interval and the initial solver scale, with a
+floor above machine epsilon. The effective value is reported as ``solver_xtol``.
 Three-point differences and physical stationarity probes require additional
 model calls beyond the solver's ``nfev`` counter. Native mode may cost more
 than the historical route. Restart is disabled by default.

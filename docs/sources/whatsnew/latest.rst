@@ -22,6 +22,10 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- Native fitting scales its step-size tolerance for large offsets on bounded
+  coordinates that cannot be recentered, avoiding premature stops in mixed
+  fits with a free or semi-bounded companion.
+
 - Native fitting reports an unsuccessful stop when a local probe finds a
   lower residual along a zero Jacobian column. An opt-in bounded restart can
   retry from a better point along that coordinate (:pr:`2209`).

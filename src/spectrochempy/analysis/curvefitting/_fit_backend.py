@@ -261,9 +261,8 @@ def _native_least_squares(
         local_bounds = (np.abs(lower - initial) <= magnitude / 2) & (
             np.abs(upper - initial) <= magnitude / 2
         )
-    recenter = (
-        local_bounds & (magnitude * probe_step > 1.0) & (8 * spacing <= probe_step)
-    )
+    large_local = local_bounds & (magnitude * probe_step > 1.0)
+    recenter = large_local & (8 * spacing <= probe_step)
     # Seed the trust region on the scale of the interval. A unit start can
     # leave every trial below the model's resolution inside a wide interval.
     with np.errstate(over="ignore", invalid="ignore"):
@@ -278,6 +277,14 @@ def _native_least_squares(
     solver_initial = np.where(recenter, interior, initial) - origin
     solver_lower, solver_upper = lower - origin, upper - origin
     shifted = np.any(recenter)
+    xtol = 1e-12
+    unshifted_local = large_local & ~recenter
+    if np.any(unshifted_local):
+        scale = np.max(np.abs(solver_initial))
+        local_scale = max(1.0, np.min(interval[unshifted_local]))
+        if np.isfinite(scale) and scale > local_scale:
+            with np.errstate(under="ignore"):
+                xtol = max(2 * np.finfo(float).eps, xtol * (local_scale / scale))
 
     def physical_values(values):
         return np.clip(values + origin, lower, upper) if shifted else values
@@ -381,6 +388,7 @@ def _native_least_squares(
                     jac=matrix,
                     optimality=0.0,
                     nfev=solver_evaluations,
+                    solver_xtol=xtol,
                     status=1 if exact_start else -2,
                     success=bool(exact_start),
                     message=message,
@@ -402,7 +410,7 @@ def _native_least_squares(
                 jac=jacobian,
                 x_scale="jac",
                 ftol=None,
-                xtol=1e-12,
+                xtol=xtol,
                 gtol=None,
                 max_nfev=max_nfev,
             )
@@ -437,6 +445,7 @@ def _native_least_squares(
                 )
     if shifted:
         result.x = physical_values(result.x)
+    result.solver_xtol = xtol
     if result.success and flat_descent:
         result.update(
             status=-2,

@@ -1192,9 +1192,11 @@ class Optimize(DecompositionAnalysis):
             The default preserves historical 1D transformed coordinates.
             Native mode uses bounded TRF in physical coordinates for 1D
             least_squares/leastsq only, accepting inclusive endpoint starts.
-            It disables cost-change and gradient termination, uses xtol=1e-12,
-            three-point differences and Jacobian scaling. SciPy may adjust a
-            supplied endpoint internally to obtain a strictly feasible iterate.
+            It disables cost-change and gradient termination and uses three-point
+            differences and Jacobian scaling. Its usual xtol of 1e-12 is reduced
+            for large offsets on bounded coordinates that cannot be recentered.
+            SciPy may adjust a supplied endpoint internally to obtain a strictly
+            feasible iterate.
             ND peaks, grid callbacks and named curves retain their own policy
             and reject this option when it is set to 'native'.
         native_restart : bool, optional
@@ -3439,7 +3441,7 @@ def _optimize(
             solver_method="trf",
             termination_policy=getattr(result, "termination_policy", "step"),
             solver_gtol=None,
-            solver_xtol=1e-12,
+            solver_xtol=getattr(result, "solver_xtol", 1e-12),
             solver_optimality=float(result.optimality),
             solver_nfev=int(result.nfev),
             solver_max_nfev=maxfun,
