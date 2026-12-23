@@ -30,9 +30,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
-- ``Coord`` no longer rewrites integer coordinate values through an inexact
-  ``float64`` linear grid: values that are not exactly representable are kept
-  as provided (:pr:`2208`).
+- ``Coord`` keeps integer coordinate values when the ``float64`` linear grid
+  cannot represent them exactly. Exactly uniform integer axes remain linear,
+  while approximately uniform ones are no longer silently rewritten
+  (:pr:`2208`).
 
 - One-dimensional PLS predictions now keep the target observation dimension
   when the prediction input has no coordinate set, so univariate

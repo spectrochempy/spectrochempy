@@ -240,15 +240,43 @@ def test_integer_coordinate_geometry(dtype, reverse, rounding, values, linear):
 
 
 @pytest.mark.parametrize("rounding", [False, True])
-def test_large_integer_values_are_not_rewritten_by_linearization(rounding):
+@pytest.mark.parametrize("reverse", [False, True])
+def test_large_integer_values_are_not_rewritten_by_linearization(rounding, reverse):
     origin = 2**53
     values = origin + np.arange(-4, 7)
+    if reverse:
+        values = values[::-1].copy()
     coord = Coord(values, dtype=np.int64, units="Hz", rounding=rounding)
 
     np.testing.assert_array_equal(coord._data, values)
     np.testing.assert_array_equal(coord.data, values)
-    assert np.all(np.diff(coord._data) == 1)
-    assert coord.spacing == 1.0 * coord.units
+    assert coord.linear
+    np.testing.assert_array_equal(np.abs(np.diff(coord._data)), 1)
+    assert abs(coord.spacing) == 1.0 * coord.units
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_large_integer_axis_native_roundtrip(tmp_path, rounding):
+    origin = 2**53
+    values = origin + np.arange(-4, 7)
+    dataset = NDDataset(
+        np.ones(values.size),
+        coordset=[Coord(values, dtype=np.int64, units="Hz", rounding=rounding)],
+    )
+
+    restored = NDDataset.load(dataset.write(tmp_path / "large-int.scp"))
+
+    np.testing.assert_array_equal(restored.x._data, values)
+    assert restored.x.linear
+    assert restored.x.spacing == 1.0 * restored.x.units
+
+
+def test_approximately_uniform_integer_axis_keeps_values():
+    values = np.array([0, 1000, 2001, 3001], dtype=np.int64)
+    coord = Coord(values, rounding=False)
+
+    np.testing.assert_array_equal(coord.data, values)
+    assert not coord.linear
 
 
 @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])

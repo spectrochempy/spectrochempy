@@ -1095,9 +1095,18 @@ class Coord(NDMath, NDArray):
                 np.asarray(linear_data, dtype=object),
                 np.asarray(data, dtype=object),
             ):
-                # float64 cannot represent every integer exactly, so keep the
-                # original values instead of a lossy uniform grid.
-                self._linear = False
+                # float64 cannot represent every integer exactly: keep the
+                # original values, and only report linearity when the integer
+                # axis is exactly uniform.
+                differences = np.diff(np.asarray(data, dtype=object))
+                if differences.size and np.all(differences == differences[0]):
+                    self._data = data
+                    if not self._rounding:
+                        self._remember_uniform_grid()
+                    self._linear = True
+                else:
+                    self._uniform_grid = None
+                    self._linear = False
                 return
             self._data = linear_data
             if not self._rounding:
