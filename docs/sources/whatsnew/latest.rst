@@ -22,6 +22,11 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- ``Coord`` keeps signed integer coordinate values when the ``float64``
+  linear grid cannot represent them exactly. Exactly uniform integer axes
+  remain linear, while approximately uniform ones are no longer silently
+  rewritten (:pr:`2208`).
+
 - One-dimensional PLS predictions now keep the target observation dimension
   when the prediction input has no coordinate set, so univariate
   ``cross_validate`` and ``Pipeline.evaluate`` no longer reject the prediction
