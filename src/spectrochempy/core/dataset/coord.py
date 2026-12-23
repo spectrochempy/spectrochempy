@@ -511,17 +511,28 @@ class Coord(NDMath, NDArray):
                 np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
             )
 
-        unchanged_integer_grid = (
-            (self._keep_integer_storage or self._integer_float_grid is not None)
-            and self.has_data
-            and new.has_data
-            and self.dtype == new.dtype
-            and np.array_equal(self._data, new._data)
+        integer_provenance = (
+            self._keep_integer_storage or self._integer_float_grid is not None
         )
         if uniform:
             new._remember_uniform_grid()
             new._linear = True
-        elif not unchanged_integer_grid:
+        elif integer_provenance:
+            # A unit conversion is affine: an exact non-uniform integer axis
+            # keeps its exact values and stays non-linear instead of being
+            # re-linearized by the spacing tolerance.
+            new._uniform_grid = None
+            new._linear = False
+            new._keep_integer_storage = new.dtype.kind in "iu"
+            new._integer_float_grid = None
+            if (
+                new.dtype.kind == "f"
+                and new.has_data
+                and np.all(np.abs(new._data) <= 2**53)
+                and np.all(new._data == np.trunc(new._data))
+            ):
+                new._remember_integer_float_grid()
+        else:
             new.data = new._data  # Reclassify nonlinear conversions.
         if inplace:
             self._data = new._data

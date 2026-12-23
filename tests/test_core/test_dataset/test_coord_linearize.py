@@ -371,6 +371,20 @@ def test_non_uniform_unsigned_float_storage_survives_reconstruction():
     assert not reassigned.linear
 
 
+@pytest.mark.parametrize(("units", "factor"), [("ms", 1000.0), ("min", 1 / 60)])
+def test_non_uniform_unsigned_float_storage_survives_unit_conversion(units, factor):
+    expected = np.array([0.0, 1000.0, 2001.0]) * factor
+    converted = Coord(np.array([0, 1000, 2001], dtype=np.uint16), units="s").to(units)
+
+    assert not converted.linear
+    np.testing.assert_allclose(converted._data, expected, rtol=1e-15)
+
+    inplace = Coord(np.array([0, 1000, 2001], dtype=np.uint16), units="s")
+    inplace.ito(units)
+    assert not inplace.linear
+    np.testing.assert_allclose(inplace._data, expected, rtol=1e-15)
+
+
 @pytest.mark.parametrize(
     "values",
     [
