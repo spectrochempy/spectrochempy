@@ -746,9 +746,11 @@ covariance are unavailable for this stop.
 A step-size stop reports failure with
 ``termination_policy='partial_jacobian_descent'`` if a local
 finite-difference probe along a zero Jacobian column lowers the residual sum
-of squares (RSS) beyond roundoff. This check reuses the solver's probes. The
-final parameters and residual are retained, and physical stationarity and
-covariance are unavailable for this stop.
+of squares (RSS) beyond roundoff. This check reuses the first stencil with
+distinct residuals whose step is at most 64 times the initial stencil step.
+Wider probes may still help resolve the derivative. The final parameters and
+residual are retained, and physical stationarity and covariance are unavailable
+for this stop.
 
 Set ``native_restart=True`` together with ``bounds_mode='native'`` to allow a
 single retry after any of these failures. Up to eight candidate points

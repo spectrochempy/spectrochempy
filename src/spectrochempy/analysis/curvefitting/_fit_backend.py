@@ -145,17 +145,21 @@ def _native_column(
     trial = values.copy()
     stencil_probes = []
     local_probes = ()
+    collect_probes = False
 
     def evaluate(probe):
         trial[index] = probe
         # A residual can be a view of the trial array reused by the next probe.
         residual = np.array(objective(trial, *args), ndmin=1)
-        if flat_descent is not None and not local_probes:
+        if collect_probes:
             stencil_probes.append(residual)
         return residual
 
     def estimate(probe_step):
-        nonlocal local_probes
+        nonlocal collect_probes, local_probes
+        collect_probes = (
+            flat_descent is not None and not local_probes and probe_step <= 64 * step
+        )
         column = _native_physical_column(
             evaluate, current, value, probe_step, lower, upper, limit_sign
         )

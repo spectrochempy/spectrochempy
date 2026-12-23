@@ -739,6 +739,37 @@ def test_native_partial_jacobian_checks_descent_in_flat_column(
         assert result.rss == pytest.approx(336)
 
 
+@pytest.mark.parametrize("restart", [False, True])
+def test_native_partial_jacobian_ignores_descent_beyond_the_local_stencil(restart):
+    offset = 1e8
+
+    def curve(x, p=offset, q=0.0):
+        return offset + max(0, abs(p - offset) - 3) ** 2 + q * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(offset + 4 + 2 * coord.data, coordset=[coord])
+    model = scp.Model(curve)
+    fit = scp.Optimize(
+        model=model,
+        params=model.make_params(
+            p=scp.Parameter(offset, min=offset - 5, max=offset + 5),
+            q=scp.Parameter(0.0, min=-5, max=5),
+        ),
+        bounds_mode="native",
+        native_restart=restart,
+        max_fun_calls=100,
+    ).fit(data)
+
+    result = fit.result
+    assert result.diagnostics["success"]
+    assert result.diagnostics["termination_policy"] == "step"
+    assert result.fitted_parameters["p"] == offset
+    assert result.fitted_parameters["q"] == pytest.approx(2, abs=1e-6)
+    assert result.rss == pytest.approx(336)
+    if restart:
+        assert result.diagnostics["restart_status"] == "not_needed"
+
+
 @pytest.mark.parametrize("side", [-1.0, 1.0])
 def test_native_reports_flat_initial_jacobian_at_a_bound(side):
     lower, upper = sorted((0.0, side * 5.0))
