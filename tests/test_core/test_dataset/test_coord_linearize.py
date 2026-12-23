@@ -272,28 +272,36 @@ def test_large_integer_axis_native_roundtrip(tmp_path, rounding):
     assert restored.x.spacing == 1.0 * restored.x.units
 
 
-def test_uniform_integer_axis_with_large_step_stays_linear():
-    values = 2**53 + 3 * np.arange(5, dtype=np.int64)
+@pytest.mark.parametrize("step", [3, 10005])
+def test_uniform_integer_axis_with_large_step_stays_linear(step):
+    values = 2**53 + step * np.arange(5, dtype=np.int64)
     coord = Coord(values, dtype=np.int64, rounding=False)
 
     np.testing.assert_array_equal(coord._data, values)
     assert coord.linear
-    assert coord.spacing == 3.0
+    assert coord.spacing == step * 1.0
 
 
 @pytest.mark.parametrize("rounding", [False, True])
-def test_rounding_does_not_make_uniform_integer_axis_non_linear(rounding):
-    values = np.array([0, 10005, 20010, 30015], dtype=np.int64)
-    coord = Coord(values, rounding=rounding)
+def test_rounding_does_not_rewrite_uniform_integer_axis(rounding):
+    origin = 2**53 + 1
+    values = origin + 10010 * np.arange(3, dtype=np.int64)
+    coord = Coord(values, dtype=np.int64, rounding=rounding)
 
     np.testing.assert_array_equal(coord._data, values)
     assert coord.linear
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([0, 1000, 2001, 3001], dtype=np.int64),
+        np.array([0, 10000, 20001, 30001], dtype=np.int64),
+    ],
+)
 @pytest.mark.parametrize("rounding", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
-def test_approximately_uniform_integer_axis_keeps_values(rounding, reverse):
-    values = np.array([0, 1000, 2001, 3001], dtype=np.int64)
+def test_approximately_uniform_integer_axis_keeps_values(values, rounding, reverse):
     if reverse:
         values = values[::-1].copy()
     coord = Coord(values, rounding=rounding)

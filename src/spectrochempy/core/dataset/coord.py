@@ -1092,9 +1092,9 @@ class Coord(NDMath, NDArray):
                 nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
                 data = np.around(data, nd)
             linear_data = np.linspace(data[0], data[-1], data.size)
-            if data.dtype.kind == "i" and not np.array_equal(
+            if source.dtype.kind == "i" and not np.array_equal(
                 np.asarray(linear_data, dtype=object),
-                np.asarray(data, dtype=object),
+                np.asarray(source, dtype=object),
             ):
                 # float64 cannot represent every integer exactly: keep the
                 # original values, and only report linearity when the integer
