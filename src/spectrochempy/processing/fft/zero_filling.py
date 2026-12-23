@@ -135,8 +135,27 @@ def _extended_coord_values(coord, size):
     if coord.size < 2:
         raise ValueError("Zero filling requires at least two coordinate samples.")
     step = (values[-1].item() - values[0].item()) / (coord.size - 1)
-    with np.errstate(over="ignore", invalid="ignore"):
-        extension = values[-1] + np.arange(1, size - coord.size + 1) * step
+    count = size - coord.size
+    extension = None
+    if values.dtype.kind in "iu":
+        span = int(values[-1]) - int(values[0])
+        intervals = coord.size - 1
+        if span % intervals == 0:
+            integer_step = span // intervals
+            differences = np.diff(np.asarray(values, dtype=object))
+            if np.all(differences == integer_step):
+                limits = np.iinfo(values.dtype)
+                candidates = [
+                    int(values[-1]) + index * integer_step
+                    for index in range(1, count + 1)
+                ]
+                if all(
+                    limits.min <= candidate <= limits.max for candidate in candidates
+                ):
+                    extension = np.asarray(candidates, dtype=values.dtype)
+    if extension is None:
+        with np.errstate(over="ignore", invalid="ignore"):
+            extension = values[-1] + np.arange(1, count + 1) * step
     result = np.concatenate((values, extension))
     tail = result[coord.size - 1 :]
     ordered = np.greater if step > 0 else np.less

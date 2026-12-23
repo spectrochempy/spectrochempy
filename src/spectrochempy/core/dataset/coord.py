@@ -159,6 +159,10 @@ class Coord(NDMath, NDArray):
     the rounding setting is inherited unless explicitly overridden. Only the
     values still stored on the source coordinate are available.
 
+    Integer axes are never rewritten through a floating-point grid that cannot
+    represent them exactly: their values are preserved, and they remain linear
+    only when they are exactly uniformly spaced.
+
     Examples
     --------
     We first import the object from the api :
@@ -278,6 +282,9 @@ class Coord(NDMath, NDArray):
         If the spacing between the data is constant with the accuracy given by the
         significant digits, the data are thus linearized
         and the `linear` attribute is set to True.
+
+        Integer values are returned exactly. An integer axis is only linear
+        when its spacing is exact.
 
         """
         data = super().data
@@ -1044,6 +1051,10 @@ class Coord(NDMath, NDArray):
         If the spacings are too different, the coordinates are not linearized.
         In this case, the `linear` attribute is set to False.
 
+        Integer axes are linearized only when the generated grid represents
+        every value exactly. Otherwise the original values are kept, and
+        `linear` is set to False unless the axis is exactly uniformly spaced.
+
         Parameters
         ----------
         sigdigits :  Int, optional, default=4
@@ -1085,23 +1096,20 @@ class Coord(NDMath, NDArray):
                     makeitlinear = True
 
         if makeitlinear:
-            if data.dtype.kind == "u":
-                data = data.astype(float)
-            source = data
-            if self._rounding:
+            if self._rounding and data.dtype.kind not in "iu":
                 nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
                 data = np.around(data, nd)
             linear_data = np.linspace(data[0], data[-1], data.size)
-            if source.dtype.kind == "i" and not np.array_equal(
+            if data.dtype.kind in "iu" and not np.array_equal(
                 np.asarray(linear_data, dtype=object),
-                np.asarray(source, dtype=object),
+                np.asarray(data, dtype=object),
             ):
                 # float64 cannot represent every integer exactly: keep the
                 # original values, and only report linearity when the integer
                 # axis is exactly uniform.
-                differences = np.diff(np.asarray(source, dtype=object))
+                differences = np.diff(np.asarray(data, dtype=object))
                 if np.all(differences == differences[0]):
-                    self._data = source
+                    self._data = data
                     if not self._rounding:
                         self._remember_uniform_grid()
                     self._linear = True

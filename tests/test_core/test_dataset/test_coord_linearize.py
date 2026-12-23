@@ -251,6 +251,8 @@ def test_large_integer_values_are_not_rewritten_by_linearization(rounding, rever
     np.testing.assert_array_equal(coord._data, values)
     np.testing.assert_array_equal(coord.data, values)
     assert coord.linear
+    assert np.sign(coord.spacing) == (-1 if reverse else 1)
+    assert (coord._uniform_grid is not None) is not rounding
     np.testing.assert_array_equal(np.abs(np.diff(coord._data)), 1)
     assert abs(coord.spacing) == 1.0 * coord.units
 
@@ -309,6 +311,40 @@ def test_approximately_uniform_integer_axis_keeps_values(values, rounding, rever
     np.testing.assert_array_equal(coord.data, values)
     assert not coord.linear
     assert coord._uniform_grid is None
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_large_unsigned_integer_values_are_preserved(rounding):
+    values = np.uint64(2**53) + np.arange(5, dtype=np.uint64)
+    coord = Coord(values, rounding=rounding)
+
+    np.testing.assert_array_equal(coord._data, values)
+    np.testing.assert_array_equal(coord.data, values)
+    assert coord.linear
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.iinfo(np.int64).min + np.arange(5, dtype=np.int64),
+        np.iinfo(np.int64).max - np.arange(5, dtype=np.int64),
+    ],
+)
+def test_integer_bounds_are_preserved(values):
+    coord = Coord(values, dtype=np.int64, rounding=False)
+
+    np.testing.assert_array_equal(coord._data, values)
+    assert coord.linear
+    assert np.sign(coord.spacing) == np.sign(values[-1] - values[0])
+
+
+def test_integer_rounding_near_int64_max_does_not_warn():
+    values = np.iinfo(np.int64).max - 10005 * np.arange(3, dtype=np.int64)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        coord = Coord(values, dtype=np.int64, rounding=True)
+
+    np.testing.assert_array_equal(coord._data, values)
 
 
 @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])

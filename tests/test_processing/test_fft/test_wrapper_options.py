@@ -231,3 +231,18 @@ def test_zero_fill_preserves_coordinates_without_td(axis):
     assert result.x.size == result.size == 6
     np.testing.assert_allclose(result.x.data[:5], axis)
     np.testing.assert_allclose(result.x.data[-1], axis[-1] + axis[1] - axis[0])
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_zero_fill_extends_large_integer_coordinates_exactly(direction):
+    origin = 2**53
+    axis = origin + direction * np.arange(5, dtype=np.int64)
+    source = NDDataset(
+        np.arange(5.0), coordset=[Coord(axis, dtype=np.int64, rounding=False)]
+    )
+
+    result = source.zf_size(size=8)
+
+    expected = origin + direction * np.arange(8, dtype=np.int64)
+    np.testing.assert_array_equal(result.x._data, expected)
+    np.testing.assert_array_equal(result.x.data, expected)
