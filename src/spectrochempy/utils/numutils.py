@@ -59,7 +59,7 @@ def spacings(arr, sd=4):
         return 0
 
     arr = np.asarray(arr)
-    if arr.dtype.kind == "u":
+    if arr.dtype.kind in "iu":
         spacings = np.diff(arr.astype(object)).astype(float)
     else:
         spacings = np.diff(arr)

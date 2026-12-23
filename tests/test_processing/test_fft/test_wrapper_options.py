@@ -231,3 +231,397 @@ def test_zero_fill_preserves_coordinates_without_td(axis):
     assert result.x.size == result.size == 6
     np.testing.assert_allclose(result.x.data[:5], axis)
     np.testing.assert_allclose(result.x.data[-1], axis[-1] + axis[1] - axis[0])
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_zero_fill_extends_large_integer_coordinates_exactly(direction):
+    origin = 2**53
+    axis = origin + direction * np.arange(5, dtype=np.int64)
+    source = NDDataset(
+        np.arange(5.0), coordset=[Coord(axis, dtype=np.int64, rounding=False)]
+    )
+
+    result = source.zf_size(size=8)
+
+    expected = origin + direction * np.arange(8, dtype=np.int64)
+    np.testing.assert_array_equal(result.x._data, expected, strict=True)
+    np.testing.assert_array_equal(result.x.data, expected, strict=True)
+
+
+def test_zero_fill_extends_integer_coordinate_at_float_precision_boundary():
+    origin = 2**53
+    axis = np.array([origin - 6, origin - 3, origin], dtype=np.uint64)
+    source = NDDataset(np.arange(3.0), coordset=[Coord(axis, rounding=False)])
+
+    result = source.zf_size(size=4)
+
+    expected = np.array([origin - 6, origin - 3, origin, origin + 3], dtype=np.uint64)
+    np.testing.assert_array_equal(result.x._data, expected, strict=True)
+
+
+def test_zero_fill_rejects_overflowing_integer_coordinate():
+    last = np.iinfo(np.int64).max
+    axis = np.array([last - 20010, last - 10005, last], dtype=np.int64)
+    source = NDDataset(np.arange(3.0), coordset=[Coord(axis, rounding=False)])
+
+    with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+        source.zf_size(size=4)
+
+    np.testing.assert_array_equal(source.x._data, axis, strict=True)
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_inverse_fft_uses_exact_span_of_descending_unsigned_coord(rounding):
+    axis = np.arange(7, -1, -1, dtype=np.int64).astype(np.uint64)
+    source = NDDataset(
+        np.ones(8, dtype=complex), coordset=[Coord(axis, rounding=rounding)]
+    )
+
+    result = source.ifft()
+
+    assert result.x.units == ur.us
+    np.testing.assert_allclose(result.x.data, np.linspace(0, 1, 8), atol=5e-4)
+
+
+def test_long_padding_promotes_float_grid_at_integer_precision_boundary():
+    origin = 2**53
+    axis = np.array([origin - 12, origin - 9, origin - 6], dtype=np.int64)
+    source = NDDataset(np.arange(3.0), coordset=[Coord(axis, rounding=False)])
+
+    assert source.x.dtype == np.dtype(float)
+    result = source.zf_size(size=6)
+
+    np.testing.assert_array_equal(
+        result.x.data, origin - 12 + 3 * np.arange(6, dtype=np.int64), strict=True
+    )
+    assert result.x.spacing == 3
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_copied_explicit_unsigned_dtype_limits_zero_filling(rounding, tmp_path):
+    source = NDDataset(
+        np.ones(3),
+        coordset=[Coord([253, 254, 255], dtype=np.uint8, rounding=rounding)],
+    )
+
+    restored = NDDataset.load(source.write(tmp_path / "uint8-limits.scp"))
+    for dataset in (source, source.copy(), restored):
+        dataset.x.linearize()
+        with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+            dataset.zf_size(size=4, inplace=True)
+
+        np.testing.assert_array_equal(
+            dataset.x.data, np.array([253, 254, 255], dtype=np.uint8), strict=True
+        )
+        assert dataset.shape == (3,)
+
+
+def test_padding_through_zero_preserves_large_integer_offsets():
+    step = 2**51 - 1
+    source = NDDataset(
+        np.ones(3), coordset=[Coord([-3 * step, -2 * step, -step], rounding=False)]
+    )
+
+    result = source.zf_size(size=8)
+
+    np.testing.assert_array_equal(
+        result.x.data, np.arange(-3, 5, dtype=np.int64) * step
+    )
+
+
+@pytest.mark.parametrize("step", [1e18, 1e19])
+def test_zero_filling_preserves_large_float_grid(step):
+    source = NDDataset(np.ones(3), coordset=[Coord(np.arange(3) * step)])
+
+    result = source.zf_size(size=4)
+
+    np.testing.assert_array_equal(result.x.data, np.arange(4) * step, strict=True)
+
+
+def test_padded_point_is_not_rounded_onto_previous_point():
+    origin = 2**53
+    source = NDDataset(
+        np.ones(3), coordset=[Coord(origin - np.arange(24, 21, -1, dtype=np.int64))]
+    )
+
+    result = source.zf_size(size=4)
+
+    np.testing.assert_array_equal(
+        result.x.data, origin - np.arange(24, 20, -1, dtype=float), strict=True
+    )
+
+
+def test_successive_padding_remains_exact_across_float_limit():
+    origin = 2**53
+    source = NDDataset(
+        np.ones(3),
+        coordset=[Coord([origin - 10, origin - 7, origin - 4], rounding=False)],
+    )
+
+    staged = source.zf_size(size=5).zf_size(size=6)
+    direct = source.zf_size(size=6)
+
+    np.testing.assert_array_equal(staged.x.data, direct.x.data, strict=True)
+    assert staged.x.data[-1] == origin + 5
+
+
+@pytest.mark.parametrize("size", [4, 32])
+def test_large_float_axis_remains_float_when_its_grid_is_not_integer_exact(size):
+    step = 1e18 + 128
+    source = NDDataset(
+        np.ones(3), coordset=[Coord(np.arange(3) * step, rounding=False)]
+    )
+
+    result = source.zf_size(size=size)
+
+    assert result.x.dtype == np.dtype(float)
+    np.testing.assert_allclose(result.x.data, np.arange(size) * step)
+
+
+@pytest.mark.parametrize("size", [12, 20000])
+def test_integral_float_input_keeps_long_padding_float(size):
+    step = 1e15
+    source = NDDataset(
+        np.ones(3), coordset=[Coord(np.arange(3) * step, rounding=False)]
+    )
+
+    result = source.zf_size(size=size)
+
+    np.testing.assert_array_equal(result.x.data, np.arange(size) * step, strict=True)
+    result.x.data[0] = 0.5
+    assert result.x.data[0] == 0.5
+
+
+def test_native_roundtrip_keeps_exact_padding_of_float_stored_integer_grid(tmp_path):
+    origin = 2**53
+    source = NDDataset(
+        np.ones(3),
+        coordset=[Coord([origin - 10, origin - 7, origin - 4], rounding=False)],
+    )
+    restored = NDDataset.load(source.write(tmp_path / "integer-grid-as-float.scp"))
+
+    result = restored.zf_size(size=6)
+
+    np.testing.assert_array_equal(
+        result.x.data, origin - 10 + 3 * np.arange(6, dtype=np.int64), strict=True
+    )
+
+
+@pytest.mark.parametrize("change", ["arithmetic", "direct"])
+@pytest.mark.parametrize(("step", "size"), [(1e15, 12), (1e15, 20000), (1e18, 32)])
+def test_changed_float_axis_does_not_inherit_integer_padding_policy(change, step, size):
+    axis = Coord([0, 1, 2], rounding=False)
+    if change == "arithmetic":
+        axis = axis * step
+    else:
+        axis.data[:] = np.arange(3) * step
+    source = NDDataset(np.ones(3), coordset=[axis])
+
+    result = source.zf_size(size=size)
+
+    np.testing.assert_array_equal(result.x.data, np.arange(size) * step, strict=True)
+    result.x.data[0] = 0.5
+    assert result.x.data[0] == 0.5
+
+
+@pytest.mark.parametrize("selection", [[0, 1, 3], [3, 1, 0], [2, 1, 3]])
+def test_irregular_selection_of_integer_origin_axis_cannot_be_padded(selection):
+    source = NDDataset(np.ones(4), coordset=[Coord([0, 1, 2, 3])])
+    selected = source[selection]
+
+    assert not selected.x.linear
+    assert selected.zf_size(size=4) is selected
+
+
+def test_default_rounded_integer_origin_data_is_a_copy():
+    source = NDDataset(np.ones(3), coordset=[Coord([1, 2, 3])])
+
+    displayed = source.x.data
+    displayed[1] = 0.5
+    result = source.zf_size(size=4)
+
+    np.testing.assert_array_equal(source.x.data, [1.0, 2.0, 3.0], strict=True)
+    np.testing.assert_array_equal(result.x.data, [1.0, 2.0, 3.0, 4.0], strict=True)
+
+
+def test_successive_padding_is_exact_with_large_span_inside_float_bounds():
+    step = 2**53 // 5 - 1
+    source = NDDataset(
+        np.ones(3), coordset=[Coord([-4 * step, -3 * step, -2 * step], rounding=False)]
+    )
+
+    staged = source.zf_size(size=8).zf_size(size=10)
+    direct = source.zf_size(size=10)
+
+    np.testing.assert_array_equal(staged.x.data, direct.x.data, strict=True)
+    np.testing.assert_array_equal(staged.x.data, np.arange(-4, 6) * step)
+
+
+def test_reconstructing_edited_integer_origin_does_not_replace_the_samples(tmp_path):
+    coord = Coord([0, 10001, 20002])
+    coord[1] = 10002
+
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+    restored = NDDataset.load(dataset.write(tmp_path / "edited-axis.scp"))
+
+    for candidate in (coord, Coord(Coord(coord)), dataset.x, Coord(restored.x)):
+        assert not candidate.linear
+        np.testing.assert_array_equal(
+            candidate.data, [0.0, 10002.0, 20002.0], strict=True
+        )
+    assert dataset.zf_size(size=4) is dataset
+    assert restored.zf_size(size=4) is restored
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_rescaled_integer_origin_keeps_ordinary_float_linearity(inplace):
+    coord = Coord([0, 1, 2, 3])
+    if inplace:
+        coord *= 0.1
+    else:
+        coord = coord * 0.1
+    dataset = NDDataset(np.ones(4), coordset=[coord])
+
+    assert coord.linear
+    assert dataset.x.linear
+    np.testing.assert_allclose(dataset.zf_size(size=6).x.data, np.arange(6) * 0.1)
+
+
+def test_restoring_edited_grid_reestablishes_linearity_after_copy(tmp_path):
+    coord = Coord([0, 1, 2], rounding=False)
+    coord[1] = 1.25
+    source = NDDataset(np.ones(3), coordset=[coord])
+    restored = NDDataset.load(source.write(tmp_path / "recover-grid.scp"))
+
+    for dataset in (source, restored):
+        assert not dataset.x.linear
+        dataset.x[1] = 1
+        assert dataset.x.linear
+        np.testing.assert_array_equal(dataset.zf_size(size=4).x.data, np.arange(4))
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_restoring_irregular_selection_does_not_make_it_linear(rounding):
+    coord = Coord([0, 1, 2, 3], rounding=rounding)[[0, 1, 3]]
+    coord[2] = 2
+    restored = Coord(coord, copy=True)
+    restored[2] = 3
+
+    assert not restored.linear
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_integral_shift_keeps_exact_axis_after_reconstruction(inplace):
+    coord = Coord([1, 10002, 20003])
+    if inplace:
+        coord += 1
+    else:
+        coord = coord + 1
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    np.testing.assert_array_equal(dataset.x.data, [2.0, 10003.0, 20004.0], strict=True)
+    assert dataset.trapezoid().data.item() == 20002
+    assert dataset.zf_size(size=4).x.data[-1] == 30005
+
+
+@pytest.mark.parametrize("size", [8, 16])
+def test_laser_calibration_clears_precalibration_integer_reference(size):
+    coord = Coord(range(size))
+    coord.set_laser_frequency()
+    dataset = NDDataset(np.ones(size), coordset=[coord])
+
+    assert coord.linear
+    assert dataset.zf_size(size=size * 2).size == size * 2
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_fractional_edit_can_be_linearized_as_floats(rounding):
+    coord = Coord(range(4), rounding=rounding)
+    coord[:] = np.arange(4) / 10
+    coord.linearize()
+    dataset = NDDataset(np.ones(4), coordset=[coord])
+
+    assert coord.linear
+    np.testing.assert_allclose(dataset.zf_size(size=6).x.data, np.arange(6) / 10)
+
+
+def test_integral_edit_undergoes_exact_padding_after_relinearization():
+    origin = 2**53
+    coord = Coord([0, 3, 6], rounding=False)
+    coord.data[:] = [origin - 10, origin - 7, origin - 4]
+    coord.linearize()
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    result = dataset.zf_size(size=6)
+
+    np.testing.assert_array_equal(
+        result.x.data, origin - 10 + 3 * np.arange(6, dtype=np.int64), strict=True
+    )
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_padding_reestablishes_reference_after_repairing_irregular_selection(rounding):
+    coord = Coord([0, 1, 2, 3], rounding=rounding)[[0, 1, 3]]
+    coord[2] = 2
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    first = dataset.zf_size(size=4)
+    second = first.zf_size(size=5)
+
+    assert first.x.linear
+    np.testing.assert_array_equal(second.x.data, np.arange(5))
+
+
+@pytest.mark.parametrize("size", [3, 4])
+def test_fractional_edit_keeps_rounded_padding_and_can_be_padded_twice(size):
+    coord = Coord(range(size))
+    coord[:] = np.arange(size) / 10
+    dataset = NDDataset(np.ones(size), coordset=[coord])
+
+    assert dataset.x.linear
+    padded = dataset.zf_size(size=6)
+    assert padded.x.linear
+    np.testing.assert_allclose(padded.zf_size(size=8).x.data, np.arange(8) / 10)
+
+
+def test_unit_conversion_can_be_padded_twice_with_rounding_enabled():
+    original = Coord([0, 1, 2], rounding=False, units="s")
+    coord = Coord(original, rounding=True).to("min")
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    padded = dataset.zf_size(size=6)
+    assert padded.x.linear
+    assert padded.zf_size(size=8).size == 8
+
+
+def test_single_point_slice_keeps_zero_fill_validation():
+    coord = Coord([0, 1, 2], rounding=False)[:1]
+    dataset = NDDataset([1.0], coordset=[coord])
+
+    assert dataset.x.linear
+    with pytest.raises(ValueError, match="at least two coordinate samples"):
+        dataset.zf_size(size=3)
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_slice_excluding_edited_point_recovers_exact_padding(rounding):
+    origin = 2**53
+    coord = Coord([origin - 13, origin - 10, origin - 7, origin - 4], rounding=rounding)
+    coord[0] = 0
+    dataset = NDDataset(np.ones(3), coordset=[coord[1:]])
+
+    result = dataset.zf_size(size=6)
+
+    np.testing.assert_array_equal(
+        result.x.data, origin - 10 + 3 * np.arange(6, dtype=np.int64), strict=True
+    )
+
+
+def test_fractional_edit_uses_historical_float_tolerance_on_reconstruction():
+    coord = Coord([0, 1, 2])
+    coord[1] = 1.0006
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    assert dataset.x.linear
+    np.testing.assert_array_equal(dataset.x.data, [0.0, 1.0, 2.0], strict=True)
+    assert dataset.zf_size(size=4).size == 4

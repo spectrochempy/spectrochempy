@@ -887,8 +887,23 @@ class NDArray(tr.HasTraits):
             raise IndexError(f"Could not find this location {loc} on an empty array")
 
         data = self.data
+        integer_coord = (
+            self._implements("Coord") and data is not None and data.dtype.kind in "iu"
+        )
+        if integer_coord:
+            data = data.astype(object)
+
+        def closest(location):
+            if integer_coord and isinstance(location, np.generic):
+                location = location.item()
+            if integer_coord and isinstance(location, float) and np.isfinite(location):
+                numerator, denominator = location.as_integer_ratio()
+                return np.abs(data * denominator - numerator).argmin()
+            return np.abs(data - location).argmin()
 
         if is_number(loc):
+            if integer_coord and isinstance(loc, np.generic):
+                loc = loc.item()
             # get the index of a given values
             error = None
             if np.all(loc > data.max()) or np.all(loc < data.min()):
@@ -898,7 +913,7 @@ class NDArray(tr.HasTraits):
                     f"The closest limit index is returned",
                 )
                 error = "out_of_limits"
-            index = (np.abs(data - loc)).argmin()
+            index = closest(loc)
             # TODO: add some precision to this result
             if not error:
                 return index
@@ -909,7 +924,7 @@ class NDArray(tr.HasTraits):
             index = []
             for lo in loc:
                 index.append(
-                    (np.abs(data - lo)).argmin(),
+                    closest(lo),
                 )  # TODO: add some precision to this result
             return index
 

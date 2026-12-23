@@ -4489,6 +4489,8 @@ class NDMath:
             self._apply_inplace_result(data, units, mask, title, history)
             if uniform:
                 self._remember_uniform_grid()
+            if returntype == "Coord":
+                self._update_integer_float_grid_after_math((self, other))
 
             return self
 
@@ -4549,10 +4551,10 @@ class NDMath:
             new = NDDataset(new)
 
         new._data = cpy.deepcopy(data)
-        if returntype == "Coord" and _preserves_uniform_coord(
-            self, fname, operands, data
-        ):
-            new._remember_uniform_grid()
+        if returntype == "Coord":
+            if _preserves_uniform_coord(self, fname, operands, data):
+                new._remember_uniform_grid()
+            new._update_integer_float_grid_after_math(operands)
 
         if geometry is not None:
             new._dims = list(geometry.dims)

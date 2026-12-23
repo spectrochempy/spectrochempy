@@ -187,3 +187,67 @@ def test_legacy_gaussian_width_and_step_are_not_renamed():
     np.testing.assert_allclose(old, modern, rtol=2e-14, atol=1e-14)
     exact = scp.gaussian(x, area=2, center=0, fwhm=1.5)
     assert not np.array_equal(exact, old)
+
+
+@pytest.mark.parametrize("profile", [scp.gaussian, scp.lorentzian])
+@pytest.mark.parametrize(
+    ("dtype", "origin"), [(None, 0), (np.uint8, 0), (np.uint64, 2**53)]
+)
+def test_legacy_profile_on_descending_unsigned_coord(profile, dtype, origin):
+    values = np.array([4, 3, 2, 1, 0], dtype=np.uint64)
+    dataset = scp.NDDataset(
+        np.ones(5), coordset=[scp.Coord(np.uint64(origin) + values, dtype=dtype)]
+    )
+    with pytest.warns(DeprecationWarning):
+        actual = profile(dataset.x, 1.0, origin + 2, 2.0)
+    with pytest.warns(DeprecationWarning):
+        expected = profile(scp.Coord(values.astype(float)), 1.0, 2.0, 2.0)
+
+    np.testing.assert_allclose(actual.data, expected.data)
+
+
+def test_polynomial_on_descending_unsigned_coord():
+    dataset = scp.NDDataset(
+        np.ones(5), coordset=[scp.Coord([4, 3, 2, 1, 0], dtype=np.uint8)]
+    )
+
+    result = scp.polynomial(dataset, slope=1, c_2=1)
+
+    np.testing.assert_array_equal(result.data, [6, 2, 0, 0, 2])
+
+
+def test_legacy_gaussian_preserves_fractional_center_on_wide_integer_axis():
+    coord = scp.Coord([2**54, 2**53, 0], dtype=np.int64, rounding=False)
+
+    with pytest.warns(DeprecationWarning):
+        actual = scp.gaussian(coord, 1.0, 0.5, 2.0, normalized=False).data[-1]
+    with pytest.warns(DeprecationWarning):
+        expected = scp.gaussian(
+            np.array([0.0, 1.0, 2.0]), 1.0, 0.5, 2.0, normalized=False
+        )[0]
+
+    assert actual == pytest.approx(expected)
+
+
+def test_legacy_profile_accepts_vector_positions_on_integer_axis():
+    values = np.arange(1, 4)
+    coord = scp.Coord(values, dtype=np.uint8)
+
+    with pytest.warns(DeprecationWarning):
+        actual = scp.gaussian(coord, 1, values.astype(float), 2).data
+    with pytest.warns(DeprecationWarning):
+        expected = scp.gaussian(values.astype(float), 1, values.astype(float), 2)
+
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_vector_positions_on_large_integer_axis_keep_exact_distances():
+    x = np.array([2**53 + 1, 2**53 + 3, 2**53 + 5], dtype=np.int64)
+    positions = np.array([2**53, 2**53 + 2, 2**53 + 4], dtype=np.int64)
+
+    with pytest.warns(DeprecationWarning):
+        actual = scp.gaussian(scp.Coord(x), 1.0, positions, 2.0).data
+    with pytest.warns(DeprecationWarning):
+        reference = scp.gaussian(scp.Coord(x), 1.0, positions[1], 2.0).data
+
+    np.testing.assert_array_equal(actual, np.full(3, reference[1]))
