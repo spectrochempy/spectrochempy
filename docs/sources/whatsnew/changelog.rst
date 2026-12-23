@@ -30,6 +30,10 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Integer coordinate axes keep exact values through rounding, unsigned
+  dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
+  padded coordinate extensions are computed exactly (:pr:`2211`).
+
 - Native fitting scales its step-size tolerance for large offsets on bounded
   coordinates that cannot be recentered, avoiding premature stops in mixed
   fits with a free or semi-bounded companion (:pr:`2210`).
