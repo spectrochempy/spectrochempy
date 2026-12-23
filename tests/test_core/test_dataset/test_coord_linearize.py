@@ -342,7 +342,7 @@ def test_non_uniform_unsigned_axis_is_not_linear():
     ],
 )
 def test_ordinary_non_uniform_unsigned_grid_uses_float_storage(dtype, values):
-    coord = Coord(np.array(values, dtype=dtype), rounding=False)
+    coord = Coord(np.array(values, dtype=dtype), units="s")
 
     assert coord.dtype == np.dtype(float)
     expected = np.asarray(values, dtype=float)
@@ -352,6 +352,23 @@ def test_ordinary_non_uniform_unsigned_grid_uses_float_storage(dtype, values):
 
     coord[1] = 1.5
     assert coord.data[1] == 1.5
+
+
+def test_non_uniform_unsigned_float_storage_survives_reconstruction():
+    expected = np.array([0.0, 1000.0, 2001.0])
+    dataset = NDDataset(
+        np.ones(3),
+        coordset=[Coord(np.array([0, 1000, 2001], dtype=np.uint16), units="s")],
+    )
+
+    np.testing.assert_array_equal(dataset.x._data, expected, strict=True)
+    assert not dataset.x.linear
+    np.testing.assert_array_equal(dataset.x.to("s")._data, expected, strict=True)
+
+    reassigned = Coord(np.array([0, 1000, 2001], dtype=np.uint16), units="s")
+    reassigned.data = reassigned.data
+    np.testing.assert_array_equal(reassigned._data, expected, strict=True)
+    assert not reassigned.linear
 
 
 @pytest.mark.parametrize(

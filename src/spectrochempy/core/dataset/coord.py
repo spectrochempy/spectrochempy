@@ -359,8 +359,17 @@ class Coord(NDMath, NDArray):
 
     @data.setter
     def data(self, data):
+        retained_integer_grid = (
+            self._has_integer_float_grid()
+            and isinstance(data, np.ndarray)
+            and data.dtype == self.dtype
+            and np.array_equal(data, self._data)
+        )
         self._set_data(data)
         self._uniform_grid = None
+        if retained_integer_grid:
+            # Reassigning the exact stored samples keeps their integer origin.
+            return
         self._keep_integer_storage = False
         self._integer_float_grid = None
         if (
@@ -1201,10 +1210,16 @@ class Coord(NDMath, NDArray):
                     ):
                         self._data = data.astype(float)
                         self._remember_integer_float_grid()
-                elif data.dtype.kind == "u" and int(data.max()) <= 2**53:
+                elif (
+                    data.dtype.kind == "u"
+                    and self._rounding
+                    and int(data.max()) <= 2**53
+                ):
                     # Unsigned arithmetic wraps and fractional assignment
-                    # truncates: ordinary unsigned samples use float storage.
+                    # truncates: display-oriented unsigned samples use float
+                    # storage. Explicit unrounded requests keep their dtype.
                     self._data = data.astype(float)
+                    self._remember_integer_float_grid()
             self._keep_integer_storage = self.dtype.kind in "iu"
             if self._linear and not self._rounding:
                 self._remember_uniform_grid()
