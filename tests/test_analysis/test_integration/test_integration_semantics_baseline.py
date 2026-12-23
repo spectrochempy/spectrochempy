@@ -398,3 +398,26 @@ class TestEdgeCases:
         assert isinstance(r, NDDataset)
         assert r.shape == ()
         assert r.dims == []
+
+
+@pytest.mark.parametrize("origin", [0, 2**53])
+@pytest.mark.parametrize("method", ["trapezoid", "simpson"])
+def test_integrates_descending_unsigned_coordinates(origin, method):
+    axis = np.uint64(origin) + np.array([6, 3, 0], dtype=np.uint64)
+    dataset = NDDataset(np.ones(3), coordset=[Coord(axis, units="cm^-1")])
+
+    assert getattr(dataset, method)().data.item() == pytest.approx(6)
+
+
+@pytest.mark.parametrize("values", [[-(2**53), 0, 1], [0, 2**53, 2**53 + 1]])
+def test_integrates_unit_interval_on_wide_integer_axis(values):
+    dataset = NDDataset([0.0, 0.0, 2.0], coordset=[Coord(values)])
+
+    assert dataset.trapezoid().data.item() == 1
+
+
+def test_integrates_small_intervals_at_both_ends_of_wide_axis():
+    coord = Coord([0, 1, 2**62, 2**62 + 1])
+    dataset = NDDataset([2.0, 0.0, 0.0, 2.0], coordset=[coord])
+
+    assert dataset.trapezoid().data.item() == 2

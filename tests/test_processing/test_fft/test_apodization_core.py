@@ -10,6 +10,7 @@ import pytest
 
 from spectrochempy import Coord
 from spectrochempy import NDDataset
+from spectrochempy import ur
 
 
 def test_apodization_ir_2d_zpd():
@@ -67,3 +68,39 @@ def test_apodization_ir_2d_zpd_uses_median():
     )
     result = ds.em(lb=50.0)
     assert result.shape == (nrows, ncols)
+
+
+def test_sine_apodization_on_ordinary_descending_unsigned_coord():
+    x = Coord(np.array([4, 3, 2, 1, 0], dtype=np.uint8))
+    source = NDDataset(np.ones(5), coordset=[x])
+
+    assert source.sp().data[2] == pytest.approx(-1)
+
+
+@pytest.mark.parametrize("method", ["em", "gm"])
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint64])
+def test_shifted_apodization_on_unsigned_coord(method, dtype):
+    values = np.arange(5)
+    source = NDDataset(np.ones(5), coordset=[Coord(values, units="us", dtype=dtype)])
+    reference = NDDataset(
+        np.ones(5), coordset=[Coord(values.astype(float), units="us")]
+    )
+
+    actual = getattr(source, method)(shifted=2 * ur.us)
+    expected = getattr(reference, method)(shifted=2 * ur.us)
+
+    np.testing.assert_allclose(actual.data, expected.data)
+
+
+@pytest.mark.parametrize("method", ["em", "gm"])
+def test_large_integer_apodization_shift_with_or_without_units(method):
+    origin = 2**53 + 1
+    source = NDDataset(
+        np.ones(3), coordset=[Coord([origin, origin + 1, origin + 2], units="us")]
+    )
+
+    actual = getattr(source, method)(shifted=origin)
+    expected = getattr(source, method)(shifted=origin * ur.us)
+
+    np.testing.assert_array_equal(actual.data, expected.data)
+    assert actual.data[0] == 1

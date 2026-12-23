@@ -441,7 +441,10 @@ class NDIO(tr.HasTraits):
             }
             for key, val in dic.items():
                 try:
-                    if isinstance(obj, Coord) and key == "uniform_grid_reference":
+                    if isinstance(obj, Coord) and key in {
+                        "uniform_grid_reference",
+                        "integer_float_grid",
+                    }:
                         # Restore after the data, regardless of key order in the file.
                         continue
                     if key in legacy_ignored_fields:
@@ -460,6 +463,9 @@ class NDIO(tr.HasTraits):
 
                     elif isinstance(obj, Coord) and key == "_data":
                         obj._data = restore_coord_values(val, dic.get("name"))
+                        # The serialized array already records the storage
+                        # choice. Restore it without adding a format field.
+                        obj._keep_integer_storage = obj._data.dtype.kind in "iu"
 
                     elif key == "_created" and isinstance(obj, NDDataset):
                         obj._created = val if val.tzinfo else val.replace(tzinfo=UTC)
@@ -531,6 +537,24 @@ class NDIO(tr.HasTraits):
                 except Exception as e:
                     raise TypeError(f"for {key} {e}") from e
 
+            if (
+                isinstance(obj, Coord)
+                and "integer_float_grid" in dic
+                and obj.has_data
+                and obj.dtype.kind == "f"
+            ):
+                reference = dic["integer_float_grid"]
+                if reference is True:
+                    obj._remember_integer_float_grid()
+                else:
+                    obj._integer_float_grid = np.asarray(
+                        restore_coord_values(reference, dic.get("name"))
+                    )
+                    obj._integer_float_grid.flags.writeable = False
+                    intervals = np.diff(obj._integer_float_grid.astype(np.int64))
+                    obj._linear = bool(
+                        intervals.size and np.all(intervals == intervals[0])
+                    )
             if isinstance(obj, Coord) and "uniform_grid_reference" in dic:
                 reference = dic["uniform_grid_reference"]
                 if reference is True:

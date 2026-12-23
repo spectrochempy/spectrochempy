@@ -103,6 +103,16 @@ def _integrate_method(method):
         # Some NumPy/SciPy combinations are stricter with ndarray subclasses or
         # view semantics, so normalize the integration axis coordinate here.
         x = np.asarray(dataset.coord(dim).data)
+        if x.size and x.dtype.kind in "iu":
+            # Use floats only when they retain every interval. A translation
+            # can help at a large offset, but can also erase a small interval.
+            integers = x.astype(object)
+            intervals = np.diff(integers).astype(float)
+            x = x.astype(float)
+            if not np.array_equal(np.diff(x), intervals):
+                x = (integers - integers[0]).astype(float)
+                if not np.array_equal(np.diff(x), intervals):
+                    x = integers
         y = np.asarray(dataset.data)
 
         # A masked point is a scientific exclusion. Reduce the source mask along
@@ -122,6 +132,9 @@ def _integrate_method(method):
                 axis=axis,
                 **kwargs,
             )
+
+        if x.dtype.kind == "O" and np.asarray(data).dtype.kind == "O":
+            data = np.asarray(data, dtype=np.result_type(y.dtype, float))
 
         if dataset.coord(dim).reversed:
             data *= -1

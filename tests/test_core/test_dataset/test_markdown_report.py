@@ -576,7 +576,9 @@ def test_to_markdown_report_resolves_referenced_coordinate():
     report = dataset.to_markdown_report(title="Report")
 
     for dim in ("x", "y"):
-        assert f"- `{dim}` — Position; size: 3; unit: `cm`; min 100; max 300" in report
+        assert (
+            f"- `{dim}` — Position; size: 3; unit: `cm`; min 100.0; max 300.0" in report
+        )
 
 
 def test_to_markdown_report_truncates_values_without_losing_later_operations():

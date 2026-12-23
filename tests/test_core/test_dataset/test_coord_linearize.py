@@ -560,3 +560,214 @@ def test_native_round_trip_preserves_edited_grid(tmp_path):
     restored.x.data[1] = 1.0
     assert restored.x.linear
     assert restored.x.spacing == 1.0
+
+
+def test_edited_unsigned_grid_uses_signed_differences():
+    coord = Coord(np.array([3, 2, 1], dtype=np.uint8), dtype=np.uint8, rounding=False)
+
+    coord.data[:] = [254, 255, 0]
+
+    assert not coord.linear
+    np.testing.assert_array_equal(coord.spacing, [-255, 1])
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_descending_unsigned_grid_supports_arithmetic(rounding):
+    coord = Coord(
+        np.arange(7, -1, -1, dtype=np.int64).astype(np.uint64), rounding=rounding
+    )
+
+    assert coord.is_descendant
+    assert (coord - 1).data[-1] == -1
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint8, np.uint64])
+def test_ordinary_integer_grid_keeps_writable_float_view(dtype):
+    coord = Coord(np.array([3, 2, 1], dtype=dtype), rounding=False)
+
+    assert coord.dtype == np.dtype(float)
+    np.testing.assert_array_equal((coord[:2] - 5).data, [-2, -3])
+    coord.data[1] = 1.5
+
+    np.testing.assert_array_equal(coord.data, [3, 1.5, 1])
+    assert not coord.linear
+
+
+def test_explicit_integer_dtype_keeps_inplace_casting_rules():
+    coord = Coord([1, 2, 3], dtype=np.int64, rounding=False)
+
+    with pytest.raises(ArithmeticError):
+        coord /= 2
+
+    np.testing.assert_array_equal(coord.data, np.array([1, 2, 3]), strict=True)
+
+
+def test_descending_unsigned_coord_locates_nearest_point():
+    coord = Coord([6, 3, 0], dtype=np.uint8)
+
+    assert coord.loc2index(1) == 2
+    assert coord.loc2index(7, return_error=True) == (0, "out_of_limits")
+    assert coord.loc2index(-1) == 2
+
+
+@pytest.mark.parametrize("dtype", [None, np.int64])
+@pytest.mark.parametrize("sigdigits", [4, 6])
+def test_relinearization_does_not_round_integer_spacing(dtype, sigdigits):
+    values = np.array([1, 10002, 20003], dtype=np.int64)
+    coord = Coord(values, dtype=dtype, sigdigits=sigdigits)
+    assert coord.spacing == 10001
+
+    coord.linearize()
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    np.testing.assert_array_equal(
+        dataset.x.data, values.astype(dtype or float), strict=True
+    )
+    assert dataset.trapezoid().data.item() == 20002
+    assert dataset.zf_size(size=4).x.data[-1] == 30004
+
+
+def test_integer_grid_avoids_float_display_rounding_error():
+    values = 2**53 + np.array([-23, -22, -21], dtype=np.int64)
+    coord = Coord(values)
+
+    np.testing.assert_array_equal(coord.data, values.astype(float), strict=True)
+
+
+def test_explicit_integer_axis_allows_fractional_derived_coordinates():
+    coord = Coord([1, 2, 3], dtype=np.uint8, units="s", rounding=False)
+
+    np.testing.assert_array_equal((coord / 2).data, [0.5, 1, 1.5])
+    np.testing.assert_allclose(coord.to("min").data, np.arange(1, 4) / 60)
+
+
+def test_float_selection_checks_spacing_rounding():
+    coord = Coord(np.array([0, 10005, 20010], dtype=np.uint64))
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    result = dataset.zf_size(size=4)
+
+    assert result.x.spacing == 10005
+    np.testing.assert_array_equal(
+        result.x.data, [0.0, 10005.0, 20010.0, 30015.0], strict=True
+    )
+    assert (coord - 6).data[0] == -6
+    coord[1] = 0.5
+    assert coord.data[1] == 0.5
+
+
+def test_large_unequal_integer_intervals_remain_distinct():
+    coord = Coord([0, 2**53, 2**54 + 1], dtype=np.int64)
+
+    assert not coord.linear
+    assert coord.spacing.tolist() == [2**53, 2**53 + 1]
+
+
+@pytest.mark.parametrize("dtype", [None, np.uint64])
+def test_unsigned_list_does_not_pass_through_float(dtype):
+    values = [2**63 - 1, 2**63, 2**63 + 1]
+
+    coord = Coord(values, dtype=dtype)
+
+    np.testing.assert_array_equal(
+        coord.data, np.asarray(values, dtype=np.uint64), strict=True
+    )
+
+
+def test_reconstructed_integer_axis_allows_unit_conversion_in_place():
+    coord = Coord(Coord([1, 2, 3], dtype=np.uint8, units="s"))
+
+    coord.ito("ms")
+
+    np.testing.assert_array_equal(coord.data, [1000, 2000, 3000])
+
+
+def test_mixed_python_numpy_integer_list_is_exact():
+    origin = 2**53
+    coord = Coord([np.uint64(origin), origin + 1, origin + 2])
+
+    np.testing.assert_array_equal(
+        coord.data, origin + np.arange(3, dtype=np.int64), strict=True
+    )
+
+
+@pytest.mark.parametrize(
+    "values", [[1, 10002, 20003], [2**53 - 23, 2**53 - 22, 2**53 - 21]]
+)
+def test_changing_rounding_rechecks_original_integer_grid(values):
+    original = Coord(values, rounding=False)
+    coord = Coord(original, rounding=True)
+
+    np.testing.assert_array_equal(
+        coord.data, np.asarray(values, dtype=float), strict=True
+    )
+
+
+def test_strided_integer_origin_axis_keeps_exact_spacing():
+    coord = Coord([1, 3336, 6671, 10006, 13341, 16676, 20011])[::3]
+
+    assert coord.spacing == 10005
+    coord.linearize()
+    np.testing.assert_array_equal(coord.data, [1.0, 10006.0, 20011.0], strict=True)
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_ordinary_integer_origin_keeps_float_spacing(rounding):
+    coord = Coord([1, 2, 3], rounding=rounding)
+
+    assert isinstance(coord.spacing, float)
+    assert coord.spacing**-1 == 1.0
+
+
+@pytest.mark.parametrize("selection", [slice(None, 2), [0, 1, 3]])
+def test_changing_rounding_keeps_float_storage_for_selections(selection):
+    original = Coord([0, 1, 2, 3])[selection]
+    coord = Coord(original, rounding=False)
+    coord.linearize()
+    expected = coord.data.copy()
+    expected[1] = 0.5
+
+    coord.data[1] = 0.5
+
+    assert coord.dtype == np.dtype(float)
+    np.testing.assert_array_equal(coord.data, expected, strict=True)
+
+
+@pytest.mark.parametrize("operation", ["same_units", "linearize"])
+def test_edited_integral_grid_is_not_approximately_relinearized(operation):
+    coord = Coord([0, 10001, 20002], units="s")
+    coord[1] = 10002
+
+    if operation == "same_units":
+        coord = coord.to("s")
+    else:
+        coord.linearize()
+
+    np.testing.assert_array_equal(coord.data, [0.0, 10002.0, 20002.0], strict=True)
+    np.testing.assert_array_equal(coord.spacing.magnitude, [10000.0, 10002.0])
+    assert not coord.linear
+
+
+@pytest.mark.parametrize("dtype", [None, np.uint64])
+def test_unsigned_range_does_not_pass_through_float(dtype):
+    values = range(2**63 - 2, 2**63 + 3)
+    coord = Coord(values, dtype=dtype)
+
+    np.testing.assert_array_equal(
+        coord.data, np.asarray(values, dtype=np.uint64), strict=True
+    )
+    assert coord.spacing == 1
+
+
+@pytest.mark.parametrize("values", [range(0), range(3, 1)])
+def test_empty_integer_range_keeps_empty_coordinate(values):
+    assert Coord(values).is_empty
+
+
+@pytest.mark.parametrize("unit", ["s", "ns"])
+def test_duration_scalars_keep_numpy_time_dtype(unit):
+    values = [np.timedelta64(0, unit), np.timedelta64(1, unit)]
+
+    coord = Coord(values, rounding=False)
+
+    np.testing.assert_array_equal(coord.data, np.asarray(values), strict=True)

@@ -52,6 +52,12 @@ def _require_real_values(value):
         )
 
 
+def _round_linear_data_for_display(data, sigdigits):
+    maxval = np.max(np.abs(data))
+    decimals = max(3, get_n_decimals(maxval, sigdigits)) if maxval > 0 else 3
+    return np.around(data, decimals)
+
+
 # ======================================================================================
 # Coord
 # ======================================================================================
@@ -206,6 +212,8 @@ class Coord(NDMath, NDArray):
     _sigdigits = tr.Int(4)
     _rounding = tr.Bool(True)
     _uniform_grid = None
+    _keep_integer_storage = False
+    _integer_float_grid = None
 
     # ----------------------------------------------------------------------------------
     # initialization
@@ -283,19 +291,23 @@ class Coord(NDMath, NDArray):
         significant digits, the data are thus linearized
         and the `linear` attribute is set to True.
 
-        Integer values are returned exactly. An integer axis is only linear
-        when its spacing is exact.
+        Values stored as integers are returned exactly. Regular axes use
+        floating storage when the integer grid and its adjacent samples are
+        exactly representable throughout the consecutive range of float64.
+        An explicitly supplied integer dtype is honored.
 
         """
         data = super().data
         # now eventually round the data to the number of significant digits
         # for displaying (internally _data as its full precision)
         if data is not None and len(data) > 0 and self._rounding:
+            if self._has_integral_float_samples():
+                # Rounded floating coordinates historically expose a copy.
+                return data.copy()
+            if data.dtype.kind in "iu":
+                return data.copy() if self.linear or data.size < 3 else data
             if self.linear or data.size < 3:
-                maxval = np.max(np.abs(data))
-                rounding = 3
-                nd = get_n_decimals(maxval, self.sigdigits) if maxval > 0 else rounding
-                data = np.around(data, max(nd, rounding))
+                data = _round_linear_data_for_display(data, self.sigdigits)
             elif data.dtype.kind == "f":
                 data = np.array(
                     [
@@ -313,12 +325,67 @@ class Coord(NDMath, NDArray):
 
     def _set_data(self, data):
         _require_real_values(data)
+        if (
+            isinstance(data, (tuple, list, range))
+            and data
+            and (
+                isinstance(data, range)
+                or all(
+                    isinstance(value, (int, np.integer))
+                    and not isinstance(value, np.timedelta64)
+                    for value in data
+                )
+            )
+        ):
+            dtype = self._dtype
+            if dtype is None:
+                inferred = np.asarray(data)
+                if inferred.dtype.kind not in ("f", "O"):
+                    data = inferred
+                else:
+                    low, high = min(map(int, data)), max(map(int, data))
+                    signed = np.iinfo(np.int64)
+                    if signed.min <= low <= high <= signed.max:
+                        dtype = np.dtype(np.int64)
+                    elif 0 <= low <= high <= np.iinfo(np.uint64).max:
+                        dtype = np.dtype(np.uint64)
+                    else:
+                        raise ValueError(
+                            "Integer coordinates do not fit in a native dtype."
+                        )
+            if dtype is not None and dtype.kind in "iu":
+                data = np.asarray(data, dtype=dtype)
         super()._set_data(data)
 
     @data.setter
     def data(self, data):
         self._set_data(data)
         self._uniform_grid = None
+        self._keep_integer_storage = False
+        self._integer_float_grid = None
+        if (
+            isinstance(data, Coord)
+            and data._has_integral_float_samples()
+            and self.dtype == data.dtype
+            and self._dtype is None
+        ):
+            # Reconstruct the stored samples rather than fitting a new grid.
+            # An edited coordinate retains its reference, but only matching
+            # values qualify for exact integer padding.
+            self._integer_float_grid = data._integer_float_grid
+            self._uniform_grid = data._uniform_grid
+            self._linear = data._linear
+            return
+        if (
+            isinstance(data, Coord)
+            and data.has_data
+            and data.dtype.kind in "iu"
+            and self.dtype == data.dtype
+        ):
+            self._uniform_grid = data._uniform_grid
+            self._keep_integer_storage = True
+            self._linear = data.linear
+            return
         if (
             isinstance(data, Coord)
             and not self._rounding
@@ -435,15 +502,24 @@ class Coord(NDMath, NDArray):
                 np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
             )
 
+        unchanged_integer_grid = (
+            (self._keep_integer_storage or self._integer_float_grid is not None)
+            and self.has_data
+            and new.has_data
+            and self.dtype == new.dtype
+            and np.array_equal(self._data, new._data)
+        )
         if uniform:
             new._remember_uniform_grid()
             new._linear = True
-        else:
+        elif not unchanged_integer_grid:
             new.data = new._data  # Reclassify nonlinear conversions.
         if inplace:
             self._data = new._data
             self._linear = new._linear
             self._uniform_grid = new._uniform_grid
+            self._keep_integer_storage = new._keep_integer_storage
+            self._integer_float_grid = new._integer_float_grid
             self._units = new._units
             self._title = new._title
             return None
@@ -461,7 +537,25 @@ class Coord(NDMath, NDArray):
     def linear(self):
         """Whether the coordinates axis is linear (i.e. regularly spaced)."""
         if self.has_data and self.dtype.kind not in "M":
-            if self._uniform_grid is not None and not self._has_uniform_grid():
+            if self.dtype.kind in "iu" and self.size >= 3:
+                if self._has_uniform_grid():
+                    return True
+                intervals = np.diff(self._data.astype(object))
+                return bool(np.all(intervals == intervals[0]))
+            has_uniform_grid = self._has_uniform_grid()
+            if not has_uniform_grid and (
+                self._uniform_grid is not None
+                or (
+                    self._integer_float_grid is not None
+                    and not self._has_integer_float_grid()
+                )
+            ):
+                if (
+                    self._rounding
+                    and self._integer_float_grid is not None
+                    and not self._has_integral_float_samples()
+                ):
+                    return self._linear
                 intervals = np.diff(self._data)
                 return bool(intervals.size and np.all(intervals == intervals[0]))
             return self._linear
@@ -622,7 +716,7 @@ class Coord(NDMath, NDArray):
 
     @property
     def is_descendant(self):
-        return (self._data[-1] - self._data[0]) < 0
+        return self._data[-1] < self._data[0]
 
     @property
     def dims(self):
@@ -702,6 +796,8 @@ class Coord(NDMath, NDArray):
         """Copy this coordinate, including calibration and display rounding policy."""
         result = super().copy(deep=deep, keepname=keepname, **kwargs)
         result._uniform_grid = self._uniform_grid
+        result._keep_integer_storage = self._keep_integer_storage
+        result._integer_float_grid = self._integer_float_grid
         result._rounding = self._rounding
         result._zpd = self._zpd
         result._use_time = self._use_time
@@ -762,6 +858,9 @@ class Coord(NDMath, NDArray):
         if new.data is not None:
             if new._uniform_grid is not None and new._uniform_grid.shape != new.shape:
                 new._uniform_grid = None
+            reference = new._integer_float_grid
+            if reference is not None and reference.shape != new.shape:
+                reference = None
             new._data = new.data[keys]
             if new._uniform_grid is not None:
                 if isinstance(keys, tuple) and isinstance(keys[0], slice):
@@ -774,6 +873,14 @@ class Coord(NDMath, NDArray):
                     else:
                         new._uniform_grid = None
                         new._linear = False
+            if reference is not None:
+                new._integer_float_grid = reference[keys]
+                new._integer_float_grid.flags.writeable = False
+                intervals = np.diff(new._integer_float_grid.astype(np.int64))
+                if intervals.size:
+                    new._linear = bool(np.all(intervals == intervals[0]))
+                if not new._linear:
+                    new._uniform_grid = None
 
         if self.is_labeled:
             # case only of 1D dataset such as Coord
@@ -990,6 +1097,8 @@ class Coord(NDMath, NDArray):
             self._units = ur.mm
             self.title = "optical path difference"
 
+        self._integer_float_grid = None
+        self._keep_integer_storage = False
         if not self._rounding:
             self._uniform_grid = None
             self._linear = bool(
@@ -1051,9 +1160,9 @@ class Coord(NDMath, NDArray):
         If the spacings are too different, the coordinates are not linearized.
         In this case, the `linear` attribute is set to False.
 
-        Integer axes are linearized only when the generated grid represents
-        every value exactly. Otherwise the original values are kept, and
-        `linear` is set to False unless the axis is exactly uniformly spaced.
+        An integer axis is classified from its exact differences. A uniform
+        grid uses floating storage when it is safe to do so and no integer
+        dtype was explicitly requested. Otherwise its integer values are kept.
 
         Parameters
         ----------
@@ -1065,9 +1174,41 @@ class Coord(NDMath, NDArray):
             return
 
         data = self._data.squeeze()
-
         self._sigdigits = sigdigits
 
+        integer_float_grid = self._has_integral_float_samples()
+        if data.dtype.kind in "iu" or integer_float_grid:
+            if integer_float_grid and not self._has_integer_float_grid():
+                self._remember_integer_float_grid()
+            differences = np.diff(
+                data.astype(np.int64 if integer_float_grid else object)
+            )
+            step = differences[0]
+            self._linear = bool(np.all(differences == step))
+            if (
+                self._linear
+                and not integer_float_grid
+                and self._dtype is None
+                and not self._keep_integer_storage
+            ):
+                first, last = int(data[0]), int(data[-1])
+                # Keep the ordinary floating representation only when integer
+                # precision is safe for the grid and a neighboring sample in
+                # either direction. A later extension checks its full range.
+                if max(abs(first - step), abs(last + step), abs(last - first)) <= 2**53:
+                    self._data = data.astype(float)
+                    self._remember_integer_float_grid()
+            self._keep_integer_storage = self.dtype.kind in "iu"
+            if self._linear and not self._rounding:
+                self._remember_uniform_grid()
+            else:
+                self._uniform_grid = None
+            return
+
+        # The current values are genuinely floating. Do not retain a stale
+        # integer reference across an intentional floating linearization.
+        self._integer_float_grid = None
+        self._keep_integer_storage = False
         spacing = spacings(self._data, sigdigits)
 
         makeitlinear = is_number(spacing)
@@ -1096,23 +1237,9 @@ class Coord(NDMath, NDArray):
                     makeitlinear = True
 
         if makeitlinear:
-            if self._rounding and data.dtype.kind not in "iu":
+            if self._rounding:
                 nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
                 data = np.around(data, nd)
-            if data.dtype.kind in "iu":
-                # float64 cannot represent every integer exactly: keep the
-                # original values and dtype, and only report linearity when the
-                # integer axis is exactly uniform.
-                differences = np.diff(np.asarray(data, dtype=object))
-                if np.all(differences == differences[0]):
-                    self._data = data
-                    if not self._rounding:
-                        self._remember_uniform_grid()
-                    self._linear = True
-                else:
-                    self._uniform_grid = None
-                    self._linear = False
-                return
             linear_data = np.linspace(data[0], data[-1], data.size)
             self._data = linear_data
             if not self._rounding:
@@ -1143,6 +1270,54 @@ class Coord(NDMath, NDArray):
     def sigdigits(self, val):
         self._sigdigits = val
 
+    def _remember_integer_float_grid(self):
+        # Keep independent samples so direct writes and derived coordinates
+        # cannot carry integer provenance across a change in their values.
+        self._integer_float_grid = self._data.copy()
+        self._integer_float_grid.flags.writeable = False
+
+    def _has_integer_float_grid(self):
+        return (
+            self._integer_float_grid is not None
+            and self.has_data
+            and self.dtype.kind == "f"
+            and np.array_equal(self._data, self._integer_float_grid)
+        )
+
+    def _has_integral_float_samples(self):
+        # Explicit reclassification can also use exact differences after an
+        # edit, provided every edited sample remains an exactly stored integer.
+        return (
+            self._integer_float_grid is not None
+            and self.has_data
+            and self.dtype.kind == "f"
+            and np.all(np.abs(self._data) <= 2**53)
+            and np.all(self._data == np.trunc(self._data))
+        )
+
+    def _update_integer_float_grid_after_math(self, operands):
+        if self._has_integer_float_grid():
+            return
+        if self._has_integral_float_samples() and all(
+            (
+                operand.dtype.kind in "iu" or operand._has_integral_float_samples()
+                if isinstance(operand, Coord)
+                else np.asarray(
+                    operand.magnitude if isinstance(operand, Quantity) else operand
+                ).dtype.kind
+                in "iu"
+            )
+            for operand in operands or ()
+        ):
+            self._remember_integer_float_grid()
+            intervals = np.diff(self._data.astype(np.int64))
+            if intervals.size:
+                self._linear = bool(np.all(intervals == intervals[0]))
+            if not self._linear:
+                self._uniform_grid = None
+        else:
+            self._integer_float_grid = None
+
     def _remember_uniform_grid(self):
         # The public data array is writable. Keep an independent reference so
         # even edits through ndarray views are visible to spacing.
@@ -1166,14 +1341,45 @@ class Coord(NDMath, NDArray):
         -----
         The spacing is returned in the units of the coordinate. For a uniform
         numeric axis with ``rounding=False``, it is calculated from the stored
-        endpoints and the number of intervals.
+        endpoints and the number of intervals. Integer storage uses signed
+        differences without significant-digit rounding.
 
         """
         units = self.units if self.units is not None else 1
         if self.has_units and self.units.dimensionality == "[temperature]":
             units = (Quantity(1, self.units) - Quantity(0, self.units)).units
         if self.has_data:
-            if not self._rounding and self.dtype.kind in "iuf" and self.size > 1:
+            integer_float_grid = self._has_integral_float_samples()
+            if self.size > 1 and (self.dtype.kind in "iu" or integer_float_grid):
+                if self.size == 2 or self._has_uniform_grid():
+                    span = int(self._data[-1]) - int(self._data[0])
+                    intervals = [span // (self.size - 1)]
+                else:
+                    values = (
+                        self._data.astype(np.int64)
+                        if integer_float_grid
+                        else self._data.astype(object)
+                    )
+                    intervals = np.unique(np.diff(values)).tolist()
+                if len(intervals) == 1:
+                    step = intervals[0]
+                    if integer_float_grid and float(step) == step:
+                        step = float(step)
+                    return step * units
+                if integer_float_grid:
+                    floating = np.asarray(intervals, dtype=float)
+                    if np.array_equal(
+                        floating.astype(object), np.asarray(intervals, dtype=object)
+                    ):
+                        return floating * units
+                limits = np.iinfo(np.int64)
+                dtype = (
+                    np.int64
+                    if limits.min <= intervals[0] and intervals[-1] <= limits.max
+                    else object
+                )
+                return np.asarray(intervals, dtype=dtype) * units
+            if not self._rounding and self.dtype.kind == "f" and self.size > 1:
                 if self.size == 2 or self._has_uniform_grid():
                     values = self._data
                     step = (values[-1].item() - values[0].item()) / (self.size - 1)

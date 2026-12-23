@@ -110,7 +110,7 @@ class TestCoordConstruction:
 
     def test_dtype_preservation(self):
         c = Coord([1, 2, 3])
-        assert np.issubdtype(c.dtype, np.integer)
+        assert np.issubdtype(c.dtype, np.floating)
         c2 = Coord([1.0, 2.0, 3.0])
         assert np.issubdtype(c2.dtype, np.floating)
 
@@ -218,7 +218,7 @@ class TestCoordProperties:
 
     def test_dtype(self):
         c = Coord([1, 2, 3])
-        assert np.issubdtype(c.dtype, np.integer)
+        assert np.issubdtype(c.dtype, np.floating)
 
 
 # ==============================================================================

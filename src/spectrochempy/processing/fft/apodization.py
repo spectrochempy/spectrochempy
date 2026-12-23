@@ -60,6 +60,14 @@ def _gm_effective_parameters(gb, lb, shifted):
     }
 
 
+def _offset_from_shift(values, shift):
+    if values.dtype.kind in "iu" and np.isfinite(shift):
+        shift = np.asarray(shift).item()
+        whole = int(shift)
+        return (values.astype(object) - whole).astype(float) - (shift - whole)
+    return values - shift
+
+
 def _sp_effective_parameters(ssb, pow):
     # ``ssb`` below one has the same effect as one, and only the parity of
     # ``pow`` matters: four is executed as two, three as one.
@@ -126,7 +134,7 @@ def _apodize_method(**units):
 
                     if not isinstance(par, Quantity):
                         # set to default units
-                        par *= Quantity(1.0, default_units)
+                        par = Quantity(par, default_units)
 
                     apod[key] = par
                     if par.magnitude == 0:
@@ -337,7 +345,7 @@ def em(dataset, lb=1, shifted=0, **kwargs):
     shifted = _em_effective_parameters(lb, shifted)["shifted"]
 
     tc = 1.0 / lb
-    xs = pi * np.abs(x - shifted)
+    xs = pi * np.abs(_offset_from_shift(x, shifted))
     e = xs / tc
 
     return np.exp(-e)
@@ -414,7 +422,7 @@ def gm(dataset, gb=1, lb=0, shifted=0, **kwargs):
         return g
     shifted = _gm_effective_parameters(gb, lb, shifted)["shifted"]
 
-    xs = pi * np.abs(x - shifted)
+    xs = pi * np.abs(_offset_from_shift(x, shifted))
 
     if abs(lb) > EPSILON:
         tc1 = 1.0 / lb
@@ -496,7 +504,7 @@ def sp(dataset, ssb=1, pow=1, **kwargs):
     ssb = effective["ssb"]
     pow = effective["pow"]
 
-    aq = x[-1] - x[0]
+    aq = x[-1].item() - x[0].item()
     t = x / aq
     phi = 0.0 if ssb < 2 else np.pi / ssb
     return np.sin((np.pi - phi) * t + phi) ** pow

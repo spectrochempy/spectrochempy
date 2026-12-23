@@ -37,6 +37,18 @@ __all__ = [
 ]
 
 
+def _axis_offsets(values, center):
+    if values.dtype.kind in "iu":
+        return (values.astype(object) - int(center)).astype(float)
+    return values - center
+
+
+def _profile_step(x, options):
+    if "_integer_axis_step" in options:
+        return options["_integer_axis_step"]
+    return abs(x[1] - x[0])
+
+
 def make_units_compatibility(func):
     """Take into account the input features (units, type...)."""
 
@@ -77,12 +89,32 @@ def make_units_compatibility(func):
                 # implicit units: those of x else rescale
                 newargs[index] = _convert_to_units(arg, x_units)
 
+        extra_kwargs = {k: v for k, v in kwargs.items() if k not in cls.args}
+        if (
+            returntype == "NDDataset"
+            and x.size
+            and x.dtype.kind in "iu"
+            and "pos" in cls.args
+        ):
+            # Center near the peak before converting; a distant origin can
+            # erase a fractional position even though the samples are exact.
+            index = cls.args.index("pos")
+            position = np.asarray(newargs[index])
+            if x.size > 1:
+                extra_kwargs["_integer_axis_step"] = abs(int(x[1]) - int(x[0]))
+            if position.ndim == 0:
+                position = position.item()
+                origin = int(position) if np.isfinite(position) else int(x[0])
+                x = _axis_offsets(x, origin)
+                newargs[index] = position - origin
+            else:
+                x = x.astype(float)
+
         ampl_units = None
         if hasattr(newargs[0], "units"):
             ampl_units = newargs[0].units
             newargs[0] = newargs[0].m
 
-        extra_kwargs = {k: v for k, v in kwargs.items() if k not in cls.args}
         _data = func(cls, x, *newargs, **extra_kwargs)
 
         if returntype == "NDDataset":
@@ -161,7 +193,7 @@ def polynomial(x, offset=0.0, slope=0.0, ampl=1.0, **kwargs):
 
     xvalues = xcoord.data if isinstance(xcoord, Coord) else np.asarray(xcoord)
 
-    xcentered = xvalues - xvalues[int(len(xvalues) / 2)]
+    xcentered = _axis_offsets(xvalues, xvalues[len(xvalues) // 2])
     linear = offset + slope * xcentered
     return result + linear
 
@@ -931,7 +963,9 @@ class polynomialbaseline:
     def f(self, x, ampl, *c_, **kwargs):
         c = [0.0, 0.0]
         c.extend(c_)
-        return ampl * np.polyval(np.array(tuple(c))[::-1], x - x[int(x.size / 2)])
+        return ampl * np.polyval(
+            np.array(tuple(c))[::-1], _axis_offsets(x, x[x.size // 2])
+        )
 
 
 # #===============================================================================
@@ -992,7 +1026,7 @@ class gaussianmodel:
         normalized = kwargs.get("normalized", True)
         if normalized:
             w = np.exp(-tsq * tsq) * (2 * np.pi) ** -0.5 / gb
-            w = w * abs(x[1] - x[0])
+            w = w * _profile_step(x, kwargs)
         else:
             w = np.exp(-tsq * tsq)
         return ampl * w
@@ -1032,7 +1066,7 @@ class lorentzianmodel:
         lb = width / 2.0
         w = lb / np.pi / (x * x - 2 * x * pos + pos * pos + lb * lb)
         normalized = kargs.get("normalized", True)
-        w = w * abs(x[1] - x[0]) if normalized else w * np.pi * lb
+        w = w * _profile_step(x, kargs) if normalized else w * np.pi * lb
         return ampl * w
 
 
@@ -1154,7 +1188,7 @@ class asymmetricvoigtmodel:
         w = w.real * (2.0 * np.pi) ** -0.5 / gb
         normalized = kargs.get("normalized", True)
         if normalized:
-            w = w * abs(x[1] - x[0])
+            w = w * _profile_step(x, kargs)
         else:
             peak = np.max(w)
             if peak > 0:

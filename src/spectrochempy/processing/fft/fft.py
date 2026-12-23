@@ -646,7 +646,8 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
                 # For ppm or dimensionless coordinates we cannot determine the
                 # correct time step without extra context.  Use a placeholder
                 # so that plugins (e.g. NMR) can replace the coordinate.
-                sw = abs(x.data[-1] - x.data[0])
+                values = x.data
+                sw = abs(values[-1].item() - values[0].item())
                 deltat = (1.0 / sw) * ur.us
 
             newcoord = Coord.arange(coord_size) * deltat

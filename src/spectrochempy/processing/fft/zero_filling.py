@@ -80,7 +80,14 @@ def _zf_method(method):
 
         new._data = data
         if values is not None:
+            integer_float_grid = validation_coord._has_integer_float_grid()
             x._data = values
+            x._linear = True
+            x._keep_integer_storage = values.dtype.kind in "iu"
+            x._integer_float_grid = None
+            if integer_float_grid and values.dtype.kind == "f":
+                x._remember_integer_float_grid()
+            x._uniform_grid = None
             if not x._rounding:
                 x._remember_uniform_grid()
         if new.meta.td is not None:
@@ -134,31 +141,13 @@ def _extended_coord_values(coord, size):
     values = coord._data
     if coord.size < 2:
         raise ValueError("Zero filling requires at least two coordinate samples.")
+    if values.dtype.kind in "iu" or coord._has_integer_float_grid():
+        return _extend_integer_grid(values, size)
+
     step = (values[-1].item() - values[0].item()) / (coord.size - 1)
     count = size - coord.size
-    if values.dtype.kind in "iu":
-        span = int(values[-1]) - int(values[0])
-        intervals = coord.size - 1
-        differences = np.diff(np.asarray(values, dtype=object))
-        integer_step = span // intervals if span % intervals == 0 else None
-        candidates = None
-        if integer_step is not None and np.all(differences == integer_step):
-            limits = np.iinfo(values.dtype)
-            candidates = [
-                int(values[-1]) + index * integer_step for index in range(1, count + 1)
-            ]
-            if not all(
-                limits.min <= candidate <= limits.max for candidate in candidates
-            ):
-                candidates = None
-        if candidates is None:
-            raise ValueError(
-                "Cannot represent the coordinate spacing after zero filling."
-            )
-        extension = np.asarray(candidates, dtype=values.dtype)
-    else:
-        with np.errstate(over="ignore", invalid="ignore"):
-            extension = values[-1] + np.arange(1, count + 1) * step
+    with np.errstate(over="ignore", invalid="ignore"):
+        extension = values[-1] + np.arange(1, count + 1) * step
     result = np.concatenate((values, extension))
     tail = result[coord.size - 1 :]
     ordered = np.greater if step > 0 else np.less
@@ -167,6 +156,38 @@ def _extended_coord_values(coord, size):
     ):
         raise ValueError("Cannot represent the coordinate spacing after zero filling.")
     return result
+
+
+def _extend_integer_grid(values, size):
+    """Use exact signed differences even when samples are stored as floats."""
+    native_integers = values.dtype.kind in "iu"
+    integers = values.astype(object) if native_integers else values.astype(np.int64)
+    intervals = np.diff(integers)
+    if not np.all(intervals == intervals[0]):
+        raise ValueError("Cannot represent the coordinate spacing after zero filling.")
+
+    step = int(intervals[0])
+    last = int(integers[-1])
+    end = last + (size - values.size) * step
+    lo = min(int(integers[0]), end)
+    hi = max(int(integers[0]), end)
+    dtype = values.dtype
+    if not native_integers:
+        if lo >= -(2**53) and hi <= 2**53:
+            # The final coordinates are representable even when the accumulated
+            # displacement is not. Form them as integers before converting.
+            indices = np.arange(values.size, size, dtype=np.int64)
+            extension = (int(integers[0]) + indices * step).astype(dtype)
+            return np.concatenate((values, extension))
+        dtype = np.dtype(
+            np.uint64 if lo >= 0 and hi > np.iinfo(np.int64).max else np.int64
+        )
+
+    limits = np.iinfo(dtype)
+    if not limits.min <= lo <= hi <= limits.max:
+        raise ValueError("Cannot represent the coordinate spacing after zero filling.")
+    extension = [last + index * step for index in range(1, size - values.size + 1)]
+    return np.concatenate((integers.astype(dtype), np.asarray(extension, dtype=dtype)))
 
 
 def _zf_pad(data, pad=0, mid=False, **kwargs):
