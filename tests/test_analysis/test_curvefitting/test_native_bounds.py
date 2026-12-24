@@ -259,8 +259,8 @@ def test_native_covariance_requires_distinct_scales_on_narrow_float_grid(power):
 
 @pytest.mark.parametrize("power", [1, 3])
 @pytest.mark.parametrize("side", [-1, 1])
-def test_native_covariance_uses_asymmetric_float_grid(power, side):
-    offset = 1e12
+@pytest.mark.parametrize("offset", [1e12, np.nextafter(1e12, np.inf)])
+def test_native_covariance_uses_asymmetric_float_grid(power, side, offset):
     spacing = np.spacing(offset)
 
     def curve(x, p=offset):
@@ -270,6 +270,21 @@ def test_native_covariance_uses_asymmetric_float_grid(power, side):
     data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
     model = scp.Model(curve)
     lower, upper = sorted((offset - side * spacing, offset + side * 2 * spacing))
+    if power == 3 and offset != 1e12:
+        from spectrochempy.analysis.curvefitting._covariance_qualification import (
+            _native_covariance_sensitivity,
+        )
+
+        resolved, _ = _native_covariance_sensitivity(
+            lambda values: -curve(x, values[0]),
+            [offset],
+            [(lower, upper)],
+            np.zeros_like(x),
+            (-x / spacing)[:, None],
+            [1.0],
+        )
+        assert not resolved
+        return
     params = model.make_params(p=scp.Parameter(offset, min=lower, max=upper))
     result = (
         scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
@@ -286,6 +301,26 @@ def test_native_covariance_uses_asymmetric_float_grid(power, side):
             result.diagnostics["covariance_reason"]
             == "unresolved_parameter_sensitivity"
         )
+
+
+def test_native_covariance_one_sided_stencil_sees_current_residual():
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0):
+        return p * (1 - p / (3 * h)) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e-7, max=1 - 1e-7))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(result.covariance, [[result.rss / (3 * (x @ x))]])
 
 
 @pytest.mark.parametrize("power", [1, 3])

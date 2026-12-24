@@ -108,7 +108,12 @@ def _native_covariance_resolved(
                             max(lower, value - 2 * radius),
                         )
                     first, second = (point - value for point in points)
-                    if factor == 0.5 and (first == 0 or second == 0 or first == second):
+                    if factor == 0.5 and (
+                        first == 0
+                        or second == 0
+                        or first == second
+                        or frozenset(points) == stencils[0]
+                    ):
                         with np.errstate(
                             over="ignore", invalid="ignore", under="ignore"
                         ):
@@ -156,9 +161,17 @@ def _native_covariance_resolved(
                                 second - first
                             )
                         estimates.append(estimate)
-                        peak = np.maximum(np.abs(trials[0]), np.abs(trials[1]))
+                        peak = np.maximum.reduce(
+                            (np.abs(trials[0]), np.abs(trials[1]), np.abs(current))
+                        )
                         normalized = np.divide(
-                            trials[1] - trials[0],
+                            np.maximum.reduce(
+                                (
+                                    np.abs(trials[1] - trials[0]),
+                                    np.abs(trials[0] - current),
+                                    np.abs(trials[1] - current),
+                                )
+                            ),
                             peak,
                             out=np.zeros_like(peak),
                             where=peak != 0,
