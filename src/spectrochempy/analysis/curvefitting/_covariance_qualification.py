@@ -176,7 +176,11 @@ def _native_covariance_resolved(
                             out=np.zeros_like(peak),
                             where=peak != 0,
                         )
-                    signal = min(signal, float(np.max(np.abs(normalized))))
+                    # Rows with negligible derivative must not make a noisy
+                    # dominant sensitivity appear well resolved.
+                    magnitude = np.abs(estimate)
+                    informative = magnitude >= 0.02 * np.max(magnitude)
+                    signal = min(signal, float(np.max(normalized[informative])))
                 if stencils[0] == stencils[1]:
                     return False
                 visible = signal >= 3.5 * epsilon

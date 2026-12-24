@@ -323,6 +323,31 @@ def test_native_covariance_one_sided_stencil_sees_current_residual():
     assert_allclose(result.covariance, [[result.rss / (3 * (x @ x))]])
 
 
+def test_native_covariance_ignores_negligible_rows_when_qualifying_signal():
+    offset = 1e12
+    spacing = np.spacing(offset)
+    amplitude = 0.063 * np.finfo(float).eps
+
+    def curve(x, p=offset):
+        weight = np.where(np.abs(x) > 1e-5, np.sign(x), x)
+        return amplitude * ((p - offset) / spacing) ** 3 * weight
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0, -1e-6, 1e-6])
+    data = scp.NDDataset([1.5, -1.5, -1.5, 1.5, 0.0, 0.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(offset, min=offset - 3 * spacing, max=offset + 3 * spacing)
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
 @pytest.mark.parametrize("power", [1, 3])
 def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
     spacing = np.spacing(1.0)
