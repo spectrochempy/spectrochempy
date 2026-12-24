@@ -4,7 +4,7 @@ import numpy as np
 
 
 def _native_covariance_sensitivity(
-    residual, values, bounds, current, jacobian, derivatives
+    residual, values, bounds, current, jacobian, derivatives, reference_scales=None
 ):
     """Return the sensitivity qualification and its model evaluation count."""
     evaluations = 0
@@ -15,13 +15,13 @@ def _native_covariance_sensitivity(
         return residual(trial)
 
     resolved = _native_covariance_resolved(
-        evaluate, values, bounds, current, jacobian, derivatives
+        evaluate, values, bounds, current, jacobian, derivatives, reference_scales
     )
     return resolved, evaluations
 
 
 def _native_covariance_resolved(
-    residual, values, bounds, current, jacobian, derivatives
+    residual, values, bounds, current, jacobian, derivatives, reference_scales
 ):
     """
     Compare sampled derivatives in each resolved joint parameter direction.
@@ -35,11 +35,17 @@ def _native_covariance_resolved(
         current = np.asarray(current, dtype=float).reshape(-1)
         jacobian = np.asarray(jacobian, dtype=float)
         derivatives = np.asarray(derivatives, dtype=float)
+        if reference_scales is None:
+            reference_scales = np.ones_like(values)
+        reference_scales = np.asarray(reference_scales, dtype=float)
         if (
             values.ndim != 1
             or bounds.shape != (values.size, 2)
             or jacobian.shape != (current.size, values.size)
             or derivatives.shape != values.shape
+            or reference_scales.shape != values.shape
+            or not np.isfinite(reference_scales).all()
+            or np.any(reference_scales <= 0)
             or not np.isfinite(values).all()
             or not np.isfinite(current).all()
             or not np.isfinite(jacobian).all()
@@ -57,7 +63,7 @@ def _native_covariance_resolved(
             return True
         coarse = np.empty_like(jacobian)
         fine = np.empty_like(jacobian)
-        low_resolution = False
+        tolerances = np.empty(values.size)
         epsilon = np.finfo(float).eps
         for index, value in enumerate(values):
             value = float(value)
@@ -66,7 +72,7 @@ def _native_covariance_resolved(
                 return False
             with np.errstate(over="ignore", invalid="ignore", under="ignore"):
                 spacing = float(abs(np.spacing(value)))
-            reference = max(1.0, abs(value))
+            reference = max(reference_scales[index], abs(value))
             if np.isfinite(lower) and np.isfinite(upper):
                 scale = min(upper - lower, reference)
             elif np.isfinite(lower):
@@ -74,7 +80,7 @@ def _native_covariance_resolved(
             elif np.isfinite(upper):
                 scale = min(upper - value, reference)
             else:
-                scale = 1.0
+                scale = reference
             if value != 0:
                 scale = min(scale, abs(value))
             step = max(epsilon ** (1 / 3) * scale, 8 * spacing)
@@ -198,7 +204,7 @@ def _native_covariance_resolved(
                     tolerance = 0.02 if near_roundoff else 0.5
                     visible = bool(peak > 0 and disagreement < tolerance * peak)
                 if visible:
-                    low_resolution |= near_roundoff
+                    tolerances[index] = tolerance
                     break
                 if step >= max_step or attempts == 12:
                     return False
@@ -218,12 +224,8 @@ def _native_covariance_resolved(
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             physical_jacobian = jacobian / derivatives
             for candidate in (coarse, physical_jacobian):
-                error = ((candidate - fine) / scale) @ right.T / singular
-                tolerance = 0.02 if low_resolution else 0.5
-                if (
-                    not np.isfinite(error).all()
-                    or np.linalg.norm(error, ord=2) >= tolerance
-                ):
+                error = (((candidate - fine) / scale) / tolerances) @ right.T / singular
+                if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 1:
                     return False
         return True
     except Exception:

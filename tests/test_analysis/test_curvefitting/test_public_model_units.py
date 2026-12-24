@@ -36,6 +36,33 @@ def configured(model=None):
     )
 
 
+@pytest.mark.parametrize("backend", ["V", "mV"])
+def test_native_covariance_probes_use_physical_diagnostic_reference(backend):
+    h = np.finfo(float).eps ** (1 / 3)
+    slope = 1000 * (2**-51 / h)
+
+    def curve(x, p=0.0):
+        return slope * p * np.sign(x)
+
+    model = scp.Model(curve, input_units={"x": "s", "p": "V"}, output_unit="V")
+    coord = scp.Coord([-2.0, -1.0, 1.0, 2.0], units="s", rounding=False)
+    data = scp.NDDataset([1.0, 1.0, 1.0, 1.0], units="V", coordset=[coord])
+    params = model.make_params(
+        p=scp.Parameter(
+            0.0, unit="V", backend_unit=backend, diagnostic_reference=1.0 * scp.ur.V
+        )
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    np.testing.assert_allclose(
+        result.covariance, [[result.rss / (3 * 4 * slope**2)]], rtol=0.02
+    )
+
+
 @pytest.mark.parametrize("expression", ["exp(q)", "1e2*q"])
 def test_native_restart_skips_unrepresentable_typed_linked_parameters(expression):
     def curve(x, p=0.0):

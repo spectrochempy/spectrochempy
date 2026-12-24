@@ -348,6 +348,28 @@ def test_native_covariance_ignores_negligible_rows_when_qualifying_signal():
     assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
 
 
+def test_native_covariance_uses_separate_resolution_for_independent_columns():
+    h = np.finfo(float).eps ** (1 / 3)
+    slope = 2**-50 / h
+    p_direction = np.array([1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0])
+    q_direction = np.roll(p_direction, 4)
+
+    def curve(x, p=0.0, q=0.0):
+        effect = q + 0.2 * q**3 / h**2 * (1 - (q / h) ** 2)
+        return slope * p * p_direction + effect * q_direction
+
+    data = scp.NDDataset(np.ones(8), coordset=[scp.Coord(np.arange(8.0))])
+    model = scp.Model(curve)
+    params = model.make_params(p=0.0, q=0.0)
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert result.covariance is not None
+
+
 @pytest.mark.parametrize("power", [1, 3])
 def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
     spacing = np.spacing(1.0)

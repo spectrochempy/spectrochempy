@@ -3529,6 +3529,13 @@ def _optimize(
             solver_result.fun,
             solver_artifacts["jacobian"],
             solver_artifacts["parameter_transform_derivatives"],
+            reference_scales=(
+                reference_stationarity.adapter.binding.to_declared(
+                    reference_stationarity.adapter.coordinates.layout.free_scales
+                )
+                if reference_stationarity is not None
+                else None
+            ),
         )
         solver_artifacts["covariance_sensitivity_resolved"] = resolved
         solver_meta["covariance_probe_evaluations"] = covariance_evaluations
