@@ -613,6 +613,80 @@ def test_native_probes_start_inside_the_physical_grid_at_a_flat_bound(endpoint):
     assert result.rss == 0
 
 
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("frontend", ["python", "common"])
+@pytest.mark.parametrize(("restart", "budget"), [(False, 100), (True, 100), (True, 1)])
+def test_native_step_stop_at_quadratic_bound(side, frontend, restart, budget):
+    lower, upper = sorted((0, side * 5))
+
+    def quadratic(x, p=0.0):
+        assert lower <= p <= upper
+        return p**2 * x
+
+    coord = scp.Coord.linspace(-1, 1, 21, rounding=False)
+    data = scp.NDDataset(4 * coord.data, coordset=[coord])
+    options = {
+        "bounds_mode": "native",
+        "native_restart": restart,
+        "max_fun_calls": budget,
+    }
+    if frontend == "python":
+        model = scp.Model(quadratic)
+        params = model.make_params(p=scp.Parameter(0.0, min=lower, max=upper))
+        fit = scp.Optimize(model=model, params=params, **options)
+    else:
+        fit = scp.Optimize(
+            usermodels={"quadratic": quadratic}, amplitude_mode="area", **options
+        )
+        fit.script = f"""COMMON:
+$ p: 0, {lower}, {upper}
+MODEL: peak
+shape: quadratic
+> p: p
+"""
+    result = fit.fit(data).result
+    diagnostics = result.diagnostics
+    used = diagnostics["solver_nfev"] + diagnostics.get("restart_probe_evaluations", 0)
+    assert used <= budget
+    if budget == 1:
+        assert used == budget
+        assert not diagnostics["success"]
+        assert diagnostics["status"] == 0
+        assert diagnostics["restart_status"] == "not_needed"
+    elif restart:
+        assert diagnostics["success"]
+        assert diagnostics["restart_status"] == "accepted"
+        if frontend == "python":
+            assert result.fitted_parameters["p"] == pytest.approx(side * 2)
+        assert result.rss < 1e-20
+    else:
+        assert not diagnostics["success"]
+        assert diagnostics["termination_policy"] == "initial_bound_descent"
+        assert result.rss == pytest.approx(123.2)
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_native_preserves_gaussian_local_minimum_at_bound(side):
+    offset = 1e8
+    lower, upper = sorted((offset, offset + side))
+
+    def gaussian(x, center=offset):
+        return np.exp(-0.5 * ((x - side * (center - offset)) / 0.18) ** 2)
+
+    coord = scp.Coord.linspace(0, 1, 81, rounding=False)
+    data = scp.NDDataset(gaussian(coord.data, offset + side * 0.57), coordset=[coord])
+    model = scp.Model(gaussian)
+    params = model.make_params(center=scp.Parameter(offset, min=lower, max=upper))
+    fit = scp.Optimize(
+        model=model, params=params, bounds_mode="native", native_restart=True
+    ).fit(data)
+    result = fit.result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["restart_status"] == "not_needed"
+    assert abs(result.fitted_parameters["center"] - offset) <= np.spacing(offset)
+
+
 @pytest.mark.parametrize(("shift", "linear"), [(0.01, 1e-5), (0.015, 1e-8)])
 def test_native_probes_keep_the_local_slope_near_a_curved_bound(shift, linear):
     offset = 1e8

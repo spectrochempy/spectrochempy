@@ -1057,7 +1057,7 @@ class Optimize(DecompositionAnalysis):
     # ----------------------------------------------------------------------------------
     native_restart = tr.Bool(
         default_value=False,
-        help="Try one bounded restart after native TRF stops on a flat direction.",
+        help="Try one bounded restart after a diagnosed native TRF stall.",
     )
     usermodels = tr.Dict(default_value={}, help="User defined models.")
     fp = tr.Instance(FitParameters, allow_none=True)
@@ -1201,7 +1201,7 @@ class Optimize(DecompositionAnalysis):
             and reject this option when it is set to 'native'.
         native_restart : bool, optional
             Opt in to one bounded restart in native mode after a zero-Jacobian
-            failure or when a local probe finds descent along a flat direction.
+            failure or when local probes contradict a step-size stop.
             The first solve, candidate probes and retry share the solver
             evaluation budget. Defaults to False for each estimator.
         **kwargs : dict
@@ -3505,6 +3505,7 @@ def _optimize(
         "zero_initial_jacobian",
         "zero_jacobian",
         "partial_jacobian_descent",
+        "initial_bound_descent",
     ):
         diagnostic = {
             "physical_stationarity_status": "unavailable",
