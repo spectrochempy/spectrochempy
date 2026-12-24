@@ -3510,10 +3510,15 @@ def _optimize(
             _restore_physical(trial, values, keys)
         return func(trial, args[0])
 
+    covariance_near = solver_artifacts.get(
+        "covariance_near_parameter_bounds",
+        solver_artifacts.get("near_parameter_bounds", False),
+    )
     if (
         native
         and solver_result is not None
         and solver_result.success
+        and covariance_near is False
         and solver_artifacts.get("jacobian") is not None
         and np.asarray(solver_result.fun).size > len(physical)
     ):

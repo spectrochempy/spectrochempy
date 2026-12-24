@@ -109,15 +109,29 @@ def _native_covariance_resolved(
                         )
                     first, second = (point - value for point in points)
                     if factor == 0.5 and (first == 0 or second == 0 or first == second):
-                        direction = upper if right_space >= left_space else lower
                         with np.errstate(
                             over="ignore", invalid="ignore", under="ignore"
                         ):
-                            one = float(np.nextafter(value, direction))
-                            two = float(np.nextafter(one, direction))
-                        if lower <= one <= upper and lower <= two <= upper:
-                            points = (one, two)
-                            first, second = (point - value for point in points)
+                            left = float(np.nextafter(value, lower))
+                            right = float(np.nextafter(value, upper))
+                            left2 = float(np.nextafter(left, lower))
+                            right2 = float(np.nextafter(right, upper))
+                        candidates = (
+                            (left, right),
+                            (right, right2),
+                            (left, left2),
+                        )
+                        for candidate in candidates:
+                            if (
+                                all(np.isfinite(point) for point in candidate)
+                                and all(lower <= point <= upper for point in candidate)
+                                and value not in candidate
+                                and candidate[0] != candidate[1]
+                                and frozenset(candidate) != stencils[0]
+                            ):
+                                points = candidate
+                                first, second = (point - value for point in points)
+                                break
                     if first == 0 or second == 0 or first == second:
                         return False
                     stencils.append(frozenset(points))
@@ -154,7 +168,7 @@ def _native_covariance_resolved(
                     return False
                 visible = signal >= 3.5 * epsilon
                 near_roundoff = signal < 32 * epsilon
-                if visible and near_roundoff:
+                if visible:
                     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
                         peak = np.max(np.abs(estimates[1]))
                         retained = jacobian[:, index] / derivatives[index]
@@ -162,7 +176,8 @@ def _native_covariance_resolved(
                             np.max(np.abs(estimates[0] - estimates[1])),
                             np.max(np.abs(retained - estimates[1])),
                         )
-                    visible = bool(peak > 0 and disagreement < 0.02 * peak)
+                    tolerance = 0.02 if near_roundoff else 0.5
+                    visible = bool(peak > 0 and disagreement < tolerance * peak)
                 if visible:
                     low_resolution |= near_roundoff
                     break

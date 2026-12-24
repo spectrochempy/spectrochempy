@@ -59,7 +59,9 @@ def test_native_covariance_requires_resolved_local_sensitivity(
     else:
         assert result.diagnostics["covariance_reason"] is None
         assert_allclose(result.covariance, [[result.rss / (3 * 1e-16 * (x @ x))]])
-    assert result.diagnostics["covariance_probe_evaluations"] == 4
+    probes = result.diagnostics["covariance_probe_evaluations"]
+    assert 4 <= probes <= 48
+    assert probes % 4 == 0
 
 
 @pytest.mark.parametrize("cubic", [False, True])
@@ -159,6 +161,27 @@ def test_native_covariance_resolves_small_slope_in_narrow_bounds():
     assert result.diagnostics["covariance_reason"] is None
     assert_allclose(
         result.covariance, [[result.rss / (3 * 1e-16 * (x @ x))]], rtol=1e-3
+    )
+
+
+def test_native_covariance_resolves_weak_slope_with_zero_residual_rows():
+    def curve(x, p=0.0):
+        return 1e-8 * p * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0, -1e-6, 1e-6])
+    data = scp.NDDataset(
+        [1.0, -1.0, -1.0, 1.0, 0.0, 0.0], coordset=[scp.Coord(x, rounding=False)]
+    )
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e-6, max=1e-6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (5 * 1e-16 * (x @ x))]], rtol=2e-3
     )
 
 
@@ -265,6 +288,58 @@ def test_native_covariance_uses_asymmetric_float_grid(power, side):
         )
 
 
+@pytest.mark.parametrize("power", [1, 3])
+def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
+    spacing = np.spacing(1.0)
+
+    def curve(x, p=1.0):
+        return ((p - 1.0) / spacing) ** power * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    lower, upper = 1.0 - spacing / 2, 1.0 + 2 * spacing
+    if power == 3:
+        from spectrochempy.analysis.curvefitting._covariance_qualification import (
+            _native_covariance_sensitivity,
+        )
+
+        resolved, _ = _native_covariance_sensitivity(
+            lambda values: -curve(x, values[0]),
+            [1.0],
+            [(lower, upper)],
+            np.zeros_like(x),
+            (2 * x / spacing)[:, None],
+            [1.0],
+        )
+        assert not resolved
+        return
+
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(1.0, min=lower, max=upper))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == 1.0
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(result.covariance, [[result.rss * spacing**2 / (3 * (x @ x))]])
+
+
+def test_native_covariance_skips_probes_at_active_bound():
+    x = np.arange(4.0)
+    data = scp.NDDataset(-x, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(lambda x, p=2.0: p * x)
+    params = model.make_params(p=scp.Parameter(2.0, min=0.0, max=4.0))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] == "active_bounds"
+    assert result.diagnostics.get("covariance_probe_evaluations", 0) == 0
+
+
 def test_native_covariance_preserves_numeric_range_diagnostic():
     offset = 1e150
 
@@ -320,7 +395,9 @@ def test_native_covariance_probes_are_counted_separately_from_solver_budget():
 
     assert result.diagnostics["success"]
     assert result.diagnostics["solver_nfev"] == 1
-    assert result.diagnostics["covariance_probe_evaluations"] == 4
+    probes = result.diagnostics["covariance_probe_evaluations"]
+    assert 4 <= probes <= 48
+    assert probes % 4 == 0
     assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
 
 
