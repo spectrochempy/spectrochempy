@@ -480,6 +480,17 @@ when available; ``covariance_coordinates='physical'`` and
 transform mode. Native linear mode uses physical coordinates for both;
 with log declarations the raw Jacobian remains in mixed solver coordinates
 and only covariance and stderr are converted to physical magnitudes.
+For successful native fits with more observations than free parameters, a local
+sensitivity check compares physical Jacobians at multiple representable step sizes
+with the retained solver Jacobian. When covariance is otherwise eligible but the
+comparison cannot establish stable first-order sensitivity, covariance and
+derived uncertainty are unavailable with
+``covariance_reason='unresolved_parameter_sensitivity'``. This conservative
+check detects substantial disagreement between the sampled derivatives; passing
+it does not establish accuracy or global identifiability. It uses at most 48
+additional residual evaluations per free parameter, each of which can invoke
+multiple model components. These are reported as ``covariance_probe_evaluations``
+and are separate from the solver and restart evaluation budget.
 The bound neighborhood is ``sqrt(machine epsilon)`` times the interval width
 for two finite bounds, or times the maximum of one, the parameter magnitude
 and the bound magnitude for one finite bound. This is a conservative
