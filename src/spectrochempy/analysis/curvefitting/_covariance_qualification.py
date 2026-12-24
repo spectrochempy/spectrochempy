@@ -75,6 +75,8 @@ def _native_covariance_resolved(
                 scale = min(upper - value, reference)
             else:
                 scale = 1.0
+            if value != 0:
+                scale = min(scale, abs(value))
             step = max(epsilon ** (1 / 3) * scale, 8 * spacing)
             left_space, right_space = value - lower, upper - value
             limit = max(min(left_space, right_space), max(left_space, right_space) / 2)
