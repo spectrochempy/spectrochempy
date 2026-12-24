@@ -57,6 +57,7 @@ def _native_covariance_resolved(
             return True
         coarse = np.empty_like(jacobian)
         fine = np.empty_like(jacobian)
+        low_resolution = False
         epsilon = np.finfo(float).eps
         for index, value in enumerate(values):
             value = float(value)
@@ -85,8 +86,8 @@ def _native_covariance_resolved(
             while True:
                 attempts += 1
                 estimates = []
-                radii = []
-                visible = True
+                stencils = []
+                signal = np.inf
                 for factor in (1.0, 0.5):
                     radius = factor * step
                     if radius <= min(left_space, right_space):
@@ -107,9 +108,19 @@ def _native_covariance_resolved(
                             max(lower, value - 2 * radius),
                         )
                     first, second = (point - value for point in points)
+                    if factor == 0.5 and (first == 0 or second == 0 or first == second):
+                        direction = upper if right_space >= left_space else lower
+                        with np.errstate(
+                            over="ignore", invalid="ignore", under="ignore"
+                        ):
+                            one = float(np.nextafter(value, direction))
+                            two = float(np.nextafter(one, direction))
+                        if lower <= one <= upper and lower <= two <= upper:
+                            points = (one, two)
+                            first, second = (point - value for point in points)
                     if first == 0 or second == 0 or first == second:
                         return False
-                    radii.append(max(abs(first), abs(second)))
+                    stencils.append(frozenset(points))
                     trials = []
                     for point in points:
                         trial = values.copy()
@@ -138,10 +149,22 @@ def _native_covariance_resolved(
                             out=np.zeros_like(peak),
                             where=peak != 0,
                         )
-                    visible &= bool(np.any(np.abs(normalized) > 32 * epsilon))
-                if not 0 < radii[1] < radii[0]:
+                    signal = min(signal, float(np.max(np.abs(normalized))))
+                if stencils[0] == stencils[1]:
                     return False
+                visible = signal >= 3.5 * epsilon
+                near_roundoff = signal < 32 * epsilon
+                if visible and near_roundoff:
+                    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                        peak = np.max(np.abs(estimates[1]))
+                        retained = jacobian[:, index] / derivatives[index]
+                        disagreement = max(
+                            np.max(np.abs(estimates[0] - estimates[1])),
+                            np.max(np.abs(retained - estimates[1])),
+                        )
+                    visible = bool(peak > 0 and disagreement < 0.02 * peak)
                 if visible:
+                    low_resolution |= near_roundoff
                     break
                 if step >= max_step or attempts == 12:
                     return False
@@ -162,7 +185,11 @@ def _native_covariance_resolved(
             physical_jacobian = jacobian / derivatives
             for candidate in (coarse, physical_jacobian):
                 error = ((candidate - fine) / scale) @ right.T / singular
-                if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
+                tolerance = 0.02 if low_resolution else 0.5
+                if (
+                    not np.isfinite(error).all()
+                    or np.linalg.norm(error, ord=2) >= tolerance
+                ):
                     return False
         return True
     except Exception:
