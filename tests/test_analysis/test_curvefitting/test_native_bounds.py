@@ -162,6 +162,51 @@ def test_native_covariance_resolves_small_slope_in_narrow_bounds():
     )
 
 
+@pytest.mark.parametrize(
+    ("initial", "slope", "lower", "upper"),
+    [
+        (1e-10, 1e-8, None, None),
+        (2e-8, 5e-8, 0.0, None),
+        (-2e-8, 5e-8, None, 0.0),
+    ],
+)
+def test_native_covariance_resolves_small_slope_near_zero(initial, slope, lower, upper):
+    def curve(x, p=initial):
+        return slope * (p - initial) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(initial, min=lower, max=upper))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (3 * slope**2 * (x @ x))]], rtol=1e-3
+    )
+
+
+def test_native_covariance_withholds_slope_below_residual_resolution():
+    def curve(x, p=1e6):
+        return 1e-16 * (p - 1e6) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(1e6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+    assert result.diagnostics["covariance_probe_evaluations"] <= 48
+
+
 def test_native_covariance_preserves_numeric_range_diagnostic():
     offset = 1e150
 

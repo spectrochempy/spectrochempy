@@ -61,6 +61,8 @@ def _native_covariance_resolved(
         for index, value in enumerate(values):
             value = float(value)
             lower, upper = map(float, bounds[index])
+            if not lower < value < upper:
+                return False
             with np.errstate(over="ignore", invalid="ignore", under="ignore"):
                 spacing = float(abs(np.spacing(value)))
             reference = max(1.0, abs(value))
@@ -71,9 +73,10 @@ def _native_covariance_resolved(
             elif np.isfinite(upper):
                 scale = min(upper - value, reference)
             else:
-                scale = min(1.0, abs(value)) if value else 1.0
+                scale = 1.0
             step = max(epsilon ** (1 / 3) * scale, 8 * spacing)
-            limit = min(value - lower, upper - value)
+            left_space, right_space = value - lower, upper - value
+            limit = max(min(left_space, right_space), max(left_space, right_space) / 2)
             max_step = min(max(step, epsilon ** (1 / 3) * reference), limit)
             step = min(step, limit)
             if not np.isfinite(step) or step <= 0:
@@ -85,13 +88,30 @@ def _native_covariance_resolved(
                 radii = []
                 visible = True
                 for factor in (1.0, 0.5):
-                    left = max(lower, value - factor * step)
-                    right = min(upper, value + factor * step)
-                    if not lower <= left < value < right <= upper:
+                    radius = factor * step
+                    if radius <= min(left_space, right_space):
+                        points = (
+                            max(lower, value - radius),
+                            min(upper, value + radius),
+                        )
+                    elif right_space >= left_space:
+                        radius = min(radius, right_space / 2)
+                        points = (
+                            min(upper, value + radius),
+                            min(upper, value + 2 * radius),
+                        )
+                    else:
+                        radius = min(radius, left_space / 2)
+                        points = (
+                            max(lower, value - radius),
+                            max(lower, value - 2 * radius),
+                        )
+                    first, second = (point - value for point in points)
+                    if first == 0 or second == 0 or first == second:
                         return False
-                    radii.append(max(value - left, right - value))
+                    radii.append(max(abs(first), abs(second)))
                     trials = []
-                    for point in (left, right):
+                    for point in points:
                         trial = values.copy()
                         trial[index] = point
                         observed = np.asarray(residual(trial), dtype=float).reshape(-1)
@@ -102,7 +122,15 @@ def _native_covariance_resolved(
                             return False
                         trials.append(observed)
                     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-                        estimates.append((trials[1] - trials[0]) / (right - left))
+                        if first == -second:
+                            estimate = (trials[1] - trials[0]) / (second - first)
+                        else:
+                            first_slope = (trials[0] - current) / first
+                            second_slope = (trials[1] - current) / second
+                            estimate = (second * first_slope - first * second_slope) / (
+                                second - first
+                            )
+                        estimates.append(estimate)
                         peak = np.maximum(np.abs(trials[0]), np.abs(trials[1]))
                         normalized = np.divide(
                             trials[1] - trials[0],
@@ -117,7 +145,7 @@ def _native_covariance_resolved(
                     break
                 if step >= max_step or attempts == 12:
                     return False
-                step = min(3.7 * step, max_step)
+                step = max_step if attempts == 11 else min(8.0 * step, max_step)
             coarse[:, index], fine[:, index] = estimates
         if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
             return False

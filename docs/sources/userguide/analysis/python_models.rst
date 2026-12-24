@@ -482,8 +482,9 @@ with log declarations the raw Jacobian remains in mixed solver coordinates
 and only covariance and stderr are converted to physical magnitudes.
 For successful native fits with more observations than free parameters, a local
 sensitivity check compares physical Jacobians at multiple representable step sizes
-with the retained solver Jacobian. When covariance is otherwise eligible but the
-comparison cannot establish stable first-order sensitivity, covariance and
+with the retained solver Jacobian, using feasible one-sided probes when needed.
+When covariance is otherwise eligible but the comparison cannot establish stable
+first-order sensitivity, covariance and
 derived uncertainty are unavailable with
 ``covariance_reason='unresolved_parameter_sensitivity'``. This conservative
 check detects substantial disagreement between the sampled derivatives; passing
