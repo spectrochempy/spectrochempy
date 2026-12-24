@@ -370,6 +370,24 @@ def test_native_covariance_uses_separate_resolution_for_independent_columns():
     assert result.covariance is not None
 
 
+def test_native_covariance_resolves_correlated_columns_with_stable_directions():
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+
+    def curve(x, p=0.0, q=0.0):
+        return p * x + (q + 1e6 * q**3) * (x + 5e-6 * x**2)
+
+    data = scp.NDDataset([1.0, -4.0, -4.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    design = np.column_stack((x, x + 5e-6 * x**2))
+    expected = result.rss / 2 * np.linalg.inv(design.T @ design)
+    np.testing.assert_allclose(result.covariance, expected, rtol=2e-4)
+
+
 @pytest.mark.parametrize("power", [1, 3])
 def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
     spacing = np.spacing(1.0)

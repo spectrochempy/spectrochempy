@@ -224,7 +224,14 @@ def _native_covariance_resolved(
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             physical_jacobian = jacobian / derivatives
             for candidate in (coarse, physical_jacobian):
-                error = (((candidate - fine) / scale) / tolerances) @ right.T / singular
+                normalized_candidate = candidate / scale
+                gain = np.sum(normalized_candidate * normalized, axis=0) / np.sum(
+                    normalized**2, axis=0
+                )
+                if not np.isfinite(gain).all() or np.any(gain <= 0):
+                    return False
+                direction_error = normalized_candidate - normalized * gain
+                error = (direction_error / tolerances) @ right.T / singular
                 if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 1:
                     return False
         return True
