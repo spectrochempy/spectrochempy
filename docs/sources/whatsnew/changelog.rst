@@ -31,7 +31,7 @@ Bug Fixes
 .. Add here new bug fixes (do not delete this comment)
 
 - Native fitting withholds local covariance when representable probes cannot
-  resolve stable first-order parameter sensitivity.
+  resolve stable first-order parameter sensitivity (:pr:`2213`).
 
 - Native fitting reports an unsuccessful step-size stop at an initial bound
   when a local inward probe finds a lower residual. An opt-in bounded restart
