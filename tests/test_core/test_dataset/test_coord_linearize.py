@@ -311,6 +311,20 @@ def test_approximately_uniform_integer_axis_keeps_values(values, rounding, rever
     assert coord._uniform_grid is None
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_large_irregular_integer_axis_is_not_a_rounded_linspace(reverse):
+    origin = 2**53
+    values = origin + np.array([0, 4000, 8002], dtype=np.int64)
+    if reverse:
+        values = values[::-1].copy()
+
+    coord = Coord(values, dtype=np.int64, units="Hz", rounding=False)
+
+    assert coord.data.tolist() == values.tolist()
+    assert not coord.linear
+    assert coord._uniform_grid is None
+
+
 @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_unsigned_coordinate_native_roundtrip(tmp_path, dtype, reverse):

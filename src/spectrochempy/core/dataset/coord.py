@@ -1088,6 +1088,12 @@ class Coord(NDMath, NDArray):
             if data.dtype.kind == "u":
                 data = data.astype(float)
             source = data
+            if source.dtype.kind == "i":
+                differences = np.diff(np.asarray(source, dtype=object))
+                if not np.all(differences == differences[0]):
+                    self._uniform_grid = None
+                    self._linear = False
+                    return
             if self._rounding:
                 nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
                 data = np.around(data, nd)
@@ -1096,18 +1102,11 @@ class Coord(NDMath, NDArray):
                 np.asarray(linear_data, dtype=object),
                 np.asarray(source, dtype=object),
             ):
-                # float64 cannot represent every integer exactly: keep the
-                # original values, and only report linearity when the integer
-                # axis is exactly uniform.
-                differences = np.diff(np.asarray(source, dtype=object))
-                if np.all(differences == differences[0]):
-                    self._data = source
-                    if not self._rounding:
-                        self._remember_uniform_grid()
-                    self._linear = True
-                else:
-                    self._uniform_grid = None
-                    self._linear = False
+                # float64 cannot represent every integer exactly.
+                self._data = source
+                if not self._rounding:
+                    self._remember_uniform_grid()
+                self._linear = True
                 return
             self._data = linear_data
             if not self._rounding:

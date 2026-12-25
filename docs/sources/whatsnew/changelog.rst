@@ -30,6 +30,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Large signed integer coordinates with unequal spacings remain non-linear
+  when a rounded floating-point grid coincides with their values.
+
 - Native fitting reports an unsuccessful step-size stop at an initial bound
   when a local inward probe finds a lower residual. An opt-in bounded restart
   can retry from a better point along that coordinate (:pr:`2212`).
