@@ -30,6 +30,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- Rounding precision calculations handle the minimum values of signed NumPy
+  integer types without overflow.
+
 - Large signed integer coordinates with unequal spacings remain non-linear
   when a rounded floating-point grid coincides with their values. In-place
   edits to a regular signed integer axis retain exact spacing even when its
