@@ -352,7 +352,9 @@ def test_edited_signed_integer_grid_wrapped_spacing_retains_units():
     coord.data[:] = [1, -(2**63), 0]
 
     assert not coord.linear
-    assert coord.spacing.magnitude.tolist() == [-(2**63) - 1, 2**63]
+    spacing = coord.spacing
+    assert spacing.magnitude.tolist() == [-(2**63) - 1, 2**63]
+    assert spacing.units == coord.units
     assert str(coord.units) == "Hz"
 
 
