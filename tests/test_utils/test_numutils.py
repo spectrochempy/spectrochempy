@@ -130,3 +130,15 @@ class TestLargestPowerOf2:
     def test_large_values(self):
         assert largest_power_of_2(1023) == 1024
         assert largest_power_of_2(1025) == 2048
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (2**53, 2**53),
+            (2**53 + 1, 2**54),
+            (np.int64(2**53 + 1), 2**54),
+            (np.uint64(2**63 + 1), 2**64),
+        ],
+    )
+    def test_integer_precision_boundaries(self, value, expected):
+        assert largest_power_of_2(value) == expected

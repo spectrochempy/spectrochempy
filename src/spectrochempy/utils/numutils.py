@@ -107,4 +107,6 @@ def largest_power_of_2(value):
     pw : int
         Power of 2.
     """
+    if isinstance(value, (int, np.integer)) and value > 0:
+        return 1 << (int(value) - 1).bit_length()
     return int(pow(2, np.ceil(np.log(value) / np.log(2))))
