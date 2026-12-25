@@ -142,3 +142,7 @@ class TestLargestPowerOf2:
     )
     def test_integer_precision_boundaries(self, value, expected):
         assert largest_power_of_2(value) == expected
+
+    def test_timedelta_uses_historical_behavior(self):
+        with pytest.raises(TypeError):
+            largest_power_of_2(np.timedelta64(1, "s"))
