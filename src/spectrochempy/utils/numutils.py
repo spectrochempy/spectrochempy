@@ -30,7 +30,9 @@ def get_n_decimals(n, sigdigits=3):
 
     try:
         if isinstance(n, np.signedinteger):
-            return sigdigits - len(str(abs(int(n))))
+            if not isinstance(n, np.timedelta64):
+                return sigdigits - len(str(abs(int(n))))
+            n = int(n)
         n_decimals = sigdigits - int(np.floor(np.log10(abs(n)))) - 1
     except OverflowError:
         n_decimals = 2
