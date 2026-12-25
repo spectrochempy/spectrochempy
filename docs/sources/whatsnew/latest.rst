@@ -23,7 +23,7 @@ Bug Fixes
 ~~~~~~~~~
 
 - Decimal rounding precision is calculated exactly for signed NumPy integers
-  near powers of ten.
+  near powers of ten (:pr:`2219`).
 
 - The next power of two is calculated exactly for positive integer inputs,
   including large NumPy integers (:pr:`2217`).
