@@ -30,6 +30,9 @@ Bug Fixes
 ~~~~~~~~~
 .. Add here new bug fixes (do not delete this comment)
 
+- The next power of two is calculated exactly for positive integer inputs,
+  including large NumPy integers (:pr:`2217`).
+
 - Rounding precision calculations handle the minimum values of signed NumPy
   integer types without overflow (:pr:`2216`).
 
