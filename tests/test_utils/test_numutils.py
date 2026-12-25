@@ -34,6 +34,20 @@ class TestGetNDecimals:
         # Testing very small numbers that might cause overflow
         assert get_n_decimals(1e-500) == 2  # OverflowError case
 
+    @pytest.mark.parametrize(
+        ("dtype", "expected"),
+        [
+            (np.int8, 0),
+            (np.int16, -2),
+            (np.int32, -7),
+            (np.int64, -16),
+        ],
+    )
+    def test_signed_integer_minimum(self, dtype, expected):
+        value = np.asarray(np.iinfo(dtype).min, dtype=dtype)[()]
+        assert isinstance(value, np.signedinteger)
+        assert get_n_decimals(value, sigdigits=3) == expected
+
 
 class TestSpacings:
     @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])
