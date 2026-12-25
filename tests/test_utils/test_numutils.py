@@ -48,6 +48,15 @@ class TestGetNDecimals:
         assert isinstance(value, np.signedinteger)
         assert get_n_decimals(value, sigdigits=3) == expected
 
+    @pytest.mark.parametrize("sign", [1, -1])
+    @pytest.mark.parametrize(("value", "expected"), [(10**18 - 1, -15), (10**18, -16)])
+    def test_signed_integer_decimal_boundary(self, value, expected, sign):
+        assert get_n_decimals(np.int64(sign * value), sigdigits=3) == expected
+
+    def test_timedelta_decimal_boundary_keeps_logarithmic_behavior(self):
+        value = np.timedelta64(10**18 - 1, "ns")
+        assert get_n_decimals(value, sigdigits=3) == -16
+
 
 class TestSpacings:
     @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])
