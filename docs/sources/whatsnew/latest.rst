@@ -23,7 +23,7 @@ Bug Fixes
 ~~~~~~~~~
 
 - Rounding precision calculations handle the minimum values of signed NumPy
-  integer types without overflow.
+  integer types without overflow (:pr:`2216`).
 
 - Large signed integer coordinates with unequal spacings remain non-linear
   when a rounded floating-point grid coincides with their values. In-place
