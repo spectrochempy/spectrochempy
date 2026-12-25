@@ -312,15 +312,45 @@ def test_approximately_uniform_integer_axis_keeps_values(values, rounding, rever
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-def test_large_irregular_integer_axis_is_not_a_rounded_linspace(reverse):
+@pytest.mark.parametrize("rounding", [False, True])
+def test_large_irregular_integer_axis_is_not_a_rounded_linspace(reverse, rounding):
     origin = 2**53
     values = origin + np.array([0, 4000, 8002], dtype=np.int64)
     if reverse:
         values = values[::-1].copy()
 
-    coord = Coord(values, dtype=np.int64, units="Hz", rounding=False)
+    coord = Coord(values, dtype=np.int64, units="Hz", rounding=rounding)
 
     assert coord.data.tolist() == values.tolist()
+    assert not coord.linear
+    assert coord._uniform_grid is None
+
+
+def test_edited_signed_integer_grid_detects_wrapped_differences():
+    values = 2**53 + 1 + 4000 * np.arange(3, dtype=np.int64)
+    coord = Coord(values, dtype=np.int64, rounding=False)
+
+    np.testing.assert_array_equal(coord.data, values)
+    assert coord.linear
+    assert coord._has_uniform_grid()
+
+    limit = 2**63
+    coord.data[:] = [-limit, 0, -limit]
+
+    assert not coord.linear
+    assert coord.spacing.tolist() == [-limit, limit]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_constructed_signed_axis_detects_wrapped_differences(reverse):
+    limit = 2**63
+    values = np.array([-limit, 0, -limit], dtype=np.int64)
+    if reverse:
+        values = np.array([0, -limit, 0], dtype=np.int64)
+
+    coord = Coord(values, dtype=np.int64, rounding=False)
+
+    np.testing.assert_array_equal(coord.data, values)
     assert not coord.linear
     assert coord._uniform_grid is None
 

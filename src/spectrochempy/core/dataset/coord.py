@@ -52,6 +52,23 @@ def _require_real_values(value):
         )
 
 
+def _has_uniform_signed_differences(data):
+    """
+    Whether signed integer data have equal adjacent differences.
+
+    Native signed subtraction wraps on overflow, so equal wrapped differences
+    are only meaningful when the original adjacent values also move in the
+    same direction.
+    """
+    data = np.asarray(data)
+    if data.size < 2:
+        return False
+    differences = np.diff(data)
+    if not np.all(differences == differences[0]):
+        return False
+    return bool(np.all((data[1:] > data[:-1]) == (data[1] > data[0])))
+
+
 # ======================================================================================
 # Coord
 # ======================================================================================
@@ -455,6 +472,8 @@ class Coord(NDMath, NDArray):
         """Whether the coordinates axis is linear (i.e. regularly spaced)."""
         if self.has_data and self.dtype.kind not in "M":
             if self._uniform_grid is not None and not self._has_uniform_grid():
+                if self.dtype.kind == "i":
+                    return _has_uniform_signed_differences(self._data)
                 intervals = np.diff(self._data)
                 return bool(intervals.size and np.all(intervals == intervals[0]))
             return self._linear
@@ -1057,9 +1076,16 @@ class Coord(NDMath, NDArray):
 
         self._sigdigits = sigdigits
 
-        spacing = spacings(self._data, sigdigits)
-
-        makeitlinear = is_number(spacing)
+        if data.dtype.kind == "i":
+            if not _has_uniform_signed_differences(data):
+                self._uniform_grid = None
+                self._linear = False
+                return
+            spacing = None
+            makeitlinear = True
+        else:
+            spacing = spacings(self._data, sigdigits)
+            makeitlinear = is_number(spacing)
 
         if not makeitlinear and is_iterable(spacing):
             # The spacings are not uniform at the requested precision.
@@ -1088,12 +1114,6 @@ class Coord(NDMath, NDArray):
             if data.dtype.kind == "u":
                 data = data.astype(float)
             source = data
-            if source.dtype.kind == "i":
-                differences = np.diff(np.asarray(source, dtype=object))
-                if not np.all(differences == differences[0]):
-                    self._uniform_grid = None
-                    self._linear = False
-                    return
             if self._rounding:
                 nd = get_n_decimals(np.diff(data).max(), self._sigdigits)
                 data = np.around(data, nd)
@@ -1175,7 +1195,15 @@ class Coord(NDMath, NDArray):
                 if self._uniform_grid is not None:
                     # An edited generated grid can differ by less than the
                     # significant-digit rounding used for ordinary coordinates.
-                    intervals = np.unique(np.diff(self._data))
+                    differences = np.diff(self._data)
+                    if self.dtype.kind == "i":
+                        values = self._data
+                        overflow = ((values[1:] > values[:-1]) & (differences < 0)) | (
+                            (values[1:] < values[:-1]) & (differences > 0)
+                        )
+                        if np.any(overflow):
+                            differences = np.diff(values.astype(object))
+                    intervals = np.unique(differences)
                     return (intervals[0] if intervals.size == 1 else intervals) * units
             return spacings(self._data) * units
         return None
