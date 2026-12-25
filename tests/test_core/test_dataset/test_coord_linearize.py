@@ -341,6 +341,21 @@ def test_edited_signed_integer_grid_detects_wrapped_differences():
     assert coord.spacing.tolist() == [-limit, limit]
 
 
+def test_edited_signed_integer_grid_wrapped_spacing_retains_units():
+    values = 2**53 + 1 + 4000 * np.arange(3, dtype=np.int64)
+    coord = Coord(values, dtype=np.int64, units="Hz", rounding=False)
+
+    np.testing.assert_array_equal(coord.data, values)
+    assert coord.linear
+    assert coord._has_uniform_grid()
+
+    coord.data[:] = [1, -(2**63), 0]
+
+    assert not coord.linear
+    assert coord.spacing.magnitude.tolist() == [-(2**63) - 1, 2**63]
+    assert str(coord.units) == "Hz"
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 def test_constructed_signed_axis_detects_wrapped_differences(reverse):
     limit = 2**63
