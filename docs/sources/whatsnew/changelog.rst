@@ -19,6 +19,14 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``scp.cosine`` and ``scp.angle`` compare vectors taken from datasets
+  (spectra, profiles, or whole cycles with a tuple ``dim``): every item
+  against every item, item by item between two datasets, or each item against
+  the next one. They return the cosine (Tucker's congruence coefficient) or the
+  angle (spectral angle mapper), optionally ignoring the sign
+  (``absolute=True``), as a Pearson correlation (``centered=True``), or
+  summarized as one value (``reduce``). Masked channels are excluded.
+
 - The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
   block's concentration profile may then differ from the common shape by one
   additive constant per block and component, for example when an amplitude

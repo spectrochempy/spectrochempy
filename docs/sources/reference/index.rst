@@ -1032,6 +1032,23 @@ Non-Negative Matrix Factorization
     NMF
 
 
+Similarity between spectra
+==========================
+
+``cosine`` and ``angle`` compare vectors taken from datasets, such as spectra,
+profiles or whole cycles: every item against every item, item by item, or each
+item against the next one. The cosine is also known as Tucker's congruence
+coefficient, and the angle as the spectral angle mapper. ``cosine`` is not
+the element-wise trigonometric function ``cos``.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    cosine
+    angle
+
+
 Two-dimensional correlation spectroscopy
 ========================================
 

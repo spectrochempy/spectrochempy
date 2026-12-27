@@ -37,6 +37,8 @@ _LAZY_IMPORTS = {
     "LeaveOneOut": "spectrochempy.analysis.model_selection",
     "correlation_spectroscopy": "spectrochempy.analysis.correlation_spectroscopy",
     "cross_validate": "spectrochempy.analysis.cross_validation",
+    "cosine": "spectrochempy.analysis.similarity",
+    "angle": "spectrochempy.analysis.similarity",
     "PLSRegression": "spectrochempy.analysis.crossdecomposition.pls",
     "polynomial": "spectrochempy.analysis.curvefitting._models",
     "polynomialbaseline": "spectrochempy.analysis.curvefitting._models",
