@@ -28,6 +28,11 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- The ``Trilinear`` constraint of ``MCRALS`` projects every selected block
+  when ``blocks`` is given without ``ComponentPresence``. Previously, blocks
+  whose index was not lower than the number of selected blocks were silently
+  left out, so that, for example, ``blocks=[2, 3]`` constrained nothing.
+
 - Decimal rounding precision is calculated exactly for signed NumPy integers
   near powers of ten (:pr:`2219`).
 
