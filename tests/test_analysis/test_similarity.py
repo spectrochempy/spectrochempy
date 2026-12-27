@@ -3,6 +3,7 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
+import itertools
 import warnings
 
 import numpy as np
@@ -324,8 +325,9 @@ def test_matching_coordinates_follow_arithmetic_tolerance():
     with pytest.raises(
         CoordinatesMismatchError,
         match=r"^Coordinates \['x' of X\] and \['x' of Y\] mismatch\. The "
-        r"coordinates of compared dimensions must match as in dataset arithmetic; "
-        r"interpolate or align the datasets first\.$",
+        r"coordinates of compared dimensions must be compatible as in dataset "
+        r"arithmetic, in both operand orders; they are not interpolated, and "
+        r"grouped coordinates are not converted to other units\.$",
     ):
         cosine(X, Y)
     with pytest.raises(CoordinatesMismatchError):
@@ -608,41 +610,6 @@ def test_size_one_compared_dimension_coordinates_are_checked():
     assert cosine(first, first.copy(), dim=("y", "x")).shape == (3,)
 
 
-def _grouped(values, default_values):
-    return scp.CoordSet(
-        scp.Coord(np.asarray(values, dtype=float), title="secondary"),
-        scp.Coord(np.asarray(default_values, dtype=float), title="default"),
-    )
-
-
-def test_grouped_coordinates_compare_their_default_in_both_orders():
-    group = _grouped([0, 1, 2, 3], [0, 2, 4, 6])
-    assert group.default.title == "default"
-
-    def dataset(coord):
-        return scp.NDDataset(np.arange(8.0).reshape(2, 4) + 1, coordset=[None, coord])
-
-    grouped = dataset(group)
-    equal_default = dataset(scp.Coord([0.0, 2.0, 4.0, 6.0]))
-    equal_secondary = dataset(scp.Coord([0.0, 1.0, 2.0, 3.0]))
-    different = dataset(scp.Coord([10.0, 11.0, 12.0, 13.0]))
-    other_group = dataset(_grouped([5, 6, 7, 8], [0, 2, 4, 6]))
-    shifted_group = dataset(_grouped([0, 1, 2, 3], [10, 12, 14, 16]))
-
-    for first, second in ((grouped, equal_default), (grouped, other_group)):
-        assert cosine(first, second).shape == (2,)
-        assert cosine(second, first).shape == (2,)
-    for first, second in (
-        (grouped, equal_secondary),
-        (grouped, different),
-        (grouped, shifted_group),
-    ):
-        with pytest.raises(CoordinatesMismatchError):
-            cosine(first, second)
-        with pytest.raises(CoordinatesMismatchError):
-            cosine(second, first)
-
-
 def test_datasets_without_coordinates():
     X = scp.NDDataset([[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 1.0]])
     Y = scp.NDDataset([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
@@ -760,69 +727,212 @@ def test_warnings_point_to_the_calling_line():
     assert all(warning.filename == __file__ for warning in caught)
 
 
-def _unit_group(default, secondary):
-    return scp.CoordSet(secondary, default)
-
-
 _WAVENUMBERS = np.array([4000.0, 3000.0, 2000.0, 1000.0])
 
 
-def _wavenumber(values=_WAVENUMBERS):
-    return scp.Coord(np.asarray(values, dtype=float), title="wavenumber", units="cm^-1")
+def _coord(values, units=None, title="c"):
+    return scp.Coord(np.asarray(values, dtype=float), units=units, title=title)
 
 
-def _wavelength():
-    return scp.Coord(1.0e7 / _WAVENUMBERS, title="wavelength", units="nm")
+def _group(default, secondary):
+    group = scp.CoordSet(secondary, default)
+    assert group.default is not None
+    return group
 
 
-def _seconds(scale=1.0, units="s"):
-    return scp.Coord(scale * np.arange(4.0), title="time", units=units)
+def _coordinate_cases():
+    wn = _WAVENUMBERS
+    seconds = np.arange(4.0)
+    return {
+        "none": None,
+        "cm": _coord(wn, "cm^-1"),
+        "cm shifted": _coord(wn + 10.0, "cm^-1"),
+        "nm": _coord(1.0e7 / wn, "nm"),
+        "unitless": _coord(wn),
+        "G(cm|s)": _group(_coord(wn, "cm^-1"), _coord(seconds, "s")),
+        "G(cm|s other)": _group(_coord(wn, "cm^-1"), _coord(seconds + 5.0, "s")),
+        "G(cm|ms)": _group(_coord(wn, "cm^-1"), _coord(1000.0 * seconds, "ms")),
+        "G(nm|s)": _group(_coord(1.0e7 / wn, "nm"), _coord(seconds, "s")),
+        "G(cm|cm)": _group(_coord(wn, "cm^-1"), _coord(wn + 1.0, "cm^-1")),
+        "G(cm|cm other)": _group(_coord(wn, "cm^-1"), _coord(wn + 7.0, "cm^-1")),
+        "G(nm|nm)": _group(_coord(1.0e7 / wn, "nm"), _coord(1.0e7 / wn + 1.0, "nm")),
+        "G(unitless)": _group(_coord(wn), _coord(seconds)),
+    }
+
+
+# Pairs of different cases accepted by both X - Y and Y - X, hence by cosine.
+_ACCEPTED_PAIRS = {frozenset(("cm", "nm")), frozenset(("cm", "unitless"))}
 
 
 def _on_x(coord):
-    return scp.NDDataset(np.arange(8.0).reshape(2, 4) + 1, coordset=[None, coord])
+    # Stand-in carrying only the coordinate of the compared (last) dimension.
+    coordset = None if coord is None else [None, coord]
+    return scp.NDDataset(np.arange(8.0).reshape(2, 4) + 1, coordset=coordset)
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        (_unit_group(_wavenumber(), _seconds()), _wavenumber()),
-        (_unit_group(_wavenumber(), _seconds()), _wavelength()),
-        (
-            _unit_group(_wavenumber(), _seconds()),
-            _unit_group(_wavelength(), _seconds()),
-        ),
-        (
-            _unit_group(_wavenumber(), _seconds()),
-            _unit_group(_wavenumber(), _seconds(1000.0, "ms")),
-        ),
-    ],
-    ids=["simple-equal", "simple-equivalent", "group-equivalent", "same-default"],
-)
-def test_groups_mixing_units_are_rejected_in_both_orders(first, second):
-    X, Y = _on_x(first), _on_x(second)
-    for data in (X, Y):
-        with pytest.raises(CoordinatesMismatchError):
-            _ = data - (Y if data is X else X)
-    with pytest.raises(CoordinatesMismatchError, match=r"'x' of X have different"):
-        cosine(X, Y)
+def _arithmetic_accepts(first, second):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            _ = first - second
+    except (CoordinatesMismatchError, AttributeError):
+        # Core arithmetic raises a raw AttributeError, instead of a
+        # CoordinatesMismatchError, for some comparisons of a group with a
+        # different coordinate; cosine rejects these comparisons explicitly.
+        return False
+    return True
+
+
+def _cosine_accepts(first, second, **kwargs):
+    try:
+        cosine(first, second, **kwargs)
+    except CoordinatesMismatchError:
+        return False
+    return True
+
+
+def test_coordinates_are_accepted_exactly_as_in_arithmetic_in_both_orders():
+    cases = _coordinate_cases()
+    one_order_only = []
+    for first_name, second_name in itertools.combinations_with_replacement(cases, 2):
+        first = _on_x(cases[first_name])
+        second = _on_x(cases[second_name])
+        expected = (
+            first_name == second_name
+            or "none" in (first_name, second_name)
+            or frozenset((first_name, second_name)) in _ACCEPTED_PAIRS
+        )
+        arithmetic = (
+            _arithmetic_accepts(first, second),
+            _arithmetic_accepts(second, first),
+        )
+        pair = (first_name, second_name)
+        assert all(arithmetic) is expected, pair
+        if any(arithmetic) and not all(arithmetic):
+            one_order_only.append(pair)
+        assert _cosine_accepts(first, second) is expected, pair
+        assert _cosine_accepts(second, first) is expected, pair
+    # A simple coordinate minus a group whose members share one unit is
+    # accepted by arithmetic in that order only: cosine rejects it.
+    assert ("cm", "G(cm|cm)") in one_order_only
+    assert ("nm", "G(nm|nm)") in one_order_only
+
+
+def test_mismatch_message_gives_the_arithmetic_reason():
+    cases = _coordinate_cases()
+    X, Y = _on_x(cases["G(cm|s)"]), _on_x(cases["nm"])
     with pytest.raises(
-        CoordinatesMismatchError, match=r"'x' of [XY] have different units"
-    ):
-        cosine(Y, X)
-    with pytest.raises(CoordinatesMismatchError, match="different units"):
-        angle(Y, X)
+        CoordinatesMismatchError, match=r"'x' of X\] and \['x' of Y\] mismatch"
+    ) as error:
+        cosine(X, Y)
+    message = str(error.value)
+    assert "as in dataset arithmetic, in both operand orders" in message
+    assert "Automatic conversion of grouped" in message
+    with pytest.raises(CoordinatesMismatchError, match="identical group"):
+        angle(_on_x(cases["G(cm|cm)"]), _on_x(cases["cm"]))
 
 
-def test_groups_with_uniform_units_compare_their_default():
-    group = _unit_group(_wavenumber(), _wavenumber(_WAVENUMBERS + 1.0))
-    X = _on_x(group)
-    for other in (_wavenumber(), _wavelength()):
-        Y = _on_x(other)
-        np.testing.assert_allclose(cosine(X, Y).data, [1.0, 1.0])
-        np.testing.assert_allclose(cosine(Y, X).data, [1.0, 1.0])
+def _cycles():
+    rng = np.random.default_rng(3)
+    y = _group(
+        _coord([300.0, 310.0, 320.0], "K", "temperature"),
+        _coord([0.0, 60.0, 120.0], "s", "time"),
+    )
+    return scp.NDDataset(
+        rng.random((2, 3, 4)) + 0.5,
+        coordset=[None, y, _coord(_WAVENUMBERS, "cm^-1", "wavenumber")],
+    )
+
+
+def test_mixed_unit_group_on_a_compared_dimension_of_a_tuple_dim():
+    Z = _cycles()
+    vectors = Z.data.reshape(2, -1)
+    np.testing.assert_allclose(cosine(Z, Z, dim=("y", "x")).data, [1.0, 1.0])
+    np.testing.assert_allclose(cosine(Z, Z.copy(), dim=("y", "x")).data, [1.0, 1.0])
+    np.testing.assert_allclose(
+        cosine(Z[1:], Z[:1], dim=("y", "x")).data,
+        [_reference_cosine(vectors[1], vectors[0])],
+    )
+    cycle = Z[0].squeeze()
+    assert cycle.dims == ["y", "x"]
+    _ = Z - Z[0]
+    np.testing.assert_allclose(
+        cosine(Z, cycle, dim=("y", "x")).data,
+        [_reference_cosine(row, vectors[0]) for row in vectors],
+    )
+
+    without_y = Z.copy()
+    without_y.set_coordset(z=None, y=None, x=Z.x.copy())
+    assert cosine(Z, without_y, dim=("y", "x")).shape == (2,)
+    assert cosine(without_y, Z, dim=("y", "x")).shape == (2,)
+
+    other_units = Z.copy()
+    other_units.set_coordset(
+        z=None,
+        y=_group(
+            _coord([300.0, 310.0, 320.0], "K", "temperature"),
+            _coord([0.0, 60000.0, 120000.0], "ms", "time"),
+        ),
+        x=Z.x.copy(),
+    )
+    simple = Z.copy()
+    simple.set_coordset(
+        z=None, y=_coord([300.0, 310.0, 320.0], "K", "temperature"), x=Z.x.copy()
+    )
+    for other in (other_units, simple):
+        for first, second in ((Z, other), (other, Z)):
+            with pytest.raises(CoordinatesMismatchError, match="'y' of"):
+                cosine(first, second, dim=("y", "x"))
+            with pytest.raises(CoordinatesMismatchError, match="'y' of"):
+                cosine(first, second[0].squeeze(), dim=("y", "x"))
+
+
+def test_empty_coordinate_counts_as_no_coordinate():
+    # Only the compared dimension is checked. Arithmetic on these whole
+    # datasets rejects X - Y, because the empty x placeholder sits next to a
+    # populated y coordinate; on the stand-in for x alone it accepts.
+    X = scp.NDDataset(np.ones((2, 4)), coordset=[_coord([0.0, 1.0], title="row"), None])
+    Y = _on_x(_coord(_WAVENUMBERS, "cm^-1"))
+    assert _arithmetic_accepts(_on_x(None), Y)
+    assert cosine(X, Y).shape == (2,)
+    assert cosine(Y, X).shape == (2,)
+
+
+def test_reference_to_another_coordinate_is_compared_as_that_coordinate():
+    time = _coord([1.0, 2.0, 3.0], "s", "time")
+    X = scp.NDDataset(np.arange(9.0).reshape(3, 3) + 1)
+    X.set_coordset(x=time, y="x")
+    Y = scp.NDDataset(
+        np.arange(9.0).reshape(3, 3) + 2, coordset=[time.copy(), time.copy()]
+    )
+    assert cosine(X, Y, dim="y").shape == (3,)
+    assert cosine(Y, X, dim="y").shape == (3,)
+    shifted = Y.copy()
+    shifted.y = _coord([5.0, 6.0, 7.0], "s", "time")
     with pytest.raises(CoordinatesMismatchError):
-        cosine(X, _on_x(_wavenumber(_WAVENUMBERS + 1.0)))
+        cosine(X, shifted, dim="y")
+
+
+def test_positions_are_resolved_in_each_dataset():
+    X = _spectra()
+    reference = scp.NDDataset(
+        [1.0, 1.0, 0.0],
+        coordset=[scp.Coord([1.0, 2.0, 3.0], title="wavenumber", units="cm^-1")],
+    )
+    expected = [SQRT1_2, 1.0, 0.5]
+    for selector in ("x", -1):
+        np.testing.assert_allclose(
+            cosine(X, reference, dim=selector).data, expected, atol=1e-12
+        )
+    with pytest.raises(ValueError, match="out of range for Y"):
+        cosine(X, reference, dim=1)
+
+    T = _tensor()
+    cycle = T[0].squeeze()
+    for selector in (("y", "x"), (-2, -1)):
+        assert cosine(T, cycle, dim=selector).shape == (4,)
+    with pytest.raises(ValueError, match="out of range for Y"):
+        cosine(T, cycle, dim=(1, 2))
 
 
 def test_single_reference_is_compared_with_every_item():

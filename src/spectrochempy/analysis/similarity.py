@@ -36,6 +36,12 @@ _ILL_CONDITIONED = 1.0e-6
 # Approximate number of float64 values per chunk of exact recomputation.
 _CHUNK_VALUES = 2**22
 
+_MISMATCH = (
+    "The coordinates of compared dimensions must be compatible as in dataset "
+    "arithmetic, in both operand orders; they are not interpolated, and grouped "
+    "coordinates are not converted to other units."
+)
+
 
 def _check_dataset(dataset, label):
     if not isinstance(dataset, NDDataset):
@@ -96,14 +102,12 @@ def _axis_proxy(dataset, dim, rows=None):
     Return a dataset carrying only the coordinate of ``dim``, or None.
 
     With ``rows``, the proxy has a leading dimension of that size, so that a
-    compared dimension of size one is not treated as a broadcast singleton,
-    and a group of coordinates is replaced by its default coordinate, so that
-    the comparison does not depend on the order of the datasets.
+    compared dimension of size one is not treated as a broadcast singleton.
+    A group of coordinates is kept as a group, so that the arithmetic rules
+    for groups apply.
     """
     coord = _axis_coordinate(dataset, dim)
-    if coord is not None and rows is not None and coord._implements("CoordSet"):
-        coord = coord.default
-    if coord is None or coord.is_empty:
+    if coord is None:
         return None
     size = dataset.shape[dataset.dims.index(dim)]
     if rows is None:
@@ -115,25 +119,14 @@ def _axis_proxy(dataset, dim, rows=None):
     return proxy
 
 
-def _group_units(dataset, dim):
-    """
-    Return the distinct units of a group of coordinates on ``dim``, or None.
-
-    Dataset arithmetic does not convert a group of coordinates automatically,
-    so the comparison through the default coordinate is kept only when every
-    populated member of the group has the same units.
-    """
-    coord = _axis_coordinate(dataset, dim)
-    if coord is None or not coord._implements("CoordSet"):
-        return None
-    units = []
-    for member in coord.coords:
-        if member.has_data and member.has_units and member.units not in units:
-            units.append(member.units)
-    return units
-
-
 def _check_vector_coordinates(X, Y, x_names, y_names):
+    """
+    Check each compared dimension as dataset arithmetic checks the last one.
+
+    The coordinates are accepted only if ``X - Y`` and ``Y - X`` would both
+    accept them on two-dimensional stand-ins whose last dimension carries
+    them, so that the result does not depend on the order of the datasets.
+    """
     for x_name, y_name in zip(x_names, y_names, strict=True):
         x_size = X.shape[X.dims.index(x_name)]
         y_size = Y.shape[Y.dims.index(y_name)]
@@ -142,33 +135,32 @@ def _check_vector_coordinates(X, Y, x_names, y_names):
                 f"Compared dimension {x_name!r} of X (size {x_size}) and "
                 f"{y_name!r} of Y (size {y_size}) must have the same size"
             )
-        for label, dataset, name in (("X", X, x_name), ("Y", Y, y_name)):
-            units = _group_units(dataset, name)
-            if units is not None and len(units) > 1:
-                listed = ", ".join(f"'{unit}'" for unit in units)
-                raise CoordinatesMismatchError(
-                    f"{x_name!r} of X",
-                    f"{y_name!r} of Y",
-                    f"The coordinates grouped on {name!r} of {label} have "
-                    f"different units ({listed}); as in dataset arithmetic, "
-                    "grouped coordinates are not converted automatically. "
-                    "Convert them explicitly to common units, or keep only one.",
-                )
         x_proxy = _axis_proxy(X, x_name, rows=2)
         y_proxy = _axis_proxy(Y, y_name, rows=2)
         if x_proxy is None or y_proxy is None:
             continue
-        try:
-            NDMath._check_coordinate_compatibility(
-                x_proxy, y_proxy, True, "NDDataset", "NDDataset"
-            )
-        except CoordinatesMismatchError as exc:
-            raise CoordinatesMismatchError(
-                f"{x_name!r} of X",
-                f"{y_name!r} of Y",
-                "The coordinates of compared dimensions must match as in dataset "
-                "arithmetic; interpolate or align the datasets first.",
-            ) from exc
+        for left, right in ((x_proxy, y_proxy), (y_proxy, x_proxy)):
+            try:
+                NDMath._check_coordinate_compatibility(
+                    left, right, True, "NDDataset", "NDDataset"
+                )
+            except CoordinatesMismatchError as exc:
+                reason = exc.message.split(" mismatch. ", 1)[-1].strip()
+                raise CoordinatesMismatchError(
+                    f"{x_name!r} of X",
+                    f"{y_name!r} of Y",
+                    f"{_MISMATCH} {reason}".rstrip(),
+                ) from exc
+            except AttributeError as exc:
+                # Core arithmetic raises a raw AttributeError when it compares
+                # a group of coordinates with a different coordinate or group,
+                # in one or both operand orders; such a comparison is rejected.
+                raise CoordinatesMismatchError(
+                    f"{x_name!r} of X",
+                    f"{y_name!r} of Y",
+                    f"{_MISMATCH} A group of coordinates is compared only with "
+                    "an identical group.",
+                ) from exc
 
 
 def _scaled(values, usable):
@@ -657,8 +649,10 @@ def cosine(
         Dimension(s) forming each compared vector, by name or position. `dim`
         and `axis` are equivalent; give at most one. A tuple flattens several
         dimensions into one vector, in the given order: ``dim=("y", "x")``
-        compares whole cycles of a ``(z, y, x)`` dataset. Default: the last
-        dimension.
+        compares whole cycles of a ``(z, y, x)`` dataset. Positions are
+        resolved in `X` and `Y` separately: with a reference `Y` of fewer
+        dimensions, give the dimensions by name or by negative position.
+        Default: the last dimension.
     pairs : {"all", "paired", "consecutive"}, optional
         Which items are compared:
 
@@ -719,7 +713,8 @@ def cosine(
         the same sizes, the item shapes do not suit `pairs`, or a
         ``pairs="all"`` matrix would exceed the size limit.
     CoordinatesMismatchError
-        If the coordinates of a compared dimension differ between `X` and `Y`.
+        If the coordinates of a compared dimension in `X` and `Y` are not
+        compatible (see Notes).
 
     Warns
     -----
@@ -747,13 +742,18 @@ def cosine(
     value in a channel left unmasked in both vectors makes the value of that
     pair NaN; mask such channels to exclude them.
 
-    The coordinates of the compared dimensions of `X` and `Y` must match
-    under the rule of dataset arithmetic for the last dimension; they are not
-    interpolated. For a group of coordinates, its default coordinate is
-    compared, provided all the coordinates of the group have the same units;
-    as in dataset arithmetic, a group mixing units is rejected. The units of
-    `X` and `Y` are not used: the cosine does not depend on a positive scale
-    factor.
+    Each compared dimension is checked as dataset arithmetic checks the last
+    dimension, in both operand orders: its coordinates in `X` and `Y` are
+    accepted only if ``X - Y`` and ``Y - X`` would both accept them. They are
+    not interpolated. Simple numeric coordinates in different supported units,
+    such as ``cm^-1`` and ``nm``, are compared after an exact conversion. A
+    group of coordinates is accepted only against an identical group, or
+    against a dataset without coordinate on that dimension; it is never
+    converted to other units. Where arithmetic accepts only one order (a
+    simple coordinate minus a group whose members share its units), the
+    coordinates are rejected. A coordinate that refers to the coordinate of
+    another dimension is compared as that coordinate. The units of `X` and `Y`
+    are not used: the cosine does not depend on a positive scale factor.
 
     The per-pair reductions and ``"global"`` answer different questions. The
     mean of the per-item cosines describes a typical item. The global cosine
@@ -849,7 +849,8 @@ def angle(
     ValueError
         If an argument value is invalid; see :func:`cosine`.
     CoordinatesMismatchError
-        If the coordinates of a compared dimension differ between `X` and `Y`.
+        If the coordinates of a compared dimension in `X` and `Y` are not
+        compatible (see Notes of :func:`cosine`).
 
     Warns
     -----
