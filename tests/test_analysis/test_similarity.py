@@ -132,13 +132,19 @@ def test_whole_cycles_of_a_tensor_with_tuple_dim():
     )
 
 
-def test_tuple_order_defines_the_flattening_of_both_datasets():
+def test_tuple_order_applies_to_datasets_stored_in_another_dim_order():
     T = _tensor()
-    Y = T.copy()
-    Y.data = Y.data[::-1]
-    swapped = cosine(T, Y, dim=("x", "y"))
-    expected = [_reference_cosine(T.data[k].T, Y.data[k].T) for k in range(T.shape[0])]
-    np.testing.assert_allclose(swapped.data, expected, rtol=1e-12)
+    other = T.copy()
+    other.data = np.random.default_rng(5).normal(size=T.shape)
+    Y = other.transpose()
+    assert Y.dims == ["x", "y", "z"]
+
+    result = cosine(T, Y, dim=("y", "x"))
+    expected = [_reference_cosine(T.data[k], other.data[k]) for k in range(4)]
+    np.testing.assert_allclose(result.data, expected, rtol=1e-12)
+    ignored_order = [_reference_cosine(T.data[k], other.data[k].T) for k in range(4)]
+    assert not np.allclose(expected, ignored_order)
+    np.testing.assert_array_equal(result.coordset["z"].data, [1.0, 2.0, 3.0, 4.0])
 
 
 def test_tensor_spectra_keep_other_item_dimensions():
@@ -164,6 +170,12 @@ def test_tensor_spectra_keep_other_item_dimensions():
 def test_all_requires_a_single_item_dimension():
     with pytest.raises(ValueError, match="exactly one item dimension"):
         cosine(_tensor())
+    with pytest.raises(ValueError, match="exactly one item dimension"):
+        cosine(
+            scp.NDDataset(np.ones((3, 5))),
+            scp.NDDataset(np.ones((2, 3, 5))),
+            pairs="all",
+        )
 
 
 def test_reductions_of_per_item_values():
@@ -309,7 +321,12 @@ def test_matching_coordinates_follow_arithmetic_tolerance():
     cosine(X, Y)
 
     Y.coordset["x"].data = Y.coordset["x"].data + 0.5
-    with pytest.raises(CoordinatesMismatchError, match="interpolate or align"):
+    with pytest.raises(
+        CoordinatesMismatchError,
+        match=r"^Coordinates \['x' of X\] and \['x' of Y\] mismatch\. The "
+        r"coordinates of compared dimensions must match as in dataset arithmetic; "
+        r"interpolate or align the datasets first\.$",
+    ):
         cosine(X, Y)
     with pytest.raises(CoordinatesMismatchError):
         cosine(X, Y, pairs="all")
@@ -439,3 +456,186 @@ def test_output_metadata_and_input_preservation():
     np.testing.assert_array_equal(X.data, X_before.data)
     assert X.name == "spectra"
     assert X.history == X_before.history
+
+
+def _corrcoef_pairs(data, mask, rows, columns):
+    result = np.empty((len(rows), len(columns)))
+    for i, row in enumerate(rows):
+        for j, column in enumerate(columns):
+            keep = ~(mask[row] | mask[column])
+            result[i, j] = np.corrcoef(data[row, keep], data[column, keep])[0, 1]
+    return result
+
+
+@pytest.mark.parametrize("offset", [1e7, 1e8])
+def test_centered_handles_large_offsets(offset):
+    rng = np.random.default_rng(1)
+    data = rng.normal(size=(3, 50)) + offset
+    mask = np.zeros(data.shape, dtype=bool)
+    mask[0, 3] = True
+    mask[2, 10:14] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        unmasked = cosine(scp.NDDataset(data), centered=True)
+        paired = cosine(scp.NDDataset(data[:2]), scp.NDDataset(data[1:]), centered=True)
+        masked = cosine(scp.NDDataset(data, mask=mask), centered=True)
+    np.testing.assert_allclose(unmasked.data, np.corrcoef(data), atol=1e-8)
+    np.testing.assert_allclose(
+        paired.data,
+        [np.corrcoef(data[k], data[k + 1])[0, 1] for k in range(2)],
+        atol=1e-8,
+    )
+    np.testing.assert_allclose(
+        masked.data, _corrcoef_pairs(data, mask, range(3), range(3)), atol=1e-8
+    )
+
+
+def test_centered_small_variation_on_a_large_offset():
+    x = np.linspace(0.0, 6.0, 40)
+    data = np.array([1000 + 1e-4 * np.sin(x), 1000 + 1e-4 * np.sin(x + 0.3)])
+    mask = np.eye(2, 40, dtype=bool)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = cosine(scp.NDDataset(data), centered=True)
+        masked = cosine(scp.NDDataset(data, mask=mask), centered=True)
+    assert result.data[0, 1] == pytest.approx(np.corrcoef(data)[0, 1], abs=1e-8)
+    assert masked.data[0, 1] == pytest.approx(
+        _corrcoef_pairs(data, mask, [0], [1])[0, 0], abs=1e-8
+    )
+
+
+def test_masked_centered_pairs_with_a_step_are_computed_exactly():
+    rng = np.random.default_rng(4)
+    step = np.r_[np.zeros(20), 1e7 + rng.normal(size=20)]
+    noise = rng.normal(size=40)
+    mask = np.zeros((2, 40), dtype=bool)
+    mask[1, :20] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = cosine(
+            scp.NDDataset(np.vstack([step, noise]), mask=mask), centered=True
+        )
+    assert result.data[0, 1] == pytest.approx(
+        np.corrcoef(step[20:], noise[20:])[0, 1], abs=1e-8
+    )
+
+
+def test_masks_in_x_and_y_for_all_pairs_and_global():
+    rng = np.random.default_rng(12)
+    x_data = rng.normal(size=(3, 7))
+    y_data = rng.normal(size=(4, 7))
+    x_mask = np.zeros(x_data.shape, dtype=bool)
+    y_mask = np.zeros(y_data.shape, dtype=bool)
+    x_mask[0, 1] = x_mask[2, 4] = True
+    y_mask[1, 1] = y_mask[3, 6] = y_mask[3, 0] = True
+    X = scp.NDDataset(x_data, mask=x_mask)
+    Y = scp.NDDataset(y_data, mask=y_mask)
+
+    expected = np.empty((3, 4))
+    expected_centered = np.empty((3, 4))
+    for i in range(3):
+        for j in range(4):
+            keep = ~(x_mask[i] | y_mask[j])
+            expected[i, j] = _reference_cosine(x_data[i, keep], y_data[j, keep])
+            expected_centered[i, j] = np.corrcoef(x_data[i, keep], y_data[j, keep])[
+                0, 1
+            ]
+    np.testing.assert_allclose(cosine(X, Y, pairs="all").data, expected, rtol=1e-12)
+    np.testing.assert_allclose(
+        cosine(X, Y, pairs="all", centered=True).data,
+        expected_centered,
+        rtol=1e-10,
+        atol=1e-12,
+    )
+
+    Y3 = scp.NDDataset(y_data[:3], mask=y_mask[:3])
+    keep = ~(x_mask | y_mask[:3])
+    assert cosine(X, Y3, reduce="global") == pytest.approx(
+        _reference_cosine(x_data[keep], y_data[:3][keep])
+    )
+
+
+def test_integer_input():
+    X = scp.NDDataset(np.array([[1, 0, 0], [1, 1, 0], [0, 1, 1]], dtype=np.int8))
+    np.testing.assert_allclose(cosine(X).data, cosine(_spectra()).data, atol=1e-12)
+    big = scp.NDDataset(np.array([[100, 120], [120, 100]], dtype=np.uint8))
+    assert cosine(big, centered=True).data[0, 1] == pytest.approx(-1.0)
+
+
+def test_non_finite_values_give_nan_consistently_across_modes():
+    data = np.array([[1.0, np.nan, 3.0, 4.0], [2.0, 5.0, 1.0, 0.0]])
+    mask = np.zeros(data.shape, dtype=bool)
+    mask[1, 1] = True
+    X = scp.NDDataset(data, mask=mask)
+    expected = _reference_cosine(data[0, [0, 2, 3]], data[1, [0, 2, 3]])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        matrix = cosine(X)
+        drift = cosine(X, pairs="consecutive")
+        paired = cosine(X[0:1], X[1:2])
+    assert matrix.data[0, 1] == pytest.approx(expected)
+    assert drift.data[0] == pytest.approx(expected)
+    assert paired.data[0] == pytest.approx(expected)
+    assert np.isnan(matrix.data[0, 0])
+    messages = [str(warning.message) for warning in caught]
+    assert len(messages) == 1
+    assert "NaN or infinite" in messages[0]
+
+    infinite = scp.NDDataset([[1.0, np.inf, 3.0], [1.0, 2.0, 3.0], [3.0, 2.0, 1.0]])
+    for kwargs in ({}, {"pairs": "consecutive"}, {"centered": True}):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = cosine(infinite, **kwargs)
+        assert np.isnan(result.data[0]).all()
+        assert [type(warning.message) for warning in caught] == [RuntimeWarning]
+        assert "NaN or infinite" in str(caught[0].message)
+
+
+def test_size_one_compared_dimension_coordinates_are_checked():
+    rng = np.random.default_rng(6)
+    x = scp.Coord.arange(4.0)
+    first = scp.NDDataset(
+        rng.random((3, 1, 4)), coordset=[None, scp.Coord([5.0]), x.copy()]
+    )
+    second = scp.NDDataset(
+        rng.random((3, 1, 4)), coordset=[None, scp.Coord([99.0]), x.copy()]
+    )
+    with pytest.raises(CoordinatesMismatchError, match="'y' of X"):
+        cosine(first, second, dim=("y", "x"))
+    assert cosine(first, first.copy(), dim=("y", "x")).shape == (3,)
+
+
+def test_grouped_coordinates_mismatch_raises():
+    def group(offset):
+        return scp.CoordSet(
+            scp.Coord(np.arange(4.0) + offset, title="a"),
+            scp.Coord(2.0 * np.arange(4.0), title="b"),
+        )
+
+    first = scp.NDDataset(np.ones((2, 4)), coordset=[None, group(0.0)])
+    second = scp.NDDataset(np.ones((2, 4)), coordset=[None, group(10.0)])
+    with pytest.raises(CoordinatesMismatchError):
+        cosine(first, second)
+    with pytest.raises(CoordinatesMismatchError):
+        cosine(second, first)
+    assert cosine(first, first.copy()).shape == (2,)
+
+
+def test_datasets_without_coordinates():
+    X = scp.NDDataset([[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 1.0]])
+    Y = scp.NDDataset([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    assert X.coordset is None
+    matrix = cosine(X)
+    assert matrix.coordset is None
+    np.testing.assert_allclose(matrix.data, cosine(_spectra()).data, atol=1e-12)
+    np.testing.assert_allclose(cosine(X, Y).data, [1.0, SQRT1_2, SQRT1_2])
+    np.testing.assert_allclose(cosine(_spectra(), Y).data, [1.0, SQRT1_2, SQRT1_2])
+
+
+def test_explicit_y_equal_to_x_is_a_second_dataset_for_reduce():
+    X = _spectra()
+    assert cosine(X, X, pairs="all", reduce="mean") == pytest.approx(
+        cosine(X, X, pairs="all").data.mean()
+    )
+    assert cosine(X, reduce="mean") == pytest.approx((SQRT1_2 + 0.0 + 0.5) / 3)

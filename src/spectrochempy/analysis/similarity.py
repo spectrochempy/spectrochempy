@@ -21,11 +21,20 @@ _PAIRS = ("all", "paired", "consecutive")
 _REDUCTIONS = ("mean", "median", "max", "min", "global")
 _ANGLE_UNITS = {"deg": "degree", "rad": "radian"}
 
-# Largest number of values of a ``pairs="all"`` matrix (about 80 MB in float64).
+# Largest number of values of a ``pairs="all"`` matrix: 80 MB of float64 output;
+# the masked and centered path temporarily needs about 8 times this memory.
 _MAX_ALL_PAIRS = 10_000_000
 
-# Relative energy below which a (centered) vector is treated as numerically zero.
-_ZERO_TOLERANCE = 1.0e3 * np.finfo(float).eps
+_EPS = np.finfo(float).eps
+# Centered energy, relative to the raw energy of the same (scaled) vector,
+# below which the vector is constant within rounding (energies are squares).
+_CONSTANT_TOLERANCE = (64.0 * _EPS) ** 2
+# Pairwise centering in the masked "all" path loses accuracy when the centered
+# energy of a pair is much smaller than the energy around each vector's own
+# mean; such pairs are recomputed with exact per-pair centering.
+_ILL_CONDITIONED = 1.0e-6
+# Approximate number of float64 values per chunk of exact recomputation.
+_CHUNK_VALUES = 2**22
 
 
 def _check_dataset(dataset, label):
@@ -74,13 +83,30 @@ def _vectors(dataset, names):
     )
 
 
-def _axis_proxy(dataset, dim):
-    """Return a 1-D dataset carrying the coordinate of ``dim``, or None."""
+def _axis_coordinate(dataset, dim):
     coordset = dataset.coordset
     coord = None if coordset is None else coordset._resolved_axis_coord(dim)
+    if coord is None or coord.is_empty:
+        return None
+    return coord
+
+
+def _axis_proxy(dataset, dim, rows=None):
+    """
+    Return a dataset carrying only the coordinate of ``dim``, or None.
+
+    With ``rows``, the proxy has a leading dimension of that size, so that a
+    compared dimension of size one is not treated as a broadcast singleton.
+    """
+    coord = _axis_coordinate(dataset, dim)
     if coord is None:
         return None
-    proxy = NDDataset(np.zeros(dataset.shape[dataset.dims.index(dim)]), dims=[dim])
+    size = dataset.shape[dataset.dims.index(dim)]
+    if rows is None:
+        proxy = NDDataset(np.zeros(size), dims=[dim])
+    else:
+        leading = "u" if dim != "u" else "v"
+        proxy = NDDataset(np.zeros((rows, size)), dims=[leading, dim])
     proxy.set_coordset(**{dim: coord.copy(keepname=True)})
     return proxy
 
@@ -94,117 +120,210 @@ def _check_vector_coordinates(X, Y, x_names, y_names):
                 f"Compared dimension {x_name!r} of X (size {x_size}) and "
                 f"{y_name!r} of Y (size {y_size}) must have the same size"
             )
-        x_proxy = _axis_proxy(X, x_name)
-        y_proxy = _axis_proxy(Y, y_name)
+        x_proxy = _axis_proxy(X, x_name, rows=2)
+        y_proxy = _axis_proxy(Y, y_name, rows=2)
         if x_proxy is None or y_proxy is None:
             continue
         try:
             NDMath._check_coordinate_compatibility(
                 x_proxy, y_proxy, True, "NDDataset", "NDDataset"
             )
-        except CoordinatesMismatchError as exc:
+        except (CoordinatesMismatchError, AttributeError) as exc:
+            # Grouped coordinates with different values may fail with an
+            # AttributeError inside the arithmetic check.
             raise CoordinatesMismatchError(
-                f"X:{x_name}",
-                f"Y:{y_name}",
-                f"{exc} The compared coordinates must match as in dataset "
+                f"{x_name!r} of X",
+                f"{y_name!r} of Y",
+                "The coordinates of compared dimensions must match as in dataset "
                 "arithmetic; interpolate or align the datasets first.",
             ) from exc
 
 
-def _scaled(values, valid):
-    """Zero invalid channels and scale each vector by its largest magnitude."""
-    values = np.where(valid, values, 0.0)
+def _scaled(values, usable):
+    """Zero unusable channels and scale each vector by its largest magnitude."""
+    values = np.where(usable, values, 0.0)
     scale = np.max(np.abs(values), axis=-1, keepdims=True)
     return np.divide(values, scale, out=np.zeros_like(values), where=scale > 0)
 
 
-def _centered(values, valid):
-    count = valid.sum(axis=-1, keepdims=True)
+def _centered(values, usable):
+    count = usable.sum(axis=-1, keepdims=True)
     mean = np.divide(
         values.sum(axis=-1, keepdims=True),
         count,
         out=np.zeros(count.shape),
         where=count > 0,
     )
-    return np.where(valid, values - mean, 0.0)
+    return np.where(usable, values - mean, 0.0)
+
+
+def _is_zero(energy, raw, centered):
+    if centered:
+        return energy <= _CONSTANT_TOLERANCE * raw
+    return energy == 0
 
 
 def _paired_cosine(a, b, valid, centered):
-    """Cosine of a[..., :] and b[..., :] over the channels valid in both."""
-    a = _scaled(a, valid)
-    b = _scaled(b, valid)
+    """
+    Cosine of a[..., :] and b[..., :] over the channels valid in both.
+
+    Return the values, the zero-norm pairs and the pairs with non-finite values.
+    """
+    finite = np.isfinite(a) & np.isfinite(b)
+    nonfinite = np.any(valid & ~finite, axis=-1)
+    usable = valid & finite
+    a = _scaled(a, usable)
+    b = _scaled(b, usable)
     a_raw = np.sum(a * a, axis=-1)
     b_raw = np.sum(b * b, axis=-1)
     if centered:
-        a = _centered(a, valid)
-        b = _centered(b, valid)
+        a = _centered(a, usable)
+        b = _centered(b, usable)
     a_energy = np.sum(a * a, axis=-1)
     b_energy = np.sum(b * b, axis=-1)
     product = np.sum(a * b, axis=-1)
-    degenerate = (a_energy <= _ZERO_TOLERANCE * a_raw) | (
-        b_energy <= _ZERO_TOLERANCE * b_raw
-    )
-    return _finish(product, a_energy, b_energy, degenerate)
+    zero = _is_zero(a_energy, a_raw, centered) | _is_zero(b_energy, b_raw, centered)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        values = product / (np.sqrt(a_energy) * np.sqrt(b_energy))
+    return _finish(values, zero & ~nonfinite, nonfinite)
+
+
+def _finish(values, zero, nonfinite):
+    values = np.atleast_1d(np.asarray(values, dtype=float))
+    np.clip(values, -1.0, 1.0, out=values)
+    zero = np.atleast_1d(zero)
+    nonfinite = np.atleast_1d(nonfinite)
+    values[zero | nonfinite] = np.nan
+    return values, zero, nonfinite
+
+
+def _pairwise_matrix(a_mask, b_mask):
+    """Flag pairs (i, j) sharing a channel flagged in ``a_mask[i]`` and ``b_mask[j]``."""
+    return (a_mask.astype(float) @ b_mask.T.astype(float)) > 0
 
 
 def _all_cosine(a, a_valid, b, b_valid, centered):
     """Cosine of every row of ``a`` against every row of ``b``."""
-    a = _scaled(a, a_valid)
-    b = _scaled(b, b_valid)
-    if a_valid.all() and b_valid.all():
-        a_raw = np.sum(a * a, axis=-1)[:, np.newaxis]
-        b_raw = np.sum(b * b, axis=-1)[np.newaxis, :]
-        if centered:
-            a = _centered(a, a_valid)
-            b = _centered(b, b_valid)
-        a_energy = np.sum(a * a, axis=-1)[:, np.newaxis]
-        b_energy = np.sum(b * b, axis=-1)[np.newaxis, :]
-        product = a @ b.T
-    else:
-        a_weight = a_valid.astype(float)
-        b_weight = b_valid.astype(float)
-        a_raw = (a * a) @ b_weight.T
-        b_raw = a_weight @ (b * b).T
-        if centered:
-            # Pre-centering on each vector's own mean limits cancellation; the
-            # pairwise sums below then centre on the channels common to a pair.
-            a = _centered(a, a_valid)
-            b = _centered(b, b_valid)
-        product = a @ b.T
-        a_energy = (a * a) @ b_weight.T
-        b_energy = a_weight @ (b * b).T
-        if centered:
-            count = a_weight @ b_weight.T
-            a_sum = a @ b_weight.T
-            b_sum = a_weight @ b.T
-            with np.errstate(divide="ignore", invalid="ignore"):
-                product = product - a_sum * b_sum / count
-                a_energy = a_energy - a_sum * a_sum / count
-                b_energy = b_energy - b_sum * b_sum / count
-            empty = count == 0
-            product[empty] = 0.0
-            a_energy[empty] = 0.0
-            b_energy[empty] = 0.0
-    degenerate = (a_energy <= _ZERO_TOLERANCE * a_raw) | (
-        b_energy <= _ZERO_TOLERANCE * b_raw
-    )
-    return _finish(product, a_energy, b_energy, degenerate)
-
-
-def _finish(product, a_energy, b_energy, degenerate):
+    a_source, b_source = a, b
+    a_bad = a_valid & ~np.isfinite(a)
+    b_bad = b_valid & ~np.isfinite(b)
+    a_usable = a_valid & ~a_bad
+    b_usable = b_valid & ~b_bad
+    a = _scaled(a, a_usable)
+    b = _scaled(b, b_usable)
+    a_raw = np.sum(a * a, axis=-1)
+    b_raw = np.sum(b * b, axis=-1)
+    if centered:
+        a = _centered(a, a_usable)
+        b = _centered(b, b_usable)
     with np.errstate(divide="ignore", invalid="ignore"):
-        values = product / (np.sqrt(np.maximum(a_energy, 0.0)) * np.sqrt(b_energy))
-    values = np.clip(np.atleast_1d(np.asarray(values, dtype=float)), -1.0, 1.0)
-    values[np.atleast_1d(degenerate)] = np.nan
-    return values, int(np.count_nonzero(degenerate))
+        if a_usable.all() and b_usable.all():
+            a_energy = np.sum(a * a, axis=-1)
+            b_energy = np.sum(b * b, axis=-1)
+            values = a @ b.T
+            values /= np.sqrt(a_energy)[:, np.newaxis]
+            values /= np.sqrt(b_energy)[np.newaxis, :]
+            zero = (
+                _is_zero(a_energy, a_raw, centered)[:, np.newaxis]
+                | _is_zero(b_energy, b_raw, centered)[np.newaxis, :]
+            )
+            return _finish(values, zero, np.zeros(values.shape, dtype=bool))
+
+        if a_bad.any() or b_bad.any():
+            nonfinite = _pairwise_matrix(a_bad, b_valid) | _pairwise_matrix(
+                a_valid, b_bad
+            )
+        else:
+            nonfinite = np.zeros((a.shape[0], b.shape[0]), dtype=bool)
+        a_weight = a_usable.astype(float)
+        b_weight = b_usable.astype(float)
+        values = a @ b.T
+        if not centered:
+            a_energy = (a * a) @ b_weight.T
+            zero = a_energy == 0
+            np.sqrt(a_energy, out=a_energy)
+            values /= a_energy
+            del a_energy
+            b_energy = a_weight @ (b * b).T
+            zero |= b_energy == 0
+            np.sqrt(b_energy, out=b_energy)
+            values /= b_energy
+            del b_energy
+            return _finish(values, zero & ~nonfinite, nonfinite)
+
+        # Pairwise centering on the channels common to each pair, from sums
+        # around each vector's own mean.
+        count = a_weight @ b_weight.T
+        zero = count == 0
+        zero |= _is_zero(np.sum(a * a, axis=-1), a_raw, True)[:, np.newaxis]
+        zero |= _is_zero(np.sum(b * b, axis=-1), b_raw, True)[np.newaxis, :]
+        a_sum = a @ b_weight.T
+        a_energy, ill = _pairwise_energy((a * a) @ b_weight.T, a_sum, count)
+        a_sum /= count
+        b_sum = a_weight @ b.T
+        b_energy, b_ill = _pairwise_energy(a_weight @ (b * b).T, b_sum, count)
+        del count
+        ill |= b_ill
+        del b_ill
+        a_sum *= b_sum
+        del b_sum
+        values -= a_sum
+        del a_sum
+        np.sqrt(a_energy, out=a_energy)
+        values /= a_energy
+        del a_energy
+        np.sqrt(b_energy, out=b_energy)
+        values /= b_energy
+        del b_energy
+    values, zero, nonfinite = _finish(values, zero & ~nonfinite, nonfinite)
+    ill &= ~(zero | nonfinite)
+    if ill.any():
+        _recompute(values, zero, ill, a_source, a_valid, b_source, b_valid)
+    return values, zero, nonfinite
 
 
-def _warn_degenerate(count, func):
-    if count:
+def _pairwise_energy(energy, total, count):
+    """Centered energy over common channels, and pairs needing exact centering."""
+    correction = total * total
+    correction /= count
+    energy -= correction
+    # energy (after) <= tolerance * energy (before), without another temporary
+    correction *= _ILL_CONDITIONED / (1.0 - _ILL_CONDITIONED)
+    ill = energy <= correction
+    del correction
+    np.maximum(energy, 0.0, out=energy)
+    return energy, ill
+
+
+def _recompute(values, zero, pairs, a, a_valid, b, b_valid):
+    """Recompute selected pairs with exact per-pair centering."""
+    rows, columns = np.nonzero(pairs)
+    step = max(1, _CHUNK_VALUES // a.shape[-1])
+    for start in range(0, rows.size, step):
+        i = rows[start : start + step]
+        j = columns[start : start + step]
+        exact, exact_zero, _ = _paired_cosine(
+            a[i], b[j], a_valid[i] & b_valid[j], centered=True
+        )
+        values[i, j] = exact
+        zero[i, j] = exact_zero
+
+
+def _warn_invalid(zero, nonfinite, func):
+    zero = int(np.count_nonzero(zero))
+    nonfinite = int(np.count_nonzero(nonfinite))
+    if zero:
         warnings.warn(
-            f"{func}: {count} compared pair(s) involve a vector with zero norm "
-            "(after excluding masked channels and centering, if requested); "
-            "their value is NaN.",
+            f"{func}: {zero} compared pair(s) involve a vector of zero norm, or "
+            "constant within rounding with centered=True, once masked channels "
+            "are excluded; their value is NaN.",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+    if nonfinite:
+        warnings.warn(
+            f"{func}: {nonfinite} compared pair(s) contain NaN or infinite values "
+            "in unmasked channels; their value is NaN.",
             RuntimeWarning,
             stacklevel=3,
         )
@@ -216,7 +335,7 @@ def _item_coord(dataset, dim, consecutive):
         return None
     if consecutive:
         proxy = proxy[1:]
-    return proxy.coordset._resolved_axis_coord(dim)
+    return _axis_coordinate(proxy, dim)
 
 
 def _source_label(dataset):
@@ -299,11 +418,11 @@ def _compare(
                 "or use pairs='paired' or pairs='consecutive'"
             )
         if Y is None:
-            values, degenerate = _all_cosine(
+            values, zero, nonfinite = _all_cosine(
                 x_values, x_valid, x_values, x_valid, centered
             )
         else:
-            values, degenerate = _all_cosine(
+            values, zero, nonfinite = _all_cosine(
                 x_values, x_valid, y_values, y_valid, centered
             )
     elif pairs == "paired":
@@ -324,8 +443,8 @@ def _compare(
     if pairs != "all":
         if reduce == "global":
             a, b, valid = (array.reshape(1, -1) for array in (a, b, valid))
-        values, degenerate = _paired_cosine(a, b, valid, centered)
-    _warn_degenerate(degenerate, func)
+        values, zero, nonfinite = _paired_cosine(a, b, valid, centered)
+    _warn_invalid(zero, nonfinite, func)
 
     if absolute:
         values = np.abs(values)
@@ -432,12 +551,13 @@ def cosine(
        \cos(x, y) = \frac{\sum_i x_i y_i}{\sqrt{\sum_i x_i^2}\,\sqrt{\sum_i y_i^2}}
 
     The value lies in :math:`[-1, 1]`, does not depend on the intensity scale of
-    either vector, and equals 1 for proportional vectors. It is known as
+    either vector, and equals 1 (within rounding) for proportional vectors. It
+    is known as
     Tucker's congruence coefficient in factor analysis and chemometrics, and
     the corresponding angle (:func:`angle`) as the spectral angle mapper in
     imaging spectroscopy.
 
-    This is not the element-wise trigonometric function :func:`cos`.
+    This is not the element-wise trigonometric function (`numpy.cos`).
 
     Parameters
     ----------
@@ -459,7 +579,8 @@ def cosine(
           item, as a matrix whose rows are the items of `X` and columns the
           items of `Y` (or of `X`). Both axes carry the item coordinates.
           Requires exactly one item dimension, and at most 10 000 000 matrix
-          values.
+          values (80 MB; with masks and ``centered=True`` the calculation
+          temporarily needs about 8 times the memory of the result).
         * ``"paired"`` (default when `Y` is given): item k of `X` against item
           k of `Y`; `X` and `Y` must have the same shape, and the result has
           the item dimensions and coordinates of `X`.
@@ -481,11 +602,15 @@ def cosine(
         * None: the value for each compared pair;
         * ``"mean"``, ``"median"``, ``"max"``, ``"min"``: statistic of the
           per-pair values, each pair weighing the same. With
-          ``pairs="all"`` and no `Y`, only the distinct pairs of different
-          items are used (the upper triangle of the matrix);
+          ``pairs="all"`` and `Y` omitted, only the distinct pairs of
+          different items are used (the upper triangle of the matrix); an
+          explicit `Y`, even `X` itself, is a second dataset and its full
+          matrix, diagonal included, is used. A NaN pair value (see Warns)
+          makes the statistic NaN;
         * ``"global"``: cosine of the whole arrays, all items concatenated into
           one vector (``pairs="paired"`` or ``"consecutive"`` only). Items of
-          high norm then weigh more than items of low norm.
+          high norm then weigh more than items of low norm. It is NaN under
+          the same conditions as a single pair.
 
     Returns
     -------
@@ -509,19 +634,24 @@ def cosine(
     Warns
     -----
     RuntimeWarning
-        If a compared vector has zero norm (or is constant with
-        ``centered=True``) once masked channels are excluded; its value is NaN.
+        If, once masked channels are excluded, a compared vector has zero norm,
+        or with ``centered=True`` is constant within rounding (a relative
+        variation below about :math:`10^{-14}`); the value of the pair is NaN.
+    RuntimeWarning
+        If a pair contains NaN or infinite values in channels left unmasked in
+        both vectors; the value of the pair is NaN.
 
     See Also
     --------
     angle : Angle between the same vectors.
-    cos : Element-wise cosine of the values of a dataset.
+    numpy.cos : Element-wise cosine.
 
     Notes
     -----
     A channel masked in either vector of a pair is left out of that pair, so
-    two pairs sharing a vector may use different channels. Values that are
-    NaN without being masked give a NaN result.
+    two pairs sharing a vector may use different channels. A NaN or infinite
+    value in a channel left unmasked in both vectors makes the value of that
+    pair NaN; mask such channels to exclude them.
 
     The coordinates of the compared dimensions of `X` and `Y` must match
     under the rule of dataset arithmetic for the last dimension; they are not
@@ -576,8 +706,9 @@ def angle(
     Angle between vectors (spectra, profiles, cycles) taken from datasets.
 
     The angle is :math:`\arccos` of the value returned by :func:`cosine` with
-    the same arguments: 0 for proportional vectors, 90 degrees for orthogonal
-    vectors. In imaging spectroscopy it is known as the spectral angle mapper.
+    the same arguments: 0 for proportional vectors (within rounding, see
+    Notes), 90 degrees for orthogonal vectors. In imaging spectroscopy it is
+    known as the spectral angle mapper.
 
     Parameters
     ----------
@@ -625,18 +756,22 @@ def angle(
     Warns
     -----
     RuntimeWarning
-        If a compared vector has zero norm once masked channels are excluded;
-        its angle is NaN.
+        Under the same conditions as :func:`cosine` (zero norm or constant
+        vector, NaN or infinite values); the angle of the pair is NaN.
 
     See Also
     --------
     cosine : Cosine between the same vectors, with details on the arguments.
-    cos : Element-wise cosine of the values of a dataset.
+    numpy.cos : Element-wise cosine.
 
     Notes
     -----
-    The angle is computed as :math:`\arccos` of the cosine. Angles smaller
-    than about :math:`10^{-5}` degrees cannot be resolved this way.
+    The angle is computed as :math:`\arccos` of the cosine, which resolves
+    angles near 0 and near 180 degrees only to about :math:`10^{-6}` degrees
+    (:math:`3 \times 10^{-8}` rad): proportional vectors may give up to about
+    :math:`1.5 \times 10^{-6}` degrees instead of 0, and opposite vectors
+    slightly less than 180 degrees. A NaN angle in the per-pair values makes
+    the `reduce` statistics NaN.
 
     References
     ----------
