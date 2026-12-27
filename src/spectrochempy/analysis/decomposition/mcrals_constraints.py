@@ -1450,6 +1450,13 @@ class Trilinear(Constraint):
     shape ``(n_points, n_blocks)``, factorised via SVD, and projected onto
     the best rank-1 reconstruction.
 
+    With ``offset=True``, each block's profile may also differ from the
+    common shape by an additive constant, one per block and component.
+    The profiles matrix is then projected onto the best approximation of
+    the form ``g @ m.T + 1 @ c.T`` (common shape ``g``, amplitudes ``m``,
+    offsets ``c``): its column means plus the best rank-1 approximation of
+    the column-centred matrix.
+
     This constraint operates across blocks (``is_block_local = False``)
     and handles block selection internally.
 
@@ -1470,14 +1477,31 @@ class Trilinear(Constraint):
     synchronization : str, optional
         Synchronization method. Only ``"none"`` (default) is currently
         implemented.
+    offset : bool, optional
+        If ``True``, allow one additive constant per block and component
+        in the concentration profiles, so that each block's profile is
+        ``m_k * g + c_k``. Default is ``False`` (strict trilinearity).
+
+    Notes
+    -----
+    With ``offset=True``, a constant profile cannot be separated from the
+    offsets: the common shape ``g`` has zero mean and the constant part of
+    each block's profile is carried by its offset ``c_k``. In the data, the
+    offset of block ``k`` for a component is ``c_k`` times that component's
+    spectrum. This is useful, for instance, when the data of each block are
+    differences to a reference spectrum and the amplitude of the response
+    drifts from block to block: the drift then adds a constant per block to
+    the difference profiles, which strict trilinearity cannot represent.
 
     Examples
     --------
     >>> from spectrochempy.analysis.constraints import Trilinear
     >>> Trilinear("C")
-    Trilinear(profile='C', components=None, blocks=None, synchronization='none')
+    Trilinear(profile='C', components=None, blocks=None, synchronization='none', offset=False)
     >>> Trilinear("C", components=[0, 1], blocks=[0, 1])
-    Trilinear(profile='C', components=[0, 1], blocks=[0, 1], synchronization='none')
+    Trilinear(profile='C', components=[0, 1], blocks=[0, 1], synchronization='none', offset=False)
+    >>> Trilinear("C", offset=True)
+    Trilinear(profile='C', components=None, blocks=None, synchronization='none', offset=True)
     """
 
     def __init__(
@@ -1486,12 +1510,16 @@ class Trilinear(Constraint):
         components=None,
         blocks=None,
         synchronization="none",
+        offset=False,
     ):
         super().__init__(profile, blocks=blocks)
         if profile != "C":
             raise ValueError(f"Trilinear only supports profile='C', got {profile!r}.")
         self._components = _validate_components(components)
         self._synchronization = _validate_synchronization(synchronization)
+        if not isinstance(offset, (bool, np.bool_)):
+            raise TypeError(f"offset must be a boolean, got {type(offset).__name__!r}.")
+        self._offset = bool(offset)
 
     def _repr_params(self):
         return [
@@ -1499,6 +1527,7 @@ class Trilinear(Constraint):
             ("components", self._components),
             ("blocks", self._blocks),
             ("synchronization", self._synchronization),
+            ("offset", self._offset),
         ]
 
     @property
@@ -1510,6 +1539,11 @@ class Trilinear(Constraint):
     def synchronization(self):
         """str: Synchronization method (currently only ``"none"``)."""
         return self._synchronization
+
+    @property
+    def offset(self):
+        """bool: Whether one additive offset per block and component is allowed."""
+        return self._offset
 
 
 def _validate_synchronization(synchronization, *, name="synchronization"):
