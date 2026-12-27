@@ -21,7 +21,8 @@ New Features
   the next one. They return the cosine (Tucker's congruence coefficient) or the
   angle (spectral angle mapper), optionally ignoring the sign
   (``absolute=True``), as a Pearson correlation (``centered=True``), or
-  summarized as one value (``reduce``). Masked channels are excluded.
+  summarized as one value (``reduce``). Masked channels are excluded
+  (:pr:`2224`).
 
 - The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
   block's concentration profile may then differ from the common shape by one
