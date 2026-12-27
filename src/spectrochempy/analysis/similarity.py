@@ -96,10 +96,14 @@ def _axis_proxy(dataset, dim, rows=None):
     Return a dataset carrying only the coordinate of ``dim``, or None.
 
     With ``rows``, the proxy has a leading dimension of that size, so that a
-    compared dimension of size one is not treated as a broadcast singleton.
+    compared dimension of size one is not treated as a broadcast singleton,
+    and a group of coordinates is replaced by its default coordinate, so that
+    the comparison does not depend on the order of the datasets.
     """
     coord = _axis_coordinate(dataset, dim)
-    if coord is None:
+    if coord is not None and rows is not None and coord._implements("CoordSet"):
+        coord = coord.default
+    if coord is None or coord.is_empty:
         return None
     size = dataset.shape[dataset.dims.index(dim)]
     if rows is None:
@@ -128,9 +132,7 @@ def _check_vector_coordinates(X, Y, x_names, y_names):
             NDMath._check_coordinate_compatibility(
                 x_proxy, y_proxy, True, "NDDataset", "NDDataset"
             )
-        except (CoordinatesMismatchError, AttributeError) as exc:
-            # Grouped coordinates with different values may fail with an
-            # AttributeError inside the arithmetic check.
+        except CoordinatesMismatchError as exc:
             raise CoordinatesMismatchError(
                 f"{x_name!r} of X",
                 f"{y_name!r} of Y",
@@ -140,10 +142,16 @@ def _check_vector_coordinates(X, Y, x_names, y_names):
 
 
 def _scaled(values, usable):
-    """Zero unusable channels and scale each vector by its largest magnitude."""
+    """
+    Zero unusable channels and scale each vector by a power of two.
+
+    The power of two brings the largest magnitude into [0.5, 1) without any
+    rounding, which protects the sums of squares against overflow and
+    underflow while keeping centering as accurate as on the input values.
+    """
     values = np.where(usable, values, 0.0)
-    scale = np.max(np.abs(values), axis=-1, keepdims=True)
-    return np.divide(values, scale, out=np.zeros_like(values), where=scale > 0)
+    _, exponent = np.frexp(np.max(np.abs(values), axis=-1, keepdims=True))
+    return np.ldexp(values, -exponent)
 
 
 def _centered(values, usable):
@@ -202,8 +210,13 @@ def _pairwise_matrix(a_mask, b_mask):
     return (a_mask.astype(float) @ b_mask.T.astype(float)) > 0
 
 
-def _all_cosine(a, a_valid, b, b_valid, centered):
-    """Cosine of every row of ``a`` against every row of ``b``."""
+def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
+    """
+    Cosine of every row of ``a`` against every row of ``b``.
+
+    ``symmetric`` tells that ``b`` is ``a``, so that pairs recomputed exactly
+    are computed once and mirrored.
+    """
     a_source, b_source = a, b
     a_bad = a_valid & ~np.isfinite(a)
     b_bad = b_valid & ~np.isfinite(b)
@@ -258,10 +271,14 @@ def _all_cosine(a, a_valid, b, b_valid, centered):
         zero |= _is_zero(np.sum(a * a, axis=-1), a_raw, True)[:, np.newaxis]
         zero |= _is_zero(np.sum(b * b, axis=-1), b_raw, True)[np.newaxis, :]
         a_sum = a @ b_weight.T
-        a_energy, ill = _pairwise_energy((a * a) @ b_weight.T, a_sum, count)
+        a_energy, ill = _pairwise_energy(
+            (a * a) @ b_weight.T, a_sum, count, a_raw[:, np.newaxis]
+        )
         a_sum /= count
         b_sum = a_weight @ b.T
-        b_energy, b_ill = _pairwise_energy(a_weight @ (b * b).T, b_sum, count)
+        b_energy, b_ill = _pairwise_energy(
+            a_weight @ (b * b).T, b_sum, count, b_raw[np.newaxis, :]
+        )
         del count
         ill |= b_ill
         del b_ill
@@ -276,14 +293,30 @@ def _all_cosine(a, a_valid, b, b_valid, centered):
         values /= b_energy
         del b_energy
     values, zero, nonfinite = _finish(values, zero & ~nonfinite, nonfinite)
+    if symmetric:
+        ill |= ill.T
+        ill = np.triu(ill)
     ill &= ~(zero | nonfinite)
     if ill.any():
-        _recompute(values, zero, ill, a_source, a_valid, b_source, b_valid)
+        # Slow path: exact per-pair centering, rarely needed (values far larger
+        # than the variation on the channels common to a pair).
+        rows, columns = _recompute(
+            values, zero, ill, a_source, a_valid, b_source, b_valid
+        )
+        if symmetric:
+            values[columns, rows] = values[rows, columns]
+            zero[columns, rows] = zero[rows, columns]
     return values, zero, nonfinite
 
 
-def _pairwise_energy(energy, total, count):
-    """Centered energy over common channels, and pairs needing exact centering."""
+def _pairwise_energy(energy, total, count, raw):
+    """
+    Centered energy over common channels, and pairs needing exact centering.
+
+    Exact centering is needed when the pairwise correction cancels most of the
+    energy, or when the remaining energy is at the rounding level of the raw
+    energy of the vector (a vector possibly constant on the common channels).
+    """
     correction = total * total
     correction /= count
     energy -= correction
@@ -291,6 +324,7 @@ def _pairwise_energy(energy, total, count):
     correction *= _ILL_CONDITIONED / (1.0 - _ILL_CONDITIONED)
     ill = energy <= correction
     del correction
+    ill |= energy <= _CONSTANT_TOLERANCE * raw
     np.maximum(energy, 0.0, out=energy)
     return energy, ill
 
@@ -307,6 +341,7 @@ def _recompute(values, zero, pairs, a, a_valid, b, b_valid):
         )
         values[i, j] = exact
         zero[i, j] = exact_zero
+    return rows, columns
 
 
 def _warn_invalid(zero, nonfinite, func):
@@ -318,14 +353,14 @@ def _warn_invalid(zero, nonfinite, func):
             "constant within rounding with centered=True, once masked channels "
             "are excluded; their value is NaN.",
             RuntimeWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
     if nonfinite:
         warnings.warn(
             f"{func}: {nonfinite} compared pair(s) contain NaN or infinite values "
             "in unmasked channels; their value is NaN.",
             RuntimeWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
 
 
@@ -419,7 +454,7 @@ def _compare(
             )
         if Y is None:
             values, zero, nonfinite = _all_cosine(
-                x_values, x_valid, x_values, x_valid, centered
+                x_values, x_valid, x_values, x_valid, centered, symmetric=True
             )
         else:
             values, zero, nonfinite = _all_cosine(
@@ -649,13 +684,17 @@ def cosine(
     Notes
     -----
     A channel masked in either vector of a pair is left out of that pair, so
-    two pairs sharing a vector may use different channels. A NaN or infinite
+    two pairs sharing a vector may use different channels. With masks and
+    ``centered=True``, ``pairs="all"`` recomputes exactly, and more slowly,
+    the rare pairs whose centering is ill-conditioned (values far larger
+    than the variation on the channels common to the pair). A NaN or infinite
     value in a channel left unmasked in both vectors makes the value of that
     pair NaN; mask such channels to exclude them.
 
     The coordinates of the compared dimensions of `X` and `Y` must match
     under the rule of dataset arithmetic for the last dimension; they are not
-    interpolated. The units of `X` and `Y` are not used: the cosine does not
+    interpolated. For a group of coordinates, its default coordinate is
+    compared. The units of `X` and `Y` are not used: the cosine does not
     depend on a positive scale factor.
 
     The per-pair reductions and ``"global"`` answer different questions. The
@@ -767,10 +806,10 @@ def angle(
     Notes
     -----
     The angle is computed as :math:`\arccos` of the cosine, which resolves
-    angles near 0 and near 180 degrees only to about :math:`10^{-6}` degrees
-    (:math:`3 \times 10^{-8}` rad): proportional vectors may give up to about
-    :math:`1.5 \times 10^{-6}` degrees instead of 0, and opposite vectors
-    slightly less than 180 degrees. A NaN angle in the per-pair values makes
+    angles near 0 and near 180 degrees only to about :math:`2 \times 10^{-6}`
+    degrees (:math:`3 \times 10^{-8}` rad): proportional vectors may give up
+    to about :math:`2 \times 10^{-6}` degrees instead of 0, and opposite
+    vectors slightly less than 180 degrees. A NaN angle in the per-pair values makes
     the `reduce` statistics NaN.
 
     References
