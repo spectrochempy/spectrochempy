@@ -642,6 +642,8 @@ def cosine(
     imaging spectroscopy.
 
     This is not the element-wise trigonometric function (`numpy.cos`).
+    For the Pearson correlation coefficient (as in `numpy.corrcoef`), use
+    ``centered=True``.
 
     Parameters
     ----------
@@ -733,6 +735,7 @@ def cosine(
     --------
     angle : Angle between the same vectors.
     numpy.cos : Element-wise cosine.
+    numpy.corrcoef : Pearson correlation coefficients of the rows of an array.
 
     Notes
     -----
