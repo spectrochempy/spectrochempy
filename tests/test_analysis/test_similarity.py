@@ -758,3 +758,155 @@ def test_warnings_point_to_the_calling_line():
         angle(scp.NDDataset([[1.0, np.nan], [1.0, 2.0]]))
     assert len(caught) == 2
     assert all(warning.filename == __file__ for warning in caught)
+
+
+def _unit_group(default, secondary):
+    return scp.CoordSet(secondary, default)
+
+
+_WAVENUMBERS = np.array([4000.0, 3000.0, 2000.0, 1000.0])
+
+
+def _wavenumber(values=_WAVENUMBERS):
+    return scp.Coord(np.asarray(values, dtype=float), title="wavenumber", units="cm^-1")
+
+
+def _wavelength():
+    return scp.Coord(1.0e7 / _WAVENUMBERS, title="wavelength", units="nm")
+
+
+def _seconds(scale=1.0, units="s"):
+    return scp.Coord(scale * np.arange(4.0), title="time", units=units)
+
+
+def _on_x(coord):
+    return scp.NDDataset(np.arange(8.0).reshape(2, 4) + 1, coordset=[None, coord])
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (_unit_group(_wavenumber(), _seconds()), _wavenumber()),
+        (_unit_group(_wavenumber(), _seconds()), _wavelength()),
+        (
+            _unit_group(_wavenumber(), _seconds()),
+            _unit_group(_wavelength(), _seconds()),
+        ),
+        (
+            _unit_group(_wavenumber(), _seconds()),
+            _unit_group(_wavenumber(), _seconds(1000.0, "ms")),
+        ),
+    ],
+    ids=["simple-equal", "simple-equivalent", "group-equivalent", "same-default"],
+)
+def test_groups_mixing_units_are_rejected_in_both_orders(first, second):
+    X, Y = _on_x(first), _on_x(second)
+    for data in (X, Y):
+        with pytest.raises(CoordinatesMismatchError):
+            _ = data - (Y if data is X else X)
+    with pytest.raises(CoordinatesMismatchError, match=r"'x' of X have different"):
+        cosine(X, Y)
+    with pytest.raises(
+        CoordinatesMismatchError, match=r"'x' of [XY] have different units"
+    ):
+        cosine(Y, X)
+    with pytest.raises(CoordinatesMismatchError, match="different units"):
+        angle(Y, X)
+
+
+def test_groups_with_uniform_units_compare_their_default():
+    group = _unit_group(_wavenumber(), _wavenumber(_WAVENUMBERS + 1.0))
+    X = _on_x(group)
+    for other in (_wavenumber(), _wavelength()):
+        Y = _on_x(other)
+        np.testing.assert_allclose(cosine(X, Y).data, [1.0, 1.0])
+        np.testing.assert_allclose(cosine(Y, X).data, [1.0, 1.0])
+    with pytest.raises(CoordinatesMismatchError):
+        cosine(X, _on_x(_wavenumber(_WAVENUMBERS + 1.0)))
+
+
+def test_single_reference_is_compared_with_every_item():
+    X = _spectra()
+    reference = scp.NDDataset(
+        [1.0, 1.0, 0.0],
+        coordset=[scp.Coord([1.0, 2.0, 3.0], title="wavenumber", units="cm^-1")],
+        name="reference",
+    )
+
+    result = cosine(X, reference)
+    np.testing.assert_allclose(result.data, [SQRT1_2, 1.0, 0.5], atol=1e-12)
+    assert result.dims == ["y"]
+    np.testing.assert_array_equal(result.coordset["y"].data, [10.0, 20.0, 30.0])
+    assert result.coordset["y"].title == "time"
+    np.testing.assert_array_equal(
+        cosine(X, reference, pairs="paired").data, result.data
+    )
+    np.testing.assert_allclose(angle(X, reference).data, [45.0, 0.0, 60.0], atol=1e-5)
+    assert angle(X, reference).units == scp.ur.degree
+    assert "reference" in result.history[-1]
+
+    mean = cosine(X, reference, reduce="mean")
+    np.testing.assert_allclose(mean, (SQRT1_2 + 1.0 + 0.5) / 3)
+    tiled = np.tile([1.0, 1.0, 0.0], 3)
+    np.testing.assert_allclose(
+        cosine(X, reference, reduce="global"), _reference_cosine(X.data, tiled)
+    )
+    expected = [np.corrcoef(row, [1.0, 1.0, 0.0])[0, 1] for row in X.data]
+    np.testing.assert_allclose(
+        cosine(X, reference, centered=True).data, expected, atol=1e-12
+    )
+
+
+def test_single_reference_with_three_dimensional_data():
+    T = _tensor()
+    reference = T[0, 0].squeeze()
+    assert reference.dims == ["x"]
+    result = cosine(T, reference)
+    assert result.dims == ["z", "y"]
+    expected = [
+        [_reference_cosine(T.data[i, j], reference.data) for j in range(3)]
+        for i in range(4)
+    ]
+    np.testing.assert_allclose(result.data, expected, atol=1e-12)
+    np.testing.assert_array_equal(result.coordset["z"].data, [1.0, 2.0, 3.0, 4.0])
+
+    cycle = T[0].squeeze()
+    assert cycle.dims == ["y", "x"]
+    result = cosine(T, cycle, dim=("y", "x"))
+    assert result.dims == ["z"]
+    expected = [_reference_cosine(T.data[i], cycle.data) for i in range(4)]
+    np.testing.assert_allclose(result.data, expected, atol=1e-12)
+
+
+def test_single_reference_masks():
+    mask = np.zeros((3, 3), dtype=bool)
+    mask[0, 1] = True
+    X = _spectra(mask=mask)
+    reference = scp.NDDataset(
+        [1.0, 1.0, 5.0],
+        mask=[False, False, True],
+        coordset=[scp.Coord([1.0, 2.0, 3.0], title="wavenumber", units="cm^-1")],
+    )
+    # Channel 2 is masked in the reference, hence in every pair; channel 1 is
+    # masked for item 0 only.
+    np.testing.assert_allclose(
+        cosine(X, reference).data, [1.0, 1.0, SQRT1_2], atol=1e-12
+    )
+
+
+def test_single_reference_errors():
+    X = _spectra()
+    reference = scp.NDDataset(
+        [1.0, 1.0, 0.0],
+        coordset=[scp.Coord([1.0, 2.0, 3.0], title="wavenumber", units="cm^-1")],
+    )
+    with pytest.raises(ValueError, match="pass the single reference vector as Y"):
+        cosine(reference, X)
+    with pytest.raises(ValueError, match="squeeze"):
+        cosine(X, X[1])
+    with pytest.raises(ValueError, match="single reference vector Y"):
+        cosine(X, reference, pairs="all")
+    shifted = reference.copy()
+    shifted.x = scp.Coord([2.0, 3.0, 4.0], title="wavenumber", units="cm^-1")
+    with pytest.raises(CoordinatesMismatchError):
+        cosine(X, shifted)

@@ -115,6 +115,24 @@ def _axis_proxy(dataset, dim, rows=None):
     return proxy
 
 
+def _group_units(dataset, dim):
+    """
+    Return the distinct units of a group of coordinates on ``dim``, or None.
+
+    Dataset arithmetic does not convert a group of coordinates automatically,
+    so the comparison through the default coordinate is kept only when every
+    populated member of the group has the same units.
+    """
+    coord = _axis_coordinate(dataset, dim)
+    if coord is None or not coord._implements("CoordSet"):
+        return None
+    units = []
+    for member in coord.coords:
+        if member.has_data and member.has_units and member.units not in units:
+            units.append(member.units)
+    return units
+
+
 def _check_vector_coordinates(X, Y, x_names, y_names):
     for x_name, y_name in zip(x_names, y_names, strict=True):
         x_size = X.shape[X.dims.index(x_name)]
@@ -124,6 +142,18 @@ def _check_vector_coordinates(X, Y, x_names, y_names):
                 f"Compared dimension {x_name!r} of X (size {x_size}) and "
                 f"{y_name!r} of Y (size {y_size}) must have the same size"
             )
+        for label, dataset, name in (("X", X, x_name), ("Y", Y, y_name)):
+            units = _group_units(dataset, name)
+            if units is not None and len(units) > 1:
+                listed = ", ".join(f"'{unit}'" for unit in units)
+                raise CoordinatesMismatchError(
+                    f"{x_name!r} of X",
+                    f"{y_name!r} of Y",
+                    f"The coordinates grouped on {name!r} of {label} have "
+                    f"different units ({listed}); as in dataset arithmetic, "
+                    "grouped coordinates are not converted automatically. "
+                    "Convert them explicitly to common units, or keep only one.",
+                )
         x_proxy = _axis_proxy(X, x_name, rows=2)
         y_proxy = _axis_proxy(Y, y_name, rows=2)
         if x_proxy is None or y_proxy is None:
@@ -442,7 +472,9 @@ def _compare(
             raise ValueError(
                 "pairs='all' requires exactly one item dimension (the dimensions "
                 "not compared) in X and in Y; use pairs='paired' or "
-                "pairs='consecutive', or select a single item dimension"
+                "pairs='consecutive', or select a single item dimension (to "
+                "compare every item of X with a single reference vector Y, use "
+                "pairs='paired', the default when Y is given)"
             )
         rows = x_values.shape[0]
         columns = rows if Y is None else y_values.shape[0]
@@ -461,12 +493,29 @@ def _compare(
                 x_values, x_valid, y_values, y_valid, centered
             )
     elif pairs == "paired":
-        if x_values.shape != y_values.shape:
-            raise ValueError(
-                "pairs='paired' requires X and Y items of the same shape, got "
-                f"{x_values.shape[:-1]} and {y_values.shape[:-1]}"
+        if x_items and not y_items:
+            # Y is a single reference vector, compared with every item of X.
+            a = x_values
+            b = np.broadcast_to(y_values, x_values.shape)
+            valid = x_valid & np.broadcast_to(y_valid, x_values.shape)
+        elif x_values.shape != y_values.shape:
+            hint = (
+                "; pass the single reference vector as Y"
+                if y_items and not x_items
+                else (
+                    "; to use a single item of Y as a reference, remove its "
+                    "item dimension (for example with squeeze)"
+                    if y_values.size == x_values.shape[-1]
+                    else ""
+                )
             )
-        a, b, valid = x_values, y_values, x_valid & y_valid
+            raise ValueError(
+                "pairs='paired' requires X and Y items of the same shape, or a "
+                "Y without item dimension (a single reference vector), got "
+                f"{x_values.shape[:-1]} and {y_values.shape[:-1]}{hint}"
+            )
+        else:
+            a, b, valid = x_values, y_values, x_valid & y_valid
     else:
         if not x_items or x_values.shape[0] < 2:
             raise ValueError(
@@ -600,7 +649,8 @@ def cosine(
         Dataset whose vectors are compared.
     Y : NDDataset, optional
         Second dataset. If omitted, the vectors of `X` are compared with each
-        other.
+        other. A `Y` without item dimension (a single reference vector) is
+        compared with every item of `X`.
     dim, axis : str, int or tuple, optional
         Dimension(s) forming each compared vector, by name or position. `dim`
         and `axis` are equivalent; give at most one. A tuple flattens several
@@ -618,7 +668,9 @@ def cosine(
           temporarily needs about 8 times the memory of the result).
         * ``"paired"`` (default when `Y` is given): item k of `X` against item
           k of `Y`; `X` and `Y` must have the same shape, and the result has
-          the item dimensions and coordinates of `X`.
+          the item dimensions and coordinates of `X`. A `Y` made only of the
+          compared dimension(s), such as a single reference spectrum, is
+          compared with every item of `X`.
         * ``"consecutive"``: item k of `X` against item k + 1 along the first
           item dimension, for example a cycle-to-cycle drift. The result has
           one item less along that dimension and carries the coordinates of
@@ -643,7 +695,8 @@ def cosine(
           matrix, diagonal included, is used. A NaN pair value (see Warns)
           makes the statistic NaN;
         * ``"global"``: cosine of the whole arrays, all items concatenated into
-          one vector (``pairs="paired"`` or ``"consecutive"`` only). Items of
+          one vector (``pairs="paired"`` or ``"consecutive"`` only; a reference
+          `Y` without item dimension is repeated for each item). Items of
           high norm then weigh more than items of low norm. It is NaN under
           the same conditions as a single pair.
 
@@ -694,8 +747,10 @@ def cosine(
     The coordinates of the compared dimensions of `X` and `Y` must match
     under the rule of dataset arithmetic for the last dimension; they are not
     interpolated. For a group of coordinates, its default coordinate is
-    compared. The units of `X` and `Y` are not used: the cosine does not
-    depend on a positive scale factor.
+    compared, provided all the coordinates of the group have the same units;
+    as in dataset arithmetic, a group mixing units is rejected. The units of
+    `X` and `Y` are not used: the cosine does not depend on a positive scale
+    factor.
 
     The per-pair reductions and ``"global"`` answer different questions. The
     mean of the per-item cosines describes a typical item. The global cosine
@@ -755,7 +810,8 @@ def angle(
         Dataset whose vectors are compared.
     Y : NDDataset, optional
         Second dataset. If omitted, the vectors of `X` are compared with each
-        other.
+        other. A `Y` without item dimension (a single reference vector) is
+        compared with every item of `X`.
     dim, axis : str, int or tuple, optional
         Dimension(s) forming each compared vector; see :func:`cosine`.
         Default: the last dimension.
@@ -825,6 +881,12 @@ def angle(
     rad
     >>> print(scp.angle(X, reduce="max"))
     90.0 deg
+
+    Each item of `X` compared with a single reference spectrum:
+
+    >>> reference = scp.NDDataset([1.0, 1.0])
+    >>> scp.angle(X, reference).data.round(4).tolist()
+    [45.0, 0.0, 45.0]
     """
     if unit not in _ANGLE_UNITS:
         raise ValueError(f"unit must be 'deg' or 'rad', got {unit!r}")
