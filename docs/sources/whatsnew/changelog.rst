@@ -19,6 +19,12 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
+  block's concentration profile may then differ from the common shape by one
+  additive constant per block and component, for example when an amplitude
+  drift between blocks is referred to a common reference spectrum
+  (:pr:`2220`).
+
 - Native least-squares fitting supports an opt-in bounded restart after an
   all-zero Jacobian, with one shared evaluation budget for both fits and
   the restart-selection probes (:pr:`2206`).
