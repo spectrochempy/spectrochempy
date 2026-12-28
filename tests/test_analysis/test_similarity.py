@@ -1190,3 +1190,18 @@ def test_pairs_zero_on_their_common_channels_are_not_recomputed(monkeypatch):
     assert not np.any(np.isnan(matrix.data[:4, :4]))
     assert not np.any(np.isnan(matrix.data[4:, 4:]))
     assert sum(calls) == 0
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).max <= np.float64(np.finfo(float).max),
+    reason="longdouble has no wider range than float64 on this platform",
+)
+def test_masked_out_of_range_values_are_ignored_silently():
+    data = np.array([[1.0, 2.0, 3.0], [2.0, 1.0, 3.0]], dtype=np.longdouble)
+    data[1, 2] = np.longdouble("1e400")
+    mask = np.zeros(data.shape, dtype=bool)
+    mask[1, 2] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = cosine(scp.NDDataset(data, dtype=np.longdouble, mask=mask))
+    np.testing.assert_allclose(result.data[0, 1], 0.8, rtol=1e-12)

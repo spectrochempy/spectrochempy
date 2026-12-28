@@ -22,7 +22,7 @@ _REDUCTIONS = ("mean", "median", "max", "min", "global")
 _ANGLE_UNITS = {"deg": "degree", "rad": "radian"}
 
 # Largest number of values of a ``pairs="all"`` matrix: 80 MB of float64 output;
-# the masked and centered path temporarily needs about 8 times this memory.
+# the masked and centered path temporarily needs about 9 times this memory.
 _MAX_ALL_PAIRS = 10_000_000
 
 _EPS = np.finfo(float).eps
@@ -80,13 +80,18 @@ def _vectors(dataset, names):
     order = item_axes + axes
     item_shape = tuple(dataset.shape[index] for index in item_axes)
     data = np.asarray(dataset.data)
-    # Keep the range of extended precision (``longdouble``): converting it to
-    # float64 would turn finite values into infinities or zeros before the
-    # scaling. Tolerances stay at the float64 level.
-    dtype = np.result_type(data.dtype, np.float64) if data.dtype.kind == "f" else float
     mask = np.broadcast_to(np.asarray(dataset.mask, dtype=bool), dataset.shape)
-    if dtype != np.float64 and _fits_float64(data, ~mask):
-        dtype = np.float64  # same result, at float64 speed and memory
+    dtype = np.result_type(data.dtype, np.float64) if data.dtype.kind == "f" else float
+    if dtype != np.float64:
+        # Keep the range of extended precision (``longdouble``): converting
+        # it to float64 would turn finite values into infinities or zeros
+        # before the scaling. When every compared value fits in float64, the
+        # data are converted and computed in float64; otherwise the whole
+        # computation runs in extended precision, without BLAS. Tolerances
+        # stay at the float64 level in both cases.
+        data = np.where(mask, 0, data)  # masked values are never compared
+        if _fits_float64(data, ~mask):
+            dtype = np.float64
     values = np.transpose(data.astype(dtype, copy=False), order)
     valid = ~np.transpose(mask, order)
     return (
@@ -353,6 +358,14 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
             np.sqrt(b_energy, out=b_energy)
             values /= b_energy
             del b_energy
+            # rows exactly zero are zero on any common channels
+            zero_row = _constant_on_any_subset(a_source, a_usable, centered)
+            exact = zero_row[:, np.newaxis]
+            zero_row = _constant_on_any_subset(b_source, b_usable, centered)
+            exact = exact | zero_row[np.newaxis, :]
+            zero |= exact
+            ill &= ~exact
+            del exact
             if ill.any():
                 # pairs where a vector is exactly zero on the common channels
                 # (or that have none) are zero, not ill; tested on the source
@@ -364,14 +377,6 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
                 ill &= ~exact
                 zero &= ~ill
                 del exact
-            # rows exactly zero are zero on any common channels
-            zero_row = _constant_on_any_subset(a_source, a_usable, centered)
-            exact = zero_row[:, np.newaxis]
-            zero_row = _constant_on_any_subset(b_source, b_usable, centered)
-            exact = exact | zero_row[np.newaxis, :]
-            zero |= exact
-            ill &= ~exact
-            del exact
         else:
             # Pairwise centering on the channels common to each pair, from sums
             # around each vector's own mean. Whether a vector is constant is
