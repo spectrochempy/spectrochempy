@@ -1056,7 +1056,10 @@ baseline/trends for different segments of the data.
             bplist = [bplist[0], bplist[0]]
 
         # loop on breakpoints pairs
-        baseline = np.zeros_like(self._X.data)
+        baseline = np.zeros(
+            self._X.shape,
+            dtype=np.result_type(self._X.data.dtype, np.float64),
+        )
         istart = lastcoord.loc2index(bplist[0])
         ixstart = Xx.loc2index(bplist[0])
         for end in bplist[1:]:

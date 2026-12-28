@@ -2041,8 +2041,9 @@ class NDMath:
         marginally faster than the functions that do set the array values.
 
         """
-        cls._dtype = np.dtype(dtype)
-        cls._data = np.empty_like(dataset, dtype)
+        data = np.empty_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -2350,8 +2351,9 @@ class NDMath:
         NDDataset: [float64] km (size: 6)
 
         """
-        cls._dtype = np.dtype(dtype)
-        cls._data = np.full_like(dataset, fill_value, dtype)
+        data = np.full_like(dataset, fill_value, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -2881,8 +2883,9 @@ class NDMath:
         NDDataset: [float64] J (shape: (y:2, x:3))
 
         """
-        cls._dtype = np.dtype(dtype)
-        cls._data = np.ones_like(dataset, dtype)
+        data = np.ones_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -3451,8 +3454,9 @@ class NDMath:
          [       0        0        0]], 'second')>
 
         """
-        cls._dtype = np.dtype(dtype)
-        cls._data = np.zeros_like(dataset, dtype)
+        data = np.zeros_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 

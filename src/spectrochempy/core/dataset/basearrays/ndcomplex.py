@@ -135,10 +135,27 @@ class NDComplexArray(NDArray):
 
         data = proposal["value"]
 
+        if data is None:
+            return data
+
         # cast to the desired type
         if self._dtype is not None:
             if self._dtype == data.dtype:
                 pass  # nothing more to do
+
+            elif not self._initializing:
+                # Reassigning data onto an already-initialized or copied dataset
+                # (e.g., copy-then-assign functions): promote instead of
+                # downcasting back to the source dtype.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(self._dtype, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    self._dtype = (
+                        None
+                        if promoted == np.float64 or promoted in TYPE_COMPLEX
+                        else promoted
+                    )
 
             elif self._dtype in TYPE_COMPLEX:
                 data = self._make_complex(data)
@@ -454,10 +471,13 @@ class NDComplexArray(NDArray):
         for pref in ("R", "I"):
             if self._data is not None:
                 component = self.copy()
-                if pref == "R":
-                    component._data = component._data.real
-                else:
-                    component._data = component._data.imag
+                comp_data = (
+                    component._data.real if pref == "R" else component._data.imag
+                )
+                component._dtype = (
+                    None if comp_data.dtype == np.float64 else comp_data.dtype
+                )
+                component._data = comp_data
                 data = component.umasked_data
                 if isinstance(data, Quantity):
                     data = data.magnitude

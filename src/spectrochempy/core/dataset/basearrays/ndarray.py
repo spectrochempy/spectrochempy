@@ -5,6 +5,7 @@
 # ======================================================================================
 """Module that implements the `NDArray` base class."""
 
+import contextlib
 import copy as cpy
 import itertools
 import re
@@ -211,23 +212,28 @@ class NDArray(tr.HasTraits):
     # Other settings
     _text_width = tr.Integer(120)
     _html_output = tr.Bool(False)
+    _initializing = False
 
     def __init__(self, data=None, **kwargs):
         super().__init__()
 
-        # By default, we try to keep a reference to the data, so we do not copy them.
-        self._copy = kwargs.pop("copy", False)  #
+        self._initializing = True
+        try:
+            # By default, we try to keep a reference to the data, so we do not copy them.
+            self._copy = kwargs.pop("copy", False)  #
 
-        dtype = kwargs.pop("dtype", None)
-        if dtype is not None:
-            self._dtype = np.dtype(dtype)
+            dtype = kwargs.pop("dtype", None)
+            if dtype is not None:
+                self._dtype = np.dtype(dtype)
 
-        if data is not None:
-            self.data = data
+            if data is not None:
+                self.data = data
 
-        if data is None or self.data is None:
-            self._data = None
-            self._dtype = None  # default
+            if data is None or self.data is None:
+                self._data = None
+                self._dtype = None  # default
+        finally:
+            self._initializing = False
 
         if self._labels_allowed:
             self.labels = kwargs.pop("labels", None)
@@ -612,9 +618,23 @@ class NDArray(tr.HasTraits):
         # validation of the _data attribute
         data = proposal["value"]
 
+        if data is None:
+            return data
+
         # cast to the desired type
         if self._dtype is not None:
-            data = data.astype(np.dtype(self._dtype, copy=False))
+            if self._dtype == data.dtype:
+                pass
+            elif not self._initializing:
+                # Reassigning data onto an already-initialized or copied array:
+                # promote instead of downcasting back to the previous dtype.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(self._dtype, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    self._dtype = None if promoted == np.float64 else promoted
+            else:
+                data = data.astype(np.dtype(self._dtype, copy=False))
 
         # return the validated data
         if self._copy:
@@ -1299,9 +1319,7 @@ class NDArray(tr.HasTraits):
 
         """
         casted = self._data.astype(dtype, **kwargs)
-        self._dtype = (
-            None if casted.dtype == np.float64 and self._dtype is None else casted.dtype
-        )
+        self._dtype = None if casted.dtype == np.float64 else casted.dtype
         self._data = casted
         return self
 

@@ -805,14 +805,24 @@ and ‘nearest’.
         # smooth with moving average
         # --------------------------
         if self.method == "avg":
-            data = scipy.ndimage.uniform_filter1d(X, self.size, **kwargs)
+            values = (
+                X
+                if X.dtype.type in (np.float32, np.float64, np.complex64, np.complex128)
+                else X.astype(np.complex128 if np.iscomplexobj(X) else np.float64)
+            )
+            data = scipy.ndimage.uniform_filter1d(values, self.size, **kwargs)
 
         # Convolution filters
         # -------------------
         elif self.method in ["han", "hamming", "bartlett", "blackman"]:
+            values = (
+                X
+                if X.dtype.type in (np.float32, np.float64, np.complex64, np.complex128)
+                else X.astype(np.complex128 if np.iscomplexobj(X) else np.float64)
+            )
             win = scipy.signal.get_window(self.method, self.size, fftbins=False)
             win = win / np.sum(win)
-            data = scipy.ndimage.convolve1d(X, win, **kwargs)
+            data = scipy.ndimage.convolve1d(values, win, **kwargs)
 
         # Median filter
         # -------------

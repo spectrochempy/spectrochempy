@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import spectrochempy as scp
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.utils.constants import MASKED
@@ -315,8 +316,10 @@ def test_derived_operations_preserve_explicit_dtype(dtype):
     assert dataset[:, 1].dtype == expected
     assert dataset.T.dtype == expected
     assert (dataset + 0).dtype == expected
+    assert (dataset * 2).dtype == expected
     assert NDDataset(dataset).dtype == expected
     assert NDDataset(dataset, dtype=np.float64).dtype == np.float64
+    assert NDDataset(NDDataset(np.array([[1.5, 2.5]])), dtype=dtype).dtype == expected
 
 
 def test_longdouble_overflow_avoided_on_copy_and_slice():
@@ -358,7 +361,7 @@ def test_explicit_dtype_promotion_and_astype_and_complex_parts():
     f32_ds.astype(np.float32)
     assert f32_ds.dtype == np.float32
 
-    # Explicit-dtype complex datasets keep valid real/imag/abs results
+    # Explicit-dtype complex datasets keep valid real/imag/abs results and formatting
     c128 = NDDataset(
         np.array([1 + 2j, 3 + 4j, 5 + 6j], dtype=np.complex128), dtype=np.complex128
     )
@@ -366,8 +369,94 @@ def test_explicit_dtype_promotion_and_astype_and_complex_parts():
     assert c128.real.dtype == np.float64
     assert c128.imag.dtype == np.float64
     assert abs(c128).dtype == np.float64
+    assert "R" in c128._str_value()
 
-    c64 = NDDataset(np.array([1 + 2j, 3 + 4j], dtype=np.complex64), dtype=np.complex64)
+    c64 = NDDataset(
+        np.array([1 + 2j, 3 + 4j, 5 + 6j], dtype=np.complex64), dtype=np.complex64
+    )
     assert c64.copy().dtype == np.complex64
     assert c64.real.dtype == np.float32
     assert c64.imag.dtype == np.float32
+    assert "R" in c64._str_value()
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.float32])
+@pytest.mark.parametrize("via_astype", [False, True])
+def test_copy_then_assign_functions_promote_instead_of_downcasting(dtype, via_astype):
+    """Copy-then-assign functions promote wider results instead of downcasting."""
+    raw = np.array([[0, 10, 20, 30, 40, 50, 60]], dtype=dtype)
+    if via_astype:
+        dataset = NDDataset(raw.astype(np.float64))
+        dataset.astype(dtype)
+    else:
+        dataset = NDDataset(raw, dtype=dtype)
+    dataset.set_coordset(
+        y=Coord([0.0]),
+        x=Coord([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+    )
+    assert dataset.dtype == np.dtype(dtype)
+    assert dataset.copy().dtype == np.dtype(dtype)
+
+    # 1. Interpolation: fractional values and NaN fill_value promote to float64
+    interp_in = scp.interpolate(dataset, dim="x", coord=np.array([0.5, 1.5]))
+    assert interp_in.dtype == np.float64
+    np.testing.assert_allclose(interp_in.data, np.array([[5.0, 15.0]]))
+
+    interp_oob = scp.interpolate(dataset, dim="x", coord=np.array([0.5, 7.5]))
+    assert interp_oob.dtype == np.float64
+    assert interp_oob.data[0, 0] == pytest.approx(5.0)
+    assert np.isnan(interp_oob.data[0, 1])
+
+    interp_inplace = dataset.copy()
+    scp.interpolate(interp_inplace, dim="x", coord=np.array([0.5, 7.5]), inplace=True)
+    assert interp_inplace.dtype == np.float64
+    assert interp_inplace.data[0, 0] == pytest.approx(5.0)
+    assert np.isnan(interp_inplace.data[0, 1])
+
+    # 2. Baseline: fitted baseline and corrected signal keep float64 precision
+    bl = scp.Baseline(model="polynomial", order=1)
+    bl.fit(dataset)
+    assert bl.baseline.dtype == np.float64
+    np.testing.assert_allclose(bl.baseline.data, raw.astype(np.float64), atol=1e-10)
+    corrected = bl.transform()
+    assert corrected.dtype == np.float64
+    np.testing.assert_allclose(corrected.data, np.zeros((1, 7)), atol=1e-10)
+
+    # 3. Smoothing: fractional moving-average and window outputs are not truncated
+    smoothed_avg = scp.smooth(dataset, size=3, window="avg", dim="x")
+    assert smoothed_avg.dtype == np.float64
+    np.testing.assert_allclose(
+        smoothed_avg.data[0, [0, 3, 6]],
+        np.array([10.0 / 3.0, 30.0, 170.0 / 3.0]),
+        rtol=1e-6,
+    )
+
+    smoothed_han = scp.smooth(dataset, size=3, window="han", dim="x")
+    assert smoothed_han.dtype == np.float64
+    np.testing.assert_allclose(smoothed_han.data[0, 3], 30.0, rtol=1e-6)
+
+    # 4. Additional copy-then-assign functions (SNV, integration, reductions, in-place)
+    snv_res = scp.snv(dataset)
+    assert np.issubdtype(snv_res.dtype, np.floating)
+    np.testing.assert_allclose(snv_res.data[0, [0, 3, 6]], [-1.5, 0.0, 1.5], rtol=1e-6)
+
+    small = NDDataset(np.array([[0, 1]], dtype=dtype), dtype=dtype)
+    small.set_coordset(y=Coord([0.0]), x=Coord([0.0, 1.0]))
+    if via_astype:
+        small = NDDataset(np.array([[0.0, 1.0]])).astype(dtype)
+        small.set_coordset(y=Coord([0.0]), x=Coord([0.0, 1.0]))
+
+    mean_res = small.mean(dim="x")
+    assert np.issubdtype(mean_res.dtype, np.floating)
+    assert mean_res.data[0] == pytest.approx(0.5)
+
+    area_res = scp.trapezoid(small, dim="x")
+    expected_area_dtype = np.float64 if dtype is np.int32 else np.float32
+    assert area_res.dtype == expected_area_dtype
+    assert area_res.data[0] == pytest.approx(0.5)
+
+    # Reassigning wider data onto a copy promotes rather than downcasting
+    reassigned = small.copy()
+    reassigned._data = np.array([[0.5, 1.5]], dtype=np.float64)
+    assert reassigned.dtype == np.float64
+    np.testing.assert_allclose(reassigned.data, np.array([[0.5, 1.5]]))

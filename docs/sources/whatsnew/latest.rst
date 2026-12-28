@@ -44,69 +44,11 @@ Bug Fixes
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
   padded coordinate extensions are computed exactly (:pr:`2211`).
 
-- The ``Trilinear`` constraint of ``MCRALS`` projects every selected block
-  when ``blocks`` is given without ``ComponentPresence``. Previously, blocks
-  whose index was not lower than the number of selected blocks were silently
-  left out, so that, for example, ``blocks=[2, 3]`` constrained nothing
-  (:pr:`2221`).
-
-- Decimal rounding precision is calculated exactly for signed NumPy integers
-  near powers of ten (:pr:`2219`).
-
-- The next power of two is calculated exactly for positive integer inputs,
-  including large NumPy integers (:pr:`2217`).
-
-- Rounding precision calculations handle the minimum values of signed NumPy
-  integer types without overflow (:pr:`2216`).
-
-- Large signed integer coordinates with unequal spacings remain non-linear
-  when a rounded floating-point grid coincides with their values. In-place
-  edits to a regular signed integer axis retain exact spacing even when its
-  intervals exceed the integer dtype (:pr:`2214`).
-
-- Native fitting reports an unsuccessful step-size stop at an initial bound
-  when a local inward probe finds a lower residual. An opt-in bounded restart
-  can retry from a better point along that coordinate (:pr:`2212`).
-
-- Native fitting scales its step-size tolerance for large offsets on bounded
-  coordinates that cannot be recentered, avoiding premature stops in mixed
-  fits with a free or semi-bounded companion (:pr:`2210`).
-
-- Native fitting reports an unsuccessful stop when a local probe finds a
-  lower residual along a zero Jacobian column. An opt-in bounded restart can
-  retry from a better point along that coordinate (:pr:`2209`).
-
-- ``Coord`` keeps signed integer coordinate values when the ``float64``
-  linear grid cannot represent them exactly. Exactly uniform integer axes
-  remain linear, while approximately uniform ones are no longer silently
-  rewritten (:pr:`2208`).
-
-- One-dimensional PLS predictions now keep the target observation dimension
-  when the prediction input has no coordinate set, so univariate
-  ``cross_validate`` and ``Pipeline.evaluate`` no longer reject the prediction
-  geometry (:pr:`2207`).
-
-- Native fitting now reports an unsuccessful stop when the Jacobian becomes
-  entirely zero at an accepted step with a finite, nonzero residual. The
-  result preserves the accepted point and the consumed evaluation budget
-  (:pr:`2205`).
-
-- Native fitting reports an unsuccessful stop when the initial Jacobian is
-  entirely zero and the residual is nonzero, keeping the initial parameters
-  and residual available for diagnosis (:pr:`2204`).
-
-- Native fitting now reports success when the initial solver evaluation has
-  an exactly zero residual, preserving the Jacobian for uncertainty diagnostics
-  (:pr:`2203`).
-
-- Native fitting keeps finite-difference probes local for bounded parameters
-  with large offsets, improving fits on narrow and wide offset intervals
-  (:pr:`2202`).
-
-- The documentation version selector now shows the full documentation version
-  next to the ``latest``, ``stable`` and ``prerelease`` channels. It keeps all
-  visible release choices and shortens legacy version names to numeric labels
-  (:pr:`2201`).
-
-- ``spectrochempy-iris`` reports the named kernel in
-  ``iris_analysis_report`` when available (:pr:`2200`).
+- Copying, slicing, transposing, wrapping, or casting with ``astype()`` an
+  ``NDDataset`` with an explicit real ``dtype`` (such as ``np.float32``,
+  ``np.int32``, or ``np.longdouble``) now preserves that ``dtype`` instead of
+  recasting to ``float64``, while subsequent assignments with a wider dtype
+  promote rather than downcasting. As a user-visible consequence matching
+  NumPy, same-dtype arithmetic (such as ``X * 2`` on a ``float32`` or
+  ``int32`` dataset) now keeps that ``dtype`` instead of promoting to
+  ``float64`` (:issue:`2225`).
