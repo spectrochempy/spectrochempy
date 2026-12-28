@@ -1020,3 +1020,94 @@ def test_single_reference_errors():
     shifted.x = scp.Coord([2.0, 3.0, 4.0], title="wavenumber", units="cm^-1")
     with pytest.raises(CoordinatesMismatchError):
         cosine(X, shifted)
+
+
+@pytest.mark.parametrize("centered", [False, True])
+def test_all_scales_each_pair_on_its_common_channels(centered):
+    # The values kept on the common channels are tiny compared with the masked
+    # channel of the same row: "all" must agree with "paired" (no underflow).
+    x = scp.NDDataset([[2.5e-162, 3.5e-162, 1.0e-162, 1.0]])
+    y = scp.NDDataset([[2.5, 3.5, 1.5, 0.0]], mask=[[False, False, False, True]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for func in (cosine, angle):
+            matrix = func(x, y, pairs="all", centered=centered)
+            paired = func(x, y, pairs="paired", centered=centered)
+            np.testing.assert_allclose(matrix.data[0, 0], paired.data[0], atol=1e-12)
+    a, b = np.array([2.5, 3.5, 1.0]), np.array([2.5, 3.5, 1.5])
+    if centered:
+        expected = np.corrcoef(a, b)[0, 1]
+    else:
+        expected = a @ b / np.linalg.norm(a) / np.linalg.norm(b)
+    np.testing.assert_allclose(
+        cosine(x, y, pairs="all", centered=centered).data[0, 0], expected, rtol=1e-12
+    )
+
+
+def test_all_without_common_channel_stays_zero_norm():
+    x = scp.NDDataset([[1.0e-170, 0.0, 1.0]], mask=[[False, True, True]])
+    y = scp.NDDataset([[0.0, 2.0, 3.0]], mask=[[True, False, False]])
+    with pytest.warns(RuntimeWarning, match="zero norm"):
+        matrix = cosine(x, y, pairs="all")
+    assert np.isnan(matrix.data[0, 0])
+
+
+def test_centered_constant_check_uses_the_common_channels():
+    # Nearly constant over all its channels, but not over the two channels it
+    # shares with y: "all" must not reject it before looking at the pair.
+    x = scp.NDDataset([[1.0, 1.0 + 4e-14, 1.0 + 2e-14, 1.0 + 2e-14, 1.0 + 2e-14]])
+    y = scp.NDDataset(
+        [[1.0, 2.0, 0.0, 0.0, 0.0]], mask=[[False, False, True, True, True]]
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        matrix = cosine(x, y, pairs="all", centered=True)
+        paired = cosine(x, y, pairs="paired", centered=True)
+    np.testing.assert_allclose(matrix.data[0, 0], paired.data[0], atol=1e-12)
+    np.testing.assert_allclose(matrix.data[0, 0], 1.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("centered", [False, True])
+def test_all_agrees_with_paired_on_masked_rows_of_mixed_scales(centered):
+    rng = np.random.default_rng(11)
+    n, m = 12, 40
+    scales = 10.0 ** rng.integers(-160, 160, size=(n, 1))
+    offsets = rng.choice([0.0, 1.0e6], size=(n, 1))
+    x_data = scales * (rng.normal(size=(n, m)) + offsets)
+    y_data = rng.normal(size=(n, m)) * 10.0 ** rng.integers(-160, 160, size=(n, 1))
+    x_mask = rng.random((n, m)) < 0.2
+    y_mask = rng.random((n, m)) < 0.2
+    # a huge value on a channel masked in y only
+    x_data[:, 0] = 1.0e300
+    y_mask[:, 0] = True
+    x = scp.NDDataset(x_data, mask=x_mask)
+    y = scp.NDDataset(y_data, mask=y_mask)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        matrix = cosine(x, y, pairs="all", centered=centered)
+        paired = cosine(x, y, pairs="paired", centered=centered)
+    np.testing.assert_allclose(np.diag(matrix.data), paired.data, atol=1e-10)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).max <= np.float64(np.finfo(float).max),
+    reason="longdouble has no wider range than float64 on this platform",
+)
+@pytest.mark.parametrize("value", ["1e400", "1e-400"])
+def test_extended_precision_values_are_kept(value):
+    v = np.longdouble(value)
+
+    def dataset(rows):
+        return scp.NDDataset(np.array(rows, dtype=np.longdouble), dtype=np.longdouble)
+
+    data = dataset([[v, 2 * v], [2 * v, v]])
+    first, second = dataset([[v, 2 * v]]), dataset([[2 * v, v]])
+    assert data.data.dtype == np.longdouble
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        matrix = cosine(data)
+        paired = cosine(first, second, pairs="paired")
+        degrees = angle(first, first, pairs="paired")
+    np.testing.assert_allclose(matrix.data, [[1.0, 0.8], [0.8, 1.0]], rtol=1e-12)
+    np.testing.assert_allclose(paired.data, [0.8], rtol=1e-12)
+    np.testing.assert_allclose(degrees.data, [0.0], atol=1e-6)

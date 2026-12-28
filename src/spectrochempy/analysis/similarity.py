@@ -79,7 +79,11 @@ def _vectors(dataset, names):
     item_axes = [index for index in range(dataset.ndim) if index not in axes]
     order = item_axes + axes
     item_shape = tuple(dataset.shape[index] for index in item_axes)
-    values = np.transpose(np.asarray(dataset.data, dtype=float), order)
+    data = np.asarray(dataset.data)
+    # Keep extended precision (``longdouble``): converting it to float64 would
+    # turn finite values into infinities or zeros before the scaling.
+    dtype = np.result_type(data.dtype, np.float64) if data.dtype.kind == "f" else float
+    values = np.transpose(data.astype(dtype, copy=False), order)
     mask = np.broadcast_to(np.asarray(dataset.mask, dtype=bool), dataset.shape)
     valid = ~np.transpose(mask, order)
     return (
@@ -227,6 +231,18 @@ def _finish(values, zero, nonfinite):
     return values, zero, nonfinite
 
 
+def _underflow_limit(*arrays):
+    """
+    Pairwise energy below which rounding may have lost the relative accuracy.
+
+    Rows are scaled on all their usable channels, so the energy of a pair on
+    its common channels can fall into the subnormal range; such pairs are
+    recomputed with a scaling on their common channels.
+    """
+    info = np.finfo(np.result_type(*arrays))
+    return info.tiny / info.eps
+
+
 def _pairwise_matrix(a_mask, b_mask):
     """Flag pairs (i, j) sharing a channel flagged in ``a_mask[i]`` and ``b_mask[j]``."""
     return (a_mask.astype(float) @ b_mask.T.astype(float)) > 0
@@ -273,57 +289,65 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
         a_weight = a_usable.astype(float)
         b_weight = b_usable.astype(float)
         values = a @ b.T
+        limit = _underflow_limit(a, b)
         if not centered:
             a_energy = (a * a) @ b_weight.T
             zero = a_energy == 0
+            ill = a_energy < limit
             np.sqrt(a_energy, out=a_energy)
             values /= a_energy
             del a_energy
             b_energy = a_weight @ (b * b).T
             zero |= b_energy == 0
+            ill |= b_energy < limit
             np.sqrt(b_energy, out=b_energy)
             values /= b_energy
             del b_energy
-            return _finish(values, zero & ~nonfinite, nonfinite)
-
-        # Pairwise centering on the channels common to each pair, from sums
-        # around each vector's own mean.
-        count = a_weight @ b_weight.T
-        zero = count == 0
-        zero |= _is_zero(np.sum(a * a, axis=-1), a_raw, True)[:, np.newaxis]
-        zero |= _is_zero(np.sum(b * b, axis=-1), b_raw, True)[np.newaxis, :]
-        a_sum = a @ b_weight.T
-        a_energy, ill = _pairwise_energy(
-            (a * a) @ b_weight.T, a_sum, count, a_raw[:, np.newaxis]
-        )
-        a_sum /= count
-        b_sum = a_weight @ b.T
-        b_energy, b_ill = _pairwise_energy(
-            a_weight @ (b * b).T, b_sum, count, b_raw[np.newaxis, :]
-        )
-        del count
-        ill |= b_ill
-        del b_ill
-        a_sum *= b_sum
-        del b_sum
-        values -= a_sum
-        del a_sum
-        np.sqrt(a_energy, out=a_energy)
-        values /= a_energy
-        del a_energy
-        np.sqrt(b_energy, out=b_energy)
-        values /= b_energy
-        del b_energy
+            if ill.any():
+                # pairs with no common channel are exactly zero, not ill
+                ill &= (a_weight @ b_weight.T) > 0
+                zero &= ~ill
+        else:
+            # Pairwise centering on the channels common to each pair, from sums
+            # around each vector's own mean. Whether a vector is constant is
+            # decided on the common channels only (pairs flagged ``ill`` are
+            # recomputed exactly), never on all the channels of its row.
+            count = a_weight @ b_weight.T
+            zero = count == 0
+            a_sum = a @ b_weight.T
+            a_energy, ill = _pairwise_energy(
+                (a * a) @ b_weight.T, a_sum, count, a_raw[:, np.newaxis], limit
+            )
+            a_sum /= count
+            b_sum = a_weight @ b.T
+            b_energy, b_ill = _pairwise_energy(
+                a_weight @ (b * b).T, b_sum, count, b_raw[np.newaxis, :], limit
+            )
+            ill |= b_ill
+            del b_ill
+            ill &= ~zero
+            del count
+            a_sum *= b_sum
+            del b_sum
+            values -= a_sum
+            del a_sum
+            np.sqrt(a_energy, out=a_energy)
+            values /= a_energy
+            del a_energy
+            np.sqrt(b_energy, out=b_energy)
+            values /= b_energy
+            del b_energy
     values, zero, nonfinite = _finish(values, zero & ~nonfinite, nonfinite)
     if symmetric:
         ill |= ill.T
         ill = np.triu(ill)
     ill &= ~(zero | nonfinite)
     if ill.any():
-        # Slow path: exact per-pair centering, rarely needed (values far larger
-        # than the variation on the channels common to a pair).
+        # Slow path, rarely needed: exact computation on the channels common to
+        # a pair (values far larger than their variation there, a vector
+        # constant there within rounding, or energies near the underflow range).
         rows, columns = _recompute(
-            values, zero, ill, a_source, a_valid, b_source, b_valid
+            values, zero, ill, a_source, a_valid, b_source, b_valid, centered
         )
         if symmetric:
             values[columns, rows] = values[rows, columns]
@@ -331,14 +355,16 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
     return values, zero, nonfinite
 
 
-def _pairwise_energy(energy, total, count, raw):
+def _pairwise_energy(energy, total, count, raw, limit):
     """
     Centered energy over common channels, and pairs needing exact centering.
 
     Exact centering is needed when the pairwise correction cancels most of the
-    energy, or when the remaining energy is at the rounding level of the raw
-    energy of the vector (a vector possibly constant on the common channels).
+    energy, when the remaining energy is at the rounding level of the raw
+    energy of the vector (a vector possibly constant on the common channels),
+    or when the energy on the common channels is near the underflow range.
     """
+    underflow = energy < limit
     correction = total * total
     correction /= count
     energy -= correction
@@ -347,19 +373,20 @@ def _pairwise_energy(energy, total, count, raw):
     ill = energy <= correction
     del correction
     ill |= energy <= _CONSTANT_TOLERANCE * raw
+    ill |= underflow
     np.maximum(energy, 0.0, out=energy)
     return energy, ill
 
 
-def _recompute(values, zero, pairs, a, a_valid, b, b_valid):
-    """Recompute selected pairs with exact per-pair centering."""
+def _recompute(values, zero, pairs, a, a_valid, b, b_valid, centered):
+    """Recompute selected pairs on their common channels only."""
     rows, columns = np.nonzero(pairs)
     step = max(1, _CHUNK_VALUES // a.shape[-1])
     for start in range(0, rows.size, step):
         i = rows[start : start + step]
         j = columns[start : start + step]
         exact, exact_zero, _ = _paired_cosine(
-            a[i], b[j], a_valid[i] & b_valid[j], centered=True
+            a[i], b[j], a_valid[i] & b_valid[j], centered=centered
         )
         values[i, j] = exact
         zero[i, j] = exact_zero
@@ -678,7 +705,8 @@ def cosine(
         If True, subtract from each vector its mean before comparing them. The
         result is then the Pearson correlation coefficient, which is another
         measure: it ignores a constant offset of either vector, whereas the
-        cosine does not.
+        cosine does not. With masked channels, the means and the correlation
+        are taken over the channels common to the two vectors of each pair.
     reduce : {None, "mean", "median", "max", "min", "global"}, optional
         Summarize the comparison as a single value:
 
@@ -826,7 +854,10 @@ def angle(
         and 90 degrees.
     centered : bool, default: False
         If True, subtract from each vector its mean first: the result is then
-        the arccosine of the Pearson correlation coefficient, another measure.
+        the angle between the centered vectors, i.e. the arccosine of the
+        Pearson correlation coefficient, another measure. With masked channels,
+        the means are taken over the channels common to the two vectors of each
+        pair.
     reduce : {None, "mean", "median", "max", "min", "global"}, optional
         Summarize the comparison as a single value; see :func:`cosine`. The
         statistics apply to the per-pair angles: the mean angle is not the
