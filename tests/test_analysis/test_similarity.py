@@ -1139,7 +1139,7 @@ def test_mixed_precision_pair_is_scaled_on_its_common_channels(swap):
 
 
 @pytest.mark.parametrize("centered", [False, True])
-def test_exactly_constant_rows_are_not_recomputed_pair_by_pair(monkeypatch, centered):
+def test_zero_or_constant_rows_are_not_recomputed_pair_by_pair(monkeypatch, centered):
     calls = _recompute_counter(monkeypatch)
     rng = np.random.default_rng(12)
     data = rng.normal(size=(8, 20))
@@ -1151,4 +1151,42 @@ def test_exactly_constant_rows_are_not_recomputed_pair_by_pair(monkeypatch, cent
     assert np.all(np.isnan(result.data[[2, 5], :]))
     assert np.all(np.isnan(result.data[:, [2, 5]]))
     assert not np.any(np.isnan(np.delete(np.delete(result.data, [2, 5], 0), [2, 5], 1)))
+    assert sum(calls) == 0
+
+
+def test_rows_constant_within_rounding_are_decided_once(monkeypatch):
+    calls = _recompute_counter(monkeypatch)
+    rng = np.random.default_rng(13)
+    data = rng.normal(size=(10, 30))
+    ulp = np.spacing(1.0)
+    data[:4] = 1.0 + ulp * rng.integers(-1, 2, size=(4, 30))
+    mask = rng.random(data.shape) < 0.2
+    with pytest.warns(RuntimeWarning, match="zero norm"):
+        matrix = cosine(scp.NDDataset(data, mask=mask), centered=True)
+    assert np.all(np.isnan(matrix.data[:4]))
+    assert sum(calls) == 0
+    # the same decision as "paired" on the common channels
+    for i, j in [(0, 5), (2, 7)]:
+        common = ~(mask[i] | mask[j])
+        with pytest.warns(RuntimeWarning, match="zero norm"):
+            paired = cosine(
+                scp.NDDataset(data[i][np.newaxis, common]),
+                scp.NDDataset(data[j][np.newaxis, common]),
+                centered=True,
+            )
+        assert np.isnan(paired.data[0])
+
+
+def test_pairs_zero_on_their_common_channels_are_not_recomputed(monkeypatch):
+    calls = _recompute_counter(monkeypatch)
+    rng = np.random.default_rng(14)
+    data = rng.normal(size=(8, 30))
+    mask = np.zeros(data.shape, dtype=bool)
+    data[:4, 10:] = 0.0  # zero outside the first ten channels
+    mask[4:, :10] = True  # masked on the first ten channels
+    with pytest.warns(RuntimeWarning, match="zero norm"):
+        matrix = cosine(scp.NDDataset(data, mask=mask))
+    assert np.all(np.isnan(matrix.data[:4, 4:]))
+    assert not np.any(np.isnan(matrix.data[:4, :4]))
+    assert not np.any(np.isnan(matrix.data[4:, 4:]))
     assert sum(calls) == 0

@@ -84,13 +84,25 @@ def _vectors(dataset, names):
     # float64 would turn finite values into infinities or zeros before the
     # scaling. Tolerances stay at the float64 level.
     dtype = np.result_type(data.dtype, np.float64) if data.dtype.kind == "f" else float
-    values = np.transpose(data.astype(dtype, copy=False), order)
     mask = np.broadcast_to(np.asarray(dataset.mask, dtype=bool), dataset.shape)
+    if dtype != np.float64 and _fits_float64(data, ~mask):
+        dtype = np.float64  # same result, at float64 speed and memory
+    values = np.transpose(data.astype(dtype, copy=False), order)
     valid = ~np.transpose(mask, order)
     return (
         values.reshape((*item_shape, -1)),
         valid.reshape((*item_shape, -1)),
         [dataset.dims[index] for index in item_axes],
+    )
+
+
+def _fits_float64(data, valid):
+    """Whether every finite valid value is a normal float64 or zero."""
+    values = np.abs(data[valid & np.isfinite(data)])
+    info = np.finfo(np.float64)
+    nonzero = values[values > 0]
+    return nonzero.size == 0 or (
+        nonzero.max() <= info.max and nonzero.min() >= info.smallest_normal
     )
 
 
@@ -234,18 +246,37 @@ def _finish(values, zero, nonfinite):
     return values, zero, nonfinite
 
 
-def _exactly_constant(values, usable, centered):
+def _constant_on_any_subset(values, usable, centered):
     """
-    Flag rows whose usable values are all zero (or all equal, if centered).
+    Flag rows that are zero, or constant within rounding, on any channels.
 
-    Such a row is zero (or constant) on any subset of its channels, so all its
-    pairs have a vector of zero norm; near-constancy is decided per pair.
+    Without centering, a row whose usable values are all zero. With centering,
+    a row whose spread is so small, relative to its smallest magnitude, that
+    every subset of its channels passes the constancy test of
+    :func:`_is_zero` (with a margin for the rounding of the mean). All the
+    pairs of such a row have a vector of zero norm; other rows are decided
+    pair by pair.
     """
-    if centered:
-        high = np.max(np.where(usable, values, -np.inf), axis=-1)
-        low = np.min(np.where(usable, values, np.inf), axis=-1)
-        return ~(high > low)
-    return ~np.any(usable & (values != 0), axis=-1)
+    if not centered:
+        return ~np.any(usable & (values != 0), axis=-1)
+    high = np.max(np.where(usable, values, -np.inf), axis=-1)
+    low = np.min(np.where(usable, values, np.inf), axis=-1)
+    magnitude = np.abs(np.where(usable, values, np.nan))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # rows without usable value
+        smallest = np.nanmin(magnitude, axis=-1)
+        largest = np.nanmax(magnitude, axis=-1)
+    spread = high - low
+    limit = 16.0 * _EPS * smallest - 4.0 * _EPS * largest
+    empty = ~np.any(usable, axis=-1)
+    return empty | (spread <= 0) | (spread <= limit)
+
+
+def _zero_on_common_channels(a, a_usable, a_weight, b, b_usable, b_weight):
+    """Flag pairs in which a vector is exactly zero on the common channels."""
+    exact = ((a_usable & (a != 0)).astype(float) @ b_weight.T) == 0
+    exact |= (a_weight @ (b_usable & (b != 0)).astype(float).T) == 0
+    return exact
 
 
 def _underflow_limit(*arrays):
@@ -323,12 +354,21 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
             values /= b_energy
             del b_energy
             if ill.any():
-                # pairs with no common channel are exactly zero, not ill
-                ill &= (a_weight @ b_weight.T) > 0
+                # pairs where a vector is exactly zero on the common channels
+                # (or that have none) are zero, not ill; tested on the source
+                # values, which the scaling may flush to zero
+                exact = _zero_on_common_channels(
+                    a_source, a_usable, a_weight, b_source, b_usable, b_weight
+                )
+                zero |= ill & exact
+                ill &= ~exact
                 zero &= ~ill
+                del exact
             # rows exactly zero are zero on any common channels
-            exact = _exactly_constant(a, a_usable, centered)[:, np.newaxis]
-            exact = exact | _exactly_constant(b, b_usable, centered)[np.newaxis, :]
+            zero_row = _constant_on_any_subset(a_source, a_usable, centered)
+            exact = zero_row[:, np.newaxis]
+            zero_row = _constant_on_any_subset(b_source, b_usable, centered)
+            exact = exact | zero_row[np.newaxis, :]
             zero |= exact
             ill &= ~exact
             del exact
@@ -352,9 +392,14 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
             del b_ill
             # rows exactly constant are constant on any common channels, so
             # they are decided here and not recomputed pair by pair
-            zero |= _exactly_constant(a_source, a_usable, centered)[:, np.newaxis]
-            zero |= _exactly_constant(b_source, b_usable, centered)[np.newaxis, :]
+            zero |= _constant_on_any_subset(a_source, a_usable, centered)[:, np.newaxis]
+            zero |= _constant_on_any_subset(b_source, b_usable, centered)[np.newaxis, :]
             ill &= ~zero
+            if ill.any():
+                zero |= ill & _zero_on_common_channels(
+                    a_source, a_usable, a_weight, b_source, b_usable, b_weight
+                )
+                ill &= ~zero
             del count
             a_sum *= b_sum
             del b_sum
