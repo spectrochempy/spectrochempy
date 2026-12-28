@@ -22,7 +22,8 @@ _REDUCTIONS = ("mean", "median", "max", "min", "global")
 _ANGLE_UNITS = {"deg": "degree", "rad": "radian"}
 
 # Largest number of values of a ``pairs="all"`` matrix: 80 MB of float64 output;
-# the masked and centered path temporarily needs about 9 times this memory.
+# the masked and centered path temporarily needs about 8 times this memory
+# (twice that in extended precision).
 _MAX_ALL_PAIRS = 10_000_000
 
 _EPS = np.finfo(float).eps
@@ -266,13 +267,14 @@ def _constant_on_any_subset(values, usable, centered):
         return ~np.any(usable & (values != 0), axis=-1)
     high = np.max(np.where(usable, values, -np.inf), axis=-1)
     low = np.min(np.where(usable, values, np.inf), axis=-1)
-    magnitude = np.abs(np.where(usable, values, np.nan))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # rows without usable value
-        smallest = np.nanmin(magnitude, axis=-1)
-        largest = np.nanmax(magnitude, axis=-1)
-    spread = high - low
-    limit = 16.0 * _EPS * smallest - 4.0 * _EPS * largest
+    magnitude = np.abs(np.where(usable, values, 0.0))
+    smallest = np.min(np.where(usable, magnitude, np.inf), axis=-1)
+    largest = np.max(magnitude, axis=-1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        # an infinite spread (opposite signs near the largest value) is not
+        # constant; rows without usable value are flagged by ``empty``
+        spread = high - low
+        limit = 16.0 * _EPS * smallest - 4.0 * _EPS * largest
     empty = ~np.any(usable, axis=-1)
     return empty | (spread <= 0) | (spread <= limit)
 

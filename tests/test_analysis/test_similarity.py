@@ -1205,3 +1205,15 @@ def test_masked_out_of_range_values_are_ignored_silently():
         warnings.simplefilter("error")
         result = cosine(scp.NDDataset(data, dtype=np.longdouble, mask=mask))
     np.testing.assert_allclose(result.data[0, 1], 0.8, rtol=1e-12)
+
+
+def test_rows_near_the_largest_float_do_not_warn():
+    x = scp.NDDataset(
+        [[1.7e308, -1.7e308, 1.0, 2.0], [1.0, 3.0, 2.0, 5.0]],
+        mask=[[False, False, False, False], [False, False, False, True]],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        matrix = cosine(x, centered=True)
+        paired = cosine(x[0:1], x[1:2], pairs="paired", centered=True)
+    np.testing.assert_allclose(matrix.data[0, 1], paired.data[0], atol=1e-12)
