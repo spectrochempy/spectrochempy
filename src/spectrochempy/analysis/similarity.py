@@ -3,7 +3,7 @@
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
-"""Cosine and angle between vectors taken from NDDatasets."""
+"""Cosine similarity and angle between vectors taken from NDDatasets."""
 
 import warnings
 
@@ -15,7 +15,7 @@ from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.core.units import Quantity
 from spectrochempy.utils.exceptions import CoordinatesMismatchError
 
-__all__ = ["cosine", "angle"]
+__all__ = ["cosine_similarity", "vector_angle"]
 
 _PAIRS = ("all", "paired", "consecutive")
 _REDUCTIONS = ("mean", "median", "max", "min", "global")
@@ -509,13 +509,13 @@ def _source_label(dataset):
 
 def _scalar(value, func, unit):
     value = np.float64(value)
-    if func == "angle":
+    if func == "vector_angle":
         return Quantity(value, _ANGLE_UNITS[unit])
     return value
 
 
 def _title(func, absolute, centered):
-    if func == "angle":
+    if func == "vector_angle":
         return "angle"
     measure = "correlation coefficient" if centered else "cosine"
     return f"absolute {measure}" if absolute else measure
@@ -632,7 +632,7 @@ def _compare(
 
     if absolute:
         values = np.abs(values)
-    if func == "angle":
+    if func == "vector_angle":
         values = np.arccos(values)
         if unit == "deg":
             values = np.degrees(values)
@@ -678,7 +678,7 @@ def _compare(
     result = NDDataset(
         values,
         dims=dims,
-        units=_ANGLE_UNITS[unit] if func == "angle" else None,
+        units=_ANGLE_UNITS[unit] if func == "vector_angle" else None,
         title=title,
     )
     present = {
@@ -712,7 +712,7 @@ def _compare(
     return result
 
 
-def cosine(
+def cosine_similarity(
     X,
     Y=None,
     *,
@@ -724,7 +724,7 @@ def cosine(
     reduce=None,
 ):
     r"""
-    Cosine between vectors (spectra, profiles, cycles) taken from datasets.
+    Cosine similarity between vectors (spectra, profiles, cycles) of datasets.
 
     Each compared vector is made of the values of a dataset along `dim`; the
     other dimensions index the compared items. For two vectors :math:`x` and
@@ -736,12 +736,12 @@ def cosine(
 
     The value lies in :math:`[-1, 1]`, does not depend on the intensity scale of
     either vector, and equals 1 (within rounding) for proportional vectors. It
-    is known as
-    Tucker's congruence coefficient in factor analysis and chemometrics, and
-    the corresponding angle (:func:`angle`) as the spectral angle mapper in
-    imaging spectroscopy.
+    is known as Tucker's congruence coefficient in factor analysis and
+    chemometrics, and the corresponding angle (:func:`vector_angle`) as the
+    spectral angle mapper in imaging spectroscopy.
 
-    This is not the element-wise trigonometric function (`numpy.cos`).
+    This is not the element-wise trigonometric function (`numpy.cos`), nor the
+    cosine distance :math:`1 - \cos(x, y)` of `scipy.spatial.distance.cosine`.
     For the Pearson correlation coefficient (as in `numpy.corrcoef`), use
     ``centered=True``.
 
@@ -837,8 +837,9 @@ def cosine(
 
     See Also
     --------
-    angle : Angle between the same vectors.
+    vector_angle : Angle between the same vectors.
     numpy.cos : Element-wise cosine.
+    scipy.spatial.distance.cosine : Cosine distance between two 1-D arrays.
     numpy.corrcoef : Pearson correlation coefficients of the rows of an array.
 
     Notes
@@ -867,8 +868,8 @@ def cosine(
     The per-pair reductions and ``"global"`` answer different questions. The
     mean of the per-item cosines describes a typical item. The global cosine
     is dominated by the most intense items: it may stay close to 1 when weak
-    items differ completely. Likewise, the mean of angles (:func:`angle` with
-    ``reduce="mean"``) is not the angle of the mean cosine.
+    items differ completely. Likewise, the mean of angles (:func:`vector_angle`
+    with ``reduce="mean"``) is not the angle of the mean cosine.
 
     References
     ----------
@@ -883,20 +884,22 @@ def cosine(
     ...     coordset=[scp.Coord([10.0, 20.0, 30.0], title="time", units="s"),
     ...               scp.Coord([1000.0, 2000.0], title="wavenumber", units="cm^-1")],
     ... )
-    >>> C = scp.cosine(X)
+    >>> C = scp.cosine_similarity(X)
     >>> C.data.round(4).tolist()
     [[1.0, 0.7071, 0.0], [0.7071, 1.0, 0.7071], [0.0, 0.7071, 1.0]]
     >>> C.coordset["y"].data.tolist()
     [10.0, 20.0, 30.0]
-    >>> scp.cosine(X, pairs="consecutive").data.round(4).tolist()
+    >>> scp.cosine_similarity(X, pairs="consecutive").data.round(4).tolist()
     [0.7071, 0.7071]
-    >>> print(round(scp.cosine(X, -2 * X, absolute=True, reduce="min"), 6))
+    >>> print(round(scp.cosine_similarity(X, -2 * X, absolute=True, reduce="min"), 6))
     1.0
     """
-    return _compare("cosine", X, Y, dim, axis, pairs, absolute, centered, reduce)
+    return _compare(
+        "cosine_similarity", X, Y, dim, axis, pairs, absolute, centered, reduce
+    )
 
 
-def angle(
+def vector_angle(
     X,
     Y=None,
     *,
@@ -911,10 +914,11 @@ def angle(
     r"""
     Angle between vectors (spectra, profiles, cycles) taken from datasets.
 
-    The angle is :math:`\arccos` of the value returned by :func:`cosine` with
-    the same arguments: 0 for proportional vectors (within rounding, see
-    Notes), 90 degrees for orthogonal vectors. In imaging spectroscopy it is
-    known as the spectral angle mapper.
+    The angle is :math:`\arccos` of the value returned by
+    :func:`cosine_similarity` with the same arguments: 0 for proportional
+    vectors (within rounding, see Notes), 90 degrees for orthogonal vectors. In
+    imaging spectroscopy it is known as the spectral angle mapper. This is not
+    the phase of complex numbers (`numpy.angle`).
 
     Parameters
     ----------
@@ -925,11 +929,11 @@ def angle(
         other. A `Y` without item dimension (a single reference vector) is
         compared with every item of `X`.
     dim, axis : str, int or tuple, optional
-        Dimension(s) forming each compared vector; see :func:`cosine`.
-        Default: the last dimension.
+        Dimension(s) forming each compared vector; see
+        :func:`cosine_similarity`. Default: the last dimension.
     pairs : {"all", "paired", "consecutive"}, optional
-        Which items are compared; see :func:`cosine`. Default: ``"all"``
-        without `Y`, ``"paired"`` with `Y`.
+        Which items are compared; see :func:`cosine_similarity`. Default:
+        ``"all"`` without `Y`, ``"paired"`` with `Y`.
     absolute : bool, default: False
         If True, ignore the sign of the vectors: the angle is then between 0
         and 90 degrees.
@@ -940,10 +944,10 @@ def angle(
         the means are taken over the channels common to the two vectors of each
         pair.
     reduce : {None, "mean", "median", "max", "min", "global"}, optional
-        Summarize the comparison as a single value; see :func:`cosine`. The
-        statistics apply to the per-pair angles: the mean angle is not the
-        angle of the mean cosine. ``"global"`` returns the angle of the global
-        cosine.
+        Summarize the comparison as a single value; see
+        :func:`cosine_similarity`. The statistics apply to the per-pair angles:
+        the mean angle is not the angle of the mean cosine. ``"global"``
+        returns the angle of the global cosine.
     unit : {"deg", "rad"}, default: "deg"
         Unit of the angles.
 
@@ -959,21 +963,22 @@ def angle(
         If `X` or `Y` is not an NDDataset with real numeric values, or if both
         `dim` and `axis` are given.
     ValueError
-        If an argument value is invalid; see :func:`cosine`.
+        If an argument value is invalid; see :func:`cosine_similarity`.
     CoordinatesMismatchError
         If the coordinates of a compared dimension in `X` and `Y` are not
-        compatible (see Notes of :func:`cosine`).
+        compatible (see Notes of :func:`cosine_similarity`).
 
     Warns
     -----
     RuntimeWarning
-        Under the same conditions as :func:`cosine` (zero norm or constant
-        vector, NaN or infinite values); the angle of the pair is NaN.
+        Under the same conditions as :func:`cosine_similarity` (zero norm or
+        constant vector, NaN or infinite values); the angle of the pair is NaN.
 
     See Also
     --------
-    cosine : Cosine between the same vectors, with details on the arguments.
-    numpy.cos : Element-wise cosine.
+    cosine_similarity : Cosine between the same vectors, with details on the
+        arguments.
+    numpy.angle : Phase of complex numbers.
 
     Notes
     -----
@@ -991,19 +996,21 @@ def angle(
     Examples
     --------
     >>> X = scp.NDDataset([[1.0, 0.0], [1.0, 1.0], [0.0, 2.0]])
-    >>> scp.angle(X, pairs="consecutive").data.round(6).tolist()
+    >>> scp.vector_angle(X, pairs="consecutive").data.round(6).tolist()
     [45.0, 45.0]
-    >>> print(scp.angle(X, pairs="consecutive", unit="rad").units)
+    >>> print(scp.vector_angle(X, pairs="consecutive", unit="rad").units)
     rad
-    >>> print(scp.angle(X, reduce="max"))
+    >>> print(scp.vector_angle(X, reduce="max"))
     90.0 deg
 
     Each item of `X` compared with a single reference spectrum:
 
     >>> reference = scp.NDDataset([1.0, 1.0])
-    >>> scp.angle(X, reference).data.round(4).tolist()
+    >>> scp.vector_angle(X, reference).data.round(4).tolist()
     [45.0, 0.0, 45.0]
     """
     if unit not in _ANGLE_UNITS:
         raise ValueError(f"unit must be 'deg' or 'rad', got {unit!r}")
-    return _compare("angle", X, Y, dim, axis, pairs, absolute, centered, reduce, unit)
+    return _compare(
+        "vector_angle", X, Y, dim, axis, pairs, absolute, centered, reduce, unit
+    )

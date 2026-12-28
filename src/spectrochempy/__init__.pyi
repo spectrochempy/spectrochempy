@@ -124,8 +124,8 @@ from .analysis.peakfinding.peakfinding import PeakTable as PeakTable
 from .analysis.peakfinding.peakfinding import find_peaks as find_peaks
 from .analysis.pipeline import Pipeline as Pipeline
 from .analysis.segmentation import segment_regions as segment_regions
-from .analysis.similarity import angle as angle
-from .analysis.similarity import cosine as cosine
+from .analysis.similarity import cosine_similarity as cosine_similarity
+from .analysis.similarity import vector_angle as vector_angle
 from .application.application import CRITICAL as CRITICAL
 from .application.application import DEBUG as DEBUG
 from .application.application import ERROR as ERROR

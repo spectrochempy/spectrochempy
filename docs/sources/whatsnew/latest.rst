@@ -15,15 +15,14 @@ See :ref:`release` for a full changelog, including other versions of SpectroChem
 New Features
 ~~~~~~~~~~~~
 
-- ``scp.cosine`` and ``scp.angle`` compare vectors taken from datasets
-  (spectra, profiles, or whole cycles with a tuple ``dim``): every item
-  against every item, item by item between two datasets, each item against a
-  single reference spectrum, or each item against the next one. They return
-  the cosine (Tucker's congruence coefficient) or the angle (spectral angle
-  mapper), optionally ignoring the sign (``absolute=True``), as a Pearson
-  correlation (``centered=True``), or summarized as one value (``reduce``).
-  Masked channels are excluded
-  (:pr:`2224`).
+- ``scp.cosine_similarity`` and ``scp.vector_angle`` compare vectors taken
+  from datasets (spectra, profiles, or whole cycles with a tuple ``dim``):
+  every item against every item, item by item between two datasets, each item
+  against a single reference spectrum, or each item against the next one.
+  They return the cosine (Tucker's congruence coefficient) or the angle
+  (spectral angle mapper), optionally ignoring the sign (``absolute=True``),
+  as a Pearson correlation (``centered=True``), or summarized as one value
+  (``reduce``). Masked channels are excluded (:pr:`2224`).
 
 - The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
   block's concentration profile may then differ from the common shape by one
