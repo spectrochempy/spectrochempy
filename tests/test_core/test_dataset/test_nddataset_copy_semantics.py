@@ -289,3 +289,85 @@ def _assert_minimal_filename_snapshot(dataset, snapshot):
     assert_array_equal(dataset.data, snapshot["data"])
     assert dataset.name == snapshot["name"]
     assert dataset.filename == snapshot["filename"]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.int32, np.longdouble])
+@pytest.mark.parametrize("copy_factory", COPY_SURFACES)
+def test_copy_surfaces_preserve_explicit_dtype(dtype, copy_factory):
+    """Copying an NDDataset with an explicit dtype preserves that dtype."""
+    dataset = NDDataset(np.array([[1, 2], [3, 4]], dtype=dtype), dtype=dtype)
+
+    result = copy_factory(dataset)
+
+    assert result is not dataset
+    assert result.dtype == np.dtype(dtype)
+    assert result == dataset
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.int32, np.longdouble])
+def test_derived_operations_preserve_explicit_dtype(dtype):
+    """Slicing, transpose, wrapping, and same-dtype arithmetic preserve explicit dtype."""
+    dataset = NDDataset(np.array([[1, 2], [3, 4]], dtype=dtype), dtype=dtype)
+    expected = np.dtype(dtype)
+
+    assert dataset[0].dtype == expected
+    assert dataset[0:1].dtype == expected
+    assert dataset[:, 1].dtype == expected
+    assert dataset.T.dtype == expected
+    assert (dataset + 0).dtype == expected
+    assert NDDataset(dataset).dtype == expected
+    assert NDDataset(dataset, dtype=np.float64).dtype == np.float64
+
+
+def test_longdouble_overflow_avoided_on_copy_and_slice():
+    """Extended-precision values beyond float64 range survive copy, slice, and arithmetic."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    big = np.longdouble("1e400")
+    dataset = NDDataset(
+        np.array([[1, 2], [3, 4]], dtype=np.longdouble) * big,
+        dtype=np.longdouble,
+    )
+
+    for derived in (dataset.copy(), dataset[0], dataset[0:1], dataset.T, dataset + 0):
+        assert derived.dtype == np.longdouble
+        assert np.all(np.isfinite(derived.data))
+
+
+def test_explicit_dtype_promotion_and_astype_and_complex_parts():
+    """Arithmetic promotions, astype, complex real/imag/abs, and default float64 still work."""
+    # Constructor without explicit dtype still defaults to float64
+    default_ds = NDDataset(np.array([[1, 2], [3, 4]], dtype=np.float32))
+    assert default_ds.dtype == np.float64
+
+    # Narrow integer/float datasets promote naturally when required by arithmetic
+    int_ds = NDDataset(np.array([[1, 2], [3, 4]], dtype=np.int32), dtype=np.int32)
+    assert (int_ds + 0.5).dtype == np.float64
+    assert_array_equal((int_ds + 0.5).data, np.array([[1.5, 2.5], [3.5, 4.5]]))
+    assert (int_ds / 2).dtype == np.float64
+    assert_array_equal((int_ds / 2).data, np.array([[0.5, 1.0], [1.5, 2.0]]))
+
+    f32_ds = NDDataset(np.ones((2, 2), dtype=np.float32), dtype=np.float32)
+    assert (f32_ds + np.float64(1.0)).dtype == np.float64
+    assert np.iscomplexobj((f32_ds + 1j).data)
+
+    # astype updates the stored dtype rather than being reverted by validation
+    f32_ds.astype(np.float64)
+    assert f32_ds.dtype == np.float64
+    f32_ds.astype(np.float32)
+    assert f32_ds.dtype == np.float32
+
+    # Explicit-dtype complex datasets keep valid real/imag/abs results
+    c128 = NDDataset(
+        np.array([1 + 2j, 3 + 4j, 5 + 6j], dtype=np.complex128), dtype=np.complex128
+    )
+    assert c128.copy().dtype == np.complex128
+    assert c128.real.dtype == np.float64
+    assert c128.imag.dtype == np.float64
+    assert abs(c128).dtype == np.float64
+
+    c64 = NDDataset(np.array([1 + 2j, 3 + 4j], dtype=np.complex64), dtype=np.complex64)
+    assert c64.copy().dtype == np.complex64
+    assert c64.real.dtype == np.float32
+    assert c64.imag.dtype == np.float32

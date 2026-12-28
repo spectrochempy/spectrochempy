@@ -217,6 +217,7 @@ class NDComplexArray(NDArray):
         if ma.dtype in TYPE_FLOAT:
             new._data = ma
         elif ma.dtype in TYPE_COMPLEX:
+            new._dtype = None if ma.real.dtype == np.float64 else ma.real.dtype
             new._data = ma.real
         else:
             raise TypeError(f"dtype {ma.dtype!s} not recognized")
@@ -240,6 +241,7 @@ class NDComplexArray(NDArray):
         if ma.dtype in TYPE_FLOAT:
             new._data = np.zeros_like(ma.data)
         elif ma.dtype in TYPE_COMPLEX:
+            new._dtype = None if ma.imag.dtype == np.float64 else ma.imag.dtype
             new._data = ma.imag.data
         else:
             raise TypeError(f"dtype {ma.dtype!s} not recognized")

@@ -1145,6 +1145,12 @@ class NDMath:
         else:
             data = np.ma.sqrt(dataset.real**2 + dataset.imag**2)
 
+        if cls._dtype is not None and data.data.dtype != cls._dtype:
+            cls._dtype = (
+                None
+                if data.data.dtype == np.float64 or data.data.dtype in TYPE_COMPLEX
+                else data.data.dtype
+            )
         cls._data = data.data
         cls._mask = data.mask
 
@@ -1799,6 +1805,12 @@ class NDMath:
         """
         axis, dim = cls.get_axis(dim, allows_none=True)
         data = np.ma.cumsum(dataset, axis=axis, dtype=dtype)
+        if cls._dtype is not None and data.data.dtype != cls._dtype:
+            cls._dtype = (
+                None
+                if data.data.dtype == np.float64 or data.data.dtype in TYPE_COMPLEX
+                else data.data.dtype
+            )
         cls._data = data.data
         cls._mask = data.mask
         return cls
@@ -2029,8 +2041,8 @@ class NDMath:
         marginally faster than the functions that do set the array values.
 
         """
-        cls._data = np.empty_like(dataset, dtype)
         cls._dtype = np.dtype(dtype)
+        cls._data = np.empty_like(dataset, dtype)
 
         return cls
 
@@ -2338,8 +2350,8 @@ class NDMath:
         NDDataset: [float64] km (size: 6)
 
         """
-        cls._data = np.full_like(dataset, fill_value, dtype)
         cls._dtype = np.dtype(dtype)
+        cls._data = np.full_like(dataset, fill_value, dtype)
 
         return cls
 
@@ -2869,8 +2881,8 @@ class NDMath:
         NDDataset: [float64] J (shape: (y:2, x:3))
 
         """
-        cls._data = np.ones_like(dataset, dtype)
         cls._dtype = np.dtype(dtype)
+        cls._data = np.ones_like(dataset, dtype)
 
         return cls
 
@@ -3439,8 +3451,8 @@ class NDMath:
          [       0        0        0]], 'second')>
 
         """
-        cls._data = np.zeros_like(dataset, dtype)
         cls._dtype = np.dtype(dtype)
+        cls._data = np.zeros_like(dataset, dtype)
 
         return cls
 
@@ -4643,6 +4655,19 @@ class NDMath:
 
             new = NDDataset(new)
 
+        if (
+            new._dtype is not None
+            and isinstance(data, np.ndarray)
+            and data.dtype != new._dtype
+        ):
+            if (
+                data.dtype in TYPE_COMPLEX
+                or data.dtype == np.float64
+                or data.dtype == np.bool_
+            ):
+                new._dtype = None
+            else:
+                new._dtype = data.dtype
         new._data = cpy.deepcopy(data)
         if returntype == "Coord":
             if new._data.dtype.kind not in "iu":

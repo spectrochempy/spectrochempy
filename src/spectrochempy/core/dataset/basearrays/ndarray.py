@@ -1112,6 +1112,8 @@ class NDArray(tr.HasTraits):
             # No need to check the validity of the data
             # because the data must have been already
             # successfully initialized for the passed NDArray.data
+            if self._dtype is None and data._dtype is not None:
+                self._dtype = data._dtype
             for attr in self._attributes_():
                 try:
                     val = getattr(data, f"_{attr}")
@@ -1296,7 +1298,11 @@ class NDArray(tr.HasTraits):
             Typecode or data-type to which the array is cast.
 
         """
-        self._data = self._data.astype(dtype, **kwargs)
+        casted = self._data.astype(dtype, **kwargs)
+        self._dtype = (
+            None if casted.dtype == np.float64 and self._dtype is None else casted.dtype
+        )
+        self._data = casted
         return self
 
     def copy(self, deep=True, keepname=False, **kwargs):
@@ -1331,6 +1337,8 @@ class NDArray(tr.HasTraits):
         do_copy = cpy.deepcopy if deep else cpy.copy
 
         new = make_new_object(self)
+        if self._dtype is not None:
+            new._dtype = self._dtype
         for attr in self._attributes_():
             try:
                 source = getattr(self, f"_{attr}")

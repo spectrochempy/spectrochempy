@@ -52,6 +52,11 @@ Bug Fixes
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
   padded coordinate extensions are computed exactly (:pr:`2211`).
 
+- Copying, slicing, transposing, wrapping, or applying same-dtype arithmetic
+  to an ``NDDataset`` created with an explicit real ``dtype`` (such as
+  ``np.float32``, ``np.int32``, or ``np.longdouble``) now preserves that
+  ``dtype`` instead of recasting to ``float64`` (:issue:`2225`).
+
 - The ``Trilinear`` constraint of ``MCRALS`` projects every selected block
   when ``blocks`` is given without ``ComponentPresence``. Previously, blocks
   whose index was not lower than the number of selected blocks were silently
