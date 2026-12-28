@@ -80,8 +80,9 @@ def _vectors(dataset, names):
     order = item_axes + axes
     item_shape = tuple(dataset.shape[index] for index in item_axes)
     data = np.asarray(dataset.data)
-    # Keep extended precision (``longdouble``): converting it to float64 would
-    # turn finite values into infinities or zeros before the scaling.
+    # Keep the range of extended precision (``longdouble``): converting it to
+    # float64 would turn finite values into infinities or zeros before the
+    # scaling. Tolerances stay at the float64 level.
     dtype = np.result_type(data.dtype, np.float64) if data.dtype.kind == "f" else float
     values = np.transpose(data.astype(dtype, copy=False), order)
     mask = np.broadcast_to(np.asarray(dataset.mask, dtype=bool), dataset.shape)
@@ -185,7 +186,7 @@ def _centered(values, usable):
     mean = np.divide(
         values.sum(axis=-1, keepdims=True),
         count,
-        out=np.zeros(count.shape),
+        out=np.zeros(count.shape, dtype=values.dtype),
         where=count > 0,
     )
     return np.where(usable, values - mean, 0.0)
@@ -203,6 +204,8 @@ def _paired_cosine(a, b, valid, centered):
 
     Return the values, the zero-norm pairs and the pairs with non-finite values.
     """
+    dtype = np.result_type(a, b, np.float64)
+    a, b = a.astype(dtype, copy=False), b.astype(dtype, copy=False)
     finite = np.isfinite(a) & np.isfinite(b)
     nonfinite = np.any(valid & ~finite, axis=-1)
     usable = valid & finite
@@ -231,6 +234,20 @@ def _finish(values, zero, nonfinite):
     return values, zero, nonfinite
 
 
+def _exactly_constant(values, usable, centered):
+    """
+    Flag rows whose usable values are all zero (or all equal, if centered).
+
+    Such a row is zero (or constant) on any subset of its channels, so all its
+    pairs have a vector of zero norm; near-constancy is decided per pair.
+    """
+    if centered:
+        high = np.max(np.where(usable, values, -np.inf), axis=-1)
+        low = np.min(np.where(usable, values, np.inf), axis=-1)
+        return ~(high > low)
+    return ~np.any(usable & (values != 0), axis=-1)
+
+
 def _underflow_limit(*arrays):
     """
     Pairwise energy below which rounding may have lost the relative accuracy.
@@ -255,6 +272,8 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
     ``symmetric`` tells that ``b`` is ``a``, so that pairs recomputed exactly
     are computed once and mirrored.
     """
+    dtype = np.result_type(a, b, np.float64)
+    a, b = a.astype(dtype, copy=False), b.astype(dtype, copy=False)
     a_source, b_source = a, b
     a_bad = a_valid & ~np.isfinite(a)
     b_bad = b_valid & ~np.isfinite(b)
@@ -307,6 +326,12 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
                 # pairs with no common channel are exactly zero, not ill
                 ill &= (a_weight @ b_weight.T) > 0
                 zero &= ~ill
+            # rows exactly zero are zero on any common channels
+            exact = _exactly_constant(a, a_usable, centered)[:, np.newaxis]
+            exact = exact | _exactly_constant(b, b_usable, centered)[np.newaxis, :]
+            zero |= exact
+            ill &= ~exact
+            del exact
         else:
             # Pairwise centering on the channels common to each pair, from sums
             # around each vector's own mean. Whether a vector is constant is
@@ -325,6 +350,10 @@ def _all_cosine(a, a_valid, b, b_valid, centered, symmetric=False):
             )
             ill |= b_ill
             del b_ill
+            # rows exactly constant are constant on any common channels, so
+            # they are decided here and not recomputed pair by pair
+            zero |= _exactly_constant(a_source, a_usable, centered)[:, np.newaxis]
+            zero |= _exactly_constant(b_source, b_usable, centered)[np.newaxis, :]
             ill &= ~zero
             del count
             a_sum *= b_sum

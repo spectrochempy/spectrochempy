@@ -1111,3 +1111,44 @@ def test_extended_precision_values_are_kept(value):
     np.testing.assert_allclose(matrix.data, [[1.0, 0.8], [0.8, 1.0]], rtol=1e-12)
     np.testing.assert_allclose(paired.data, [0.8], rtol=1e-12)
     np.testing.assert_allclose(degrees.data, [0.0], atol=1e-6)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).max <= np.float64(np.finfo(float).max),
+    reason="longdouble has no wider range than float64 on this platform",
+)
+@pytest.mark.parametrize("swap", [False, True])
+def test_mixed_precision_pair_is_scaled_on_its_common_channels(swap):
+    x = scp.NDDataset(
+        np.array([[2.5, 3.5, 1.0, 0.0]], dtype=np.longdouble),
+        dtype=np.longdouble,
+        mask=[[False, False, False, True]],
+    )
+    y = scp.NDDataset(np.array([[2.5, 3.5, 1.5, 1.0e160]]) * 3e-162)
+    if swap:
+        x, y = y, x
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        matrix = cosine(x, y, pairs="all")
+        paired = cosine(x, y, pairs="paired")
+    np.testing.assert_allclose(matrix.data[0, 0], paired.data[0], atol=1e-12)
+    a, b = np.array([2.5, 3.5, 1.0]), np.array([2.5, 3.5, 1.5])
+    np.testing.assert_allclose(
+        paired.data[0], a @ b / np.linalg.norm(a) / np.linalg.norm(b), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("centered", [False, True])
+def test_exactly_constant_rows_are_not_recomputed_pair_by_pair(monkeypatch, centered):
+    calls = _recompute_counter(monkeypatch)
+    rng = np.random.default_rng(12)
+    data = rng.normal(size=(8, 20))
+    data[2] = 0.0
+    data[5] = 3.0 if centered else 0.0
+    mask = rng.random(data.shape) < 0.2
+    with pytest.warns(RuntimeWarning, match="zero norm"):
+        result = cosine(scp.NDDataset(data, mask=mask), centered=centered)
+    assert np.all(np.isnan(result.data[[2, 5], :]))
+    assert np.all(np.isnan(result.data[:, [2, 5]]))
+    assert not np.any(np.isnan(np.delete(np.delete(result.data, [2, 5], 0), [2, 5], 1)))
+    assert sum(calls) == 0
