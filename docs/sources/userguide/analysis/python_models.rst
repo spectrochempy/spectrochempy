@@ -485,7 +485,9 @@ near-bound exclusion, a local sensitivity check compares physical Jacobians at
 multiple representable step sizes with the retained solver Jacobian, using
 feasible one-sided probes when needed. The comparison retains differences in
 column magnitude so that disagreement remains visible in joint parameter
-directions where correlated responses nearly cancel.
+directions where correlated responses nearly cancel. If the joint check fails
+at the initial scales, it can retry with larger feasible probes within the same
+evaluation budget.
 When covariance is otherwise eligible but the comparison cannot establish stable
 first-order sensitivity, covariance and
 derived uncertainty are unavailable with

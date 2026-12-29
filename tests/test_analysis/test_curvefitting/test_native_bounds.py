@@ -441,6 +441,30 @@ def test_native_covariance_directions_are_stable_after_roundoff_near_zero():
     assert 0 < evaluations <= 48 * values.size
 
 
+def test_native_covariance_widens_probes_for_bounded_weak_joint_direction():
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    separation = 5e-6
+    q0 = 2e-8
+
+    def curve(x, p=0.0, q=q0):
+        return (p + q - q0) * dominant + separation * (q - q0) * independent
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(q=scp.Parameter(q0, min=0.0))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert 8 < result.diagnostics["covariance_probe_evaluations"] <= 2 * 48
+    expected_q_variance = result.rss / (2 * separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
+
+
 @pytest.mark.parametrize("power", [1, 3])
 def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
     spacing = np.spacing(1.0)

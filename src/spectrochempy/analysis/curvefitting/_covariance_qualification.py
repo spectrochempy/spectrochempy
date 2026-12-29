@@ -64,8 +64,11 @@ def _native_covariance_resolved(
         coarse = np.empty_like(jacobian)
         fine = np.empty_like(jacobian)
         epsilon = np.finfo(float).eps
-        for index, value in enumerate(values):
-            value = float(value)
+        accepted_steps = np.zeros(values.size)
+        attempts = np.zeros(values.size, dtype=int)
+
+        def probe_column(index, *, widen=False):
+            value = float(values[index])
             lower, upper = map(float, bounds[index])
             if not lower < value < upper:
                 return False
@@ -89,9 +92,12 @@ def _native_covariance_resolved(
             step = min(step, limit)
             if not np.isfinite(step) or step <= 0:
                 return False
-            attempts = 0
+            if widen:
+                if max_step <= accepted_steps[index] or attempts[index] >= 12:
+                    return True
+                step = max_step
             while True:
-                attempts += 1
+                attempts[index] += 1
                 estimates = []
                 stencils = []
                 signal = np.inf
@@ -204,27 +210,42 @@ def _native_covariance_resolved(
                     visible = bool(peak > 0 and disagreement < tolerance * peak)
                 if visible:
                     break
-                if step >= max_step or attempts == 12:
+                if step >= max_step or attempts[index] == 12:
                     return False
-                step = max_step if attempts == 11 else min(8.0 * step, max_step)
+                step = max_step if attempts[index] == 11 else min(8.0 * step, max_step)
+            accepted_steps[index] = step
             coarse[:, index], fine[:, index] = estimates
-        if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
-            return False
-        scale = np.max(np.abs(fine), axis=0)
-        if np.any(scale == 0):
-            return False
-        normalized = fine / scale
-        _, singular, right = np.linalg.svd(normalized, full_matrices=False)
-        if singular.size < values.size or singular[-1] <= singular[0] * np.sqrt(
-            epsilon
-        ):
+            return True
+
+        if not all(probe_column(index) for index in range(values.size)):
             return False
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             physical_jacobian = jacobian / derivatives
-            for candidate in (coarse, physical_jacobian):
-                error = ((candidate - fine) / scale) @ right.T / singular
-                if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
-                    return False
-        return True
+        if _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon):
+            return True
+        previous_steps = accepted_steps.copy()
+        if not all(probe_column(index, widen=True) for index in range(values.size)):
+            return False
+        return bool(
+            np.any(accepted_steps != previous_steps)
+            and _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon)
+        )
     except Exception:
         return False
+
+
+def _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon):
+    if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
+        return False
+    scale = np.max(np.abs(fine), axis=0)
+    if np.any(scale == 0):
+        return False
+    _, singular, right = np.linalg.svd(fine / scale, full_matrices=False)
+    if singular.size < fine.shape[1] or singular[-1] <= singular[0] * np.sqrt(epsilon):
+        return False
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        for candidate in (coarse, physical_jacobian):
+            error = ((candidate - fine) / scale) @ right.T / singular
+            if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
+                return False
+    return True
