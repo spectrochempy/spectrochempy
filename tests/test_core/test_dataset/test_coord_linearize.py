@@ -482,6 +482,16 @@ def test_absorbance_conversion_does_not_negate_unsigned_samples_in_place(roundin
     np.testing.assert_array_equal(converted.data, np.zeros(3))
 
 
+@pytest.mark.parametrize(("source", "target"), [("mW", "dBm"), ("", "decibel")])
+def test_logarithmic_conversion_reclassifies_integer_axis(source, target):
+    coord = Coord([1, 3, 10], units=source, rounding=False)
+
+    converted = coord.to(target)
+
+    assert not converted.linear
+    np.testing.assert_allclose(converted.data, 10 * np.log10([1, 3, 10]))
+
+
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
     dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
 

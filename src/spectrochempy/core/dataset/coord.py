@@ -58,6 +58,14 @@ def _round_linear_data_for_display(data, sigdigits):
     return np.around(data, decimals)
 
 
+def _has_logarithmic_units(*units):
+    return any(
+        unit._REGISTRY._units[name].converter.is_logarithmic
+        for unit in units
+        for name in unit._units
+    )
+
+
 # ======================================================================================
 # Coord
 # ======================================================================================
@@ -531,7 +539,11 @@ class Coord(NDMath, NDArray):
         photometric = same_dimension and (
             (f"{self.units:P}" == "absorbance") != (f"{new.units:P}" == "absorbance")
         )
-        affine_conversion = same_dimension and not photometric
+        affine_conversion = (
+            same_dimension
+            and not photometric
+            and not _has_logarithmic_units(self.units, new.units)
+        )
         collapsed_samples = (
             integral_samples
             and affine_conversion
@@ -1100,6 +1112,7 @@ class Coord(NDMath, NDArray):
             and units is not None
             and oldunits.dimensionality == units.dimensionality
             and oldunits.dimensionality != "[temperature]"
+            and not _has_logarithmic_units(oldunits, units)
         ):
             udata = (samples.astype(object) * oldunits).to(units)
             magnitudes = udata.m
