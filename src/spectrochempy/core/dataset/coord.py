@@ -497,9 +497,9 @@ class Coord(NDMath, NDArray):
         )
         if (
             not source_uniform
-            and integer_provenance
             and self.has_data
             and self.size >= 3
+            and (self.dtype.kind in "iu" or self._has_integral_float_samples())
         ):
             intervals = np.diff(
                 self._data.astype(object if self.dtype.kind in "iu" else np.int64)

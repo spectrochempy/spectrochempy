@@ -398,6 +398,19 @@ def test_spectroscopy_conversion_reclassifies_integer_axis(rounding, inplace):
     assert coord.spacing.magnitude == pytest.approx(-25000 / 3, rel=1e-4)
 
 
+@pytest.mark.parametrize(("units", "scale"), [("s", 1), ("ms", 1000)])
+def test_conversion_keeps_fractionally_edited_integer_grid_irregular(units, scale):
+    coord = Coord([0, 10001, 20002], units="s", rounding=False)
+    coord[1] = 10001.25
+
+    converted = coord.to(units)
+
+    assert not converted.linear
+    np.testing.assert_array_equal(
+        converted.data, np.array([0, 10001.25, 20002]) * scale
+    )
+
+
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
     dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
 
