@@ -472,6 +472,16 @@ def test_unit_conversion_of_large_unsigned_samples_does_not_wrap(rounding):
     np.testing.assert_allclose(converted.data, expected)
 
 
+@pytest.mark.parametrize("rounding", [False, True])
+def test_absorbance_conversion_does_not_negate_unsigned_samples_in_place(rounding):
+    values = np.arange(2**53 - 2, 2**53 + 1, dtype=np.uint64)
+    coord = Coord(values, units="absorbance", rounding=rounding)
+
+    converted = coord.to("absolute_transmittance")
+
+    np.testing.assert_array_equal(converted.data, np.zeros(3))
+
+
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
     dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
 

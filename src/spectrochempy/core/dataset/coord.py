@@ -1101,7 +1101,7 @@ class Coord(NDMath, NDArray):
             and oldunits.dimensionality == units.dimensionality
             and oldunits.dimensionality != "[temperature]"
         ):
-            udata = Quantity(samples.astype(object), oldunits).to(units)
+            udata = (samples.astype(object) * oldunits).to(units)
             magnitudes = udata.m
             limits = np.iinfo(samples.dtype)
             if all(
