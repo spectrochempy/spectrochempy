@@ -1706,12 +1706,15 @@ class ModelProfile(Constraint):
 
     Check the parameters of an iterative model with a tighter inner tolerance
     before interpreting them. With a loose tolerance, an inner search can
-    return its starting parameters. The modelled profiles then do not change,
-    but the other profiles still can. When the model sets all profiles of its
-    side, as in the METING9 example of the
-    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>`, the whole fit
-    can stop changing. The residual change and the profile change are then
-    exactly zero, and :class:`~spectrochempy.MCRALS` stops as converged if
+    return its starting parameters. A model whose output depends only on its
+    fitted parameters, such as the kinetic model of the METING9 example in the
+    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>`, then returns
+    the same profiles; a model whose output also depends on the current
+    profile, for instance by adding a fixed offset to it, can still change
+    them. When such an unchanged output sets all profiles of its side,
+    as in that example, the whole fit can stop changing. The residual change
+    and the profile change are then exactly zero, and
+    :class:`~spectrochempy.MCRALS` stops as converged if
     ``tol_residual_change`` or ``tol_profile_change`` is enabled. Once the
     inner tolerance is tight, also tighten ``tol_residual_change``: the
     parameters can keep changing slowly.
@@ -1721,9 +1724,9 @@ class ModelProfile(Constraint):
     :attr:`~spectrochempy.MCRALS.extraOutputGetConc` or
     :attr:`~spectrochempy.MCRALS.extraOutputGetSpec`, which keep this value
     for the returned iteration when the model returns a fresh value at each
-    call. Objects that the model updates in place, such as the parameter
-    dictionary in ``model_args`` and the
-    :class:`~spectrochempy.ActionMassKinetics` object, hold the last iteration
+    call, without reusing any object it contains. Objects that the model
+    updates in place, such as the parameter dictionary in ``model_args`` and
+    the :class:`~spectrochempy.ActionMassKinetics` object, hold the last iteration
     performed instead. The two can differ when MCR-ALS stops without
     converging and returns an earlier iteration.
     New arguments returned as a second value are used for the next iteration,
