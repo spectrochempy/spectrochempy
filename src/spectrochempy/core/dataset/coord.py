@@ -1099,6 +1099,7 @@ class Coord(NDMath, NDArray):
             samples.dtype.kind in "iu"
             and units is not None
             and oldunits.dimensionality == units.dimensionality
+            and oldunits.dimensionality != "[temperature]"
         ):
             udata = Quantity(samples.astype(object), oldunits).to(units)
             magnitudes = udata.m
