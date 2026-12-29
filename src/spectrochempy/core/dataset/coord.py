@@ -306,6 +306,7 @@ class Coord(NDMath, NDArray):
                 return data.copy()
             if data.dtype.kind in "iu":
                 return data.copy() if self.linear or data.size < 3 else data
+            samples = data
             if self.linear or data.size < 3:
                 data = _round_linear_data_for_display(data, self.sigdigits)
             elif data.dtype.kind == "f":
@@ -321,6 +322,9 @@ class Coord(NDMath, NDArray):
                     ],
                     dtype=data.dtype,
                 ).reshape(data.shape)
+            if self._integer_float_grid is not None and samples.dtype.kind == "f":
+                integral = (np.abs(samples) <= 2**53) & (samples == np.trunc(samples))
+                data[integral] = samples[integral]
         return data
 
     def _set_data(self, data):
@@ -337,12 +341,12 @@ class Coord(NDMath, NDArray):
                 )
             )
         ):
-            dtype = self._dtype
-            if dtype is None:
-                inferred = np.asarray(data)
-                if inferred.dtype.kind not in ("f", "O"):
-                    data = inferred
-                else:
+            inferred = np.asarray(data)
+            if inferred.dtype.kind not in ("f", "O"):
+                data = inferred
+            else:
+                dtype = self._dtype
+                if dtype is None:
                     low, high = min(map(int, data)), max(map(int, data))
                     signed = np.iinfo(np.int64)
                     if signed.min <= low <= high <= signed.max:
@@ -353,8 +357,8 @@ class Coord(NDMath, NDArray):
                         raise ValueError(
                             "Integer coordinates do not fit in a native dtype."
                         )
-            if dtype is not None and dtype.kind in "iu":
-                data = np.asarray(data, dtype=dtype)
+                if dtype.kind in "iu":
+                    data = np.asarray(data, dtype=dtype)
         super()._set_data(data)
 
     @data.setter

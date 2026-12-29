@@ -778,6 +778,14 @@ def test_explicit_integer_dtype_keeps_inplace_casting_rules():
     np.testing.assert_array_equal(coord.data, np.array([1, 2, 3]), strict=True)
 
 
+def test_explicit_integer_dtype_casts_sequence_like_array():
+    values = [254, 255, 256]
+    coord = Coord(values, dtype=np.uint8, rounding=False)
+    reference = Coord(np.array(values), dtype=np.uint8, rounding=False)
+
+    np.testing.assert_array_equal(coord.data, reference.data, strict=True)
+
+
 def test_descending_unsigned_coord_locates_nearest_point():
     coord = Coord([6, 3, 0], dtype=np.uint8)
 

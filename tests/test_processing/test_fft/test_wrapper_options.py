@@ -644,6 +644,18 @@ def test_slice_excluding_edited_point_recovers_exact_padding(rounding):
     )
 
 
+def test_fractional_edit_keeps_other_integer_samples_exact_when_sliced():
+    values = 2**49 - 40013 + 10001 * np.arange(5, dtype=np.int64)
+    coord = Coord(values)
+    coord[0] = 0.5
+
+    np.testing.assert_array_equal(coord.data[1:], values[1:])
+    dataset = NDDataset(np.ones(4), coordset=[coord[1:]])
+
+    np.testing.assert_array_equal(dataset.x.data, values[1:])
+    assert dataset.x.spacing == 10001
+
+
 def test_fractional_edit_uses_historical_float_tolerance_on_reconstruction():
     coord = Coord([0, 1, 2])
     coord[1] = 1.0006
