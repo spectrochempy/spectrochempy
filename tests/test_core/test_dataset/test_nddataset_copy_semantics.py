@@ -694,3 +694,38 @@ def test_datetime_coord_timedelta_arithmetic_preserves_dtype():
         inpl.data,
         np.array(["2026-01-02", "2026-01-03"], dtype="datetime64[D]"),
     )
+
+
+def test_butterworth_filter_preserves_longdouble_range():
+    """Butterworth filtering preserves longdouble input without double-precision narrowing."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    values = np.arange(20, dtype=np.longdouble) * np.longdouble("1e400")
+    dataset = NDDataset(values, dtype=np.longdouble)
+    dataset.set_coordset(x=Coord(np.arange(20, dtype=np.float64), units="s"))
+
+    result = scp.Filter(method="butterworth", cutoff=0.1)(dataset)
+
+    assert result.dtype == np.longdouble
+    assert result.shape == dataset.shape
+    assert np.all(np.isfinite(result.data))
+
+
+@pytest.mark.parametrize("complex_dtype", ["complex64", "complex128"])
+def test_real_reassignment_after_astype_complex_preserves_real_values(complex_dtype):
+    """Assigning real data after astype(complex) stores real values instead of interleaving."""
+    d_even = NDDataset([0, 1, 2, 3]).astype(complex_dtype)
+    assert d_even.dtype == np.dtype(complex_dtype)
+    assert d_even.copy().dtype == np.dtype(complex_dtype)
+
+    d_even.data = np.arange(4, dtype=float)
+    assert d_even.shape == (4,)
+    assert d_even.dtype == np.float64
+    assert_array_equal(d_even.data, np.arange(4, dtype=float))
+
+    d_odd = NDDataset([0, 1, 2, 3]).astype(complex_dtype)
+    d_odd.data = np.arange(3, dtype=float)
+    assert d_odd.shape == (3,)
+    assert d_odd.dtype == np.float64
+    assert_array_equal(d_odd.data, np.arange(3, dtype=float))

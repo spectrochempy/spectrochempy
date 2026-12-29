@@ -29,6 +29,7 @@ from spectrochempy.utils.constants import DEFAULT_DIM_NAME
 from spectrochempy.utils.constants import INPLACE
 from spectrochempy.utils.constants import MASKED
 from spectrochempy.utils.constants import NOMASK
+from spectrochempy.utils.constants import TYPE_COMPLEX
 from spectrochempy.utils.constants import TYPE_FLOAT
 from spectrochempy.utils.constants import TYPE_INTEGER
 from spectrochempy.utils.constants import MaskedConstant
@@ -1323,7 +1324,11 @@ class NDArray(tr.HasTraits):
 
         """
         casted = self._data.astype(dtype, **kwargs)
-        self._dtype = None if casted.dtype == np.float64 else casted.dtype
+        self._dtype = (
+            None
+            if casted.dtype == np.float64 or casted.dtype in TYPE_COMPLEX
+            else casted.dtype
+        )
         self._data = casted
         return self
 

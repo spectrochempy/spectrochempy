@@ -697,7 +697,6 @@ and ‘nearest’.
             )
 
         parameters.update(padtype="odd", padlen=padlen)
-        data = self._coerce_scipy_input(data)
         return (
             scipy.signal.sosfiltfilt(sos, data, axis=axis, padlen=padlen),
             parameters,
