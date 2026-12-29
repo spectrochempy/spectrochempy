@@ -19,6 +19,21 @@ New Features
 ~~~~~~~~~~~~
 .. Add here new public features (do not delete this comment)
 
+- ``scp.cosine_similarity`` and ``scp.vector_angle`` compare vectors taken
+  from datasets (spectra, profiles, or whole cycles with a tuple ``dim``):
+  every item against every item, item by item between two datasets, each item
+  against a single reference spectrum, or each item against the next one.
+  They return the cosine (Tucker's congruence coefficient) or the angle
+  (spectral angle mapper), optionally ignoring the sign (``absolute=True``),
+  as a Pearson correlation (``centered=True``), or summarized as one value
+  (``reduce``). Masked channels are excluded (:pr:`2224`).
+
+- The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
+  block's concentration profile may then differ from the common shape by one
+  additive constant per block and component, for example when an amplitude
+  drift between blocks is referred to a common reference spectrum
+  (:pr:`2220`).
+
 - Native least-squares fitting supports an opt-in bounded restart after an
   all-zero Jacobian, with one shared evaluation budget for both fits and
   the restart-selection probes (:pr:`2206`).
@@ -33,6 +48,30 @@ Bug Fixes
 - Integer coordinate axes keep exact values through rounding, unsigned
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
   padded coordinate extensions are computed exactly (:pr:`2211`).
+
+- The ``Trilinear`` constraint of ``MCRALS`` projects every selected block
+  when ``blocks`` is given without ``ComponentPresence``. Previously, blocks
+  whose index was not lower than the number of selected blocks were silently
+  left out, so that, for example, ``blocks=[2, 3]`` constrained nothing
+  (:pr:`2221`).
+
+- Decimal rounding precision is calculated exactly for signed NumPy integers
+  near powers of ten (:pr:`2219`).
+
+- The next power of two is calculated exactly for positive integer inputs,
+  including large NumPy integers (:pr:`2217`).
+
+- Rounding precision calculations handle the minimum values of signed NumPy
+  integer types without overflow (:pr:`2216`).
+
+- Large signed integer coordinates with unequal spacings remain non-linear
+  when a rounded floating-point grid coincides with their values. In-place
+  edits to a regular signed integer axis retain exact spacing even when its
+  intervals exceed the integer dtype (:pr:`2214`).
+
+- Native fitting reports an unsuccessful step-size stop at an initial bound
+  when a local inward probe finds a lower residual. An opt-in bounded restart
+  can retry from a better point along that coordinate (:pr:`2212`).
 
 - Native fitting scales its step-size tolerance for large offsets on bounded
   coordinates that cannot be recentered, avoiding premature stops in mixed

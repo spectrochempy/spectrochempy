@@ -755,11 +755,17 @@ Wider probes may still help resolve the derivative. The final parameters and
 residual are retained, and physical stationarity and covariance are unavailable
 for this stop.
 
+For a start exactly on a bound, the solver can stop on step size without
+leaving its initial interior iterate. If an inward probe from the initial
+Jacobian stencil reduces the RSS beyond roundoff, SpectroChemPy reports
+``success=False`` and ``termination_policy='initial_bound_descent'``.
+
 Set ``native_restart=True`` together with ``bounds_mode='native'`` to allow a
 single retry after any of these failures. Up to eight candidate points
 are tried by moving one free coordinate within its finite solver bounds at a
-time, by 5% or 50% of its interval. After a partial-Jacobian stop, candidates
-must move a coordinate where a probe found descent and reduce the RSS.
+time, by 5% or 50% of its interval. After a partial-Jacobian or initial-bound
+descent stop, candidates must move a coordinate where a probe found descent
+and reduce the RSS.
 After an entirely zero Jacobian, a candidate with the same RSS is eligible
 if local differences detect a finite, nonzero Jacobian column.
 Selection skips candidate evaluations outside the numerical

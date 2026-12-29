@@ -29,6 +29,10 @@ def get_n_decimals(n, sigdigits=3):
         return sigdigits - 1
 
     try:
+        if isinstance(n, np.signedinteger):
+            if not isinstance(n, np.timedelta64):
+                return sigdigits - len(str(abs(int(n))))
+            n = int(n)
         n_decimals = sigdigits - int(np.floor(np.log10(abs(n)))) - 1
     except OverflowError:
         n_decimals = 2
@@ -105,4 +109,10 @@ def largest_power_of_2(value):
     pw : int
         Power of 2.
     """
+    if (
+        not isinstance(value, np.timedelta64)
+        and isinstance(value, (int, np.integer))
+        and value > 0
+    ):
+        return 1 << (int(value) - 1).bit_length()
     return int(pow(2, np.ceil(np.log(value) / np.log(2))))

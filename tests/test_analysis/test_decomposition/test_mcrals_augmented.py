@@ -14,6 +14,7 @@ These tests cover:
   5. ComponentPresence constraint
   6. Block area quantification
   7. Trilinear constraint and _project_rank_one_profiles
+  7b. Trilinear constraint with one offset per block (offset=True)
   8. Backward compatibility with simple 2D data
 """
 
@@ -23,6 +24,9 @@ import pytest
 from spectrochempy.analysis import constraints as mc
 from spectrochempy.analysis.decomposition.mcrals import MCRALS
 from spectrochempy.analysis.decomposition.mcrals import _AugmentedStructure
+from spectrochempy.analysis.decomposition.mcrals import (
+    _project_rank_one_offset_profiles,
+)
 from spectrochempy.analysis.decomposition.mcrals import _project_rank_one_profiles
 from spectrochempy.core.dataset.nddataset import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
@@ -673,6 +677,26 @@ class TestTrilinearConstraint:
         with pytest.raises(ValueError, match="requires at least 2 blocks"):
             mcr.fit([X1, X2], C0, augmentation="vertical")
 
+    @pytest.mark.parametrize("blocks", [[2, 3], [1, 3], [0, 3]])
+    @pytest.mark.parametrize("offset", [False, True])
+    def test_selected_blocks_are_projected(self, rng, blocks, offset):
+        """Every selected block is projected, whatever its index."""
+        n_points, n_blocks = 25, 4
+        St = rng.normal(size=(1, 12))
+        C_blocks = [rng.normal(size=(n_points, 1)) for _ in range(n_blocks)]
+        X_blocks = [Cb @ St for Cb in C_blocks]
+        mcr = MCRALS(
+            constraints=[mc.Trilinear("C", blocks=blocks, offset=offset)],
+            tol_residual_change=1e-12,
+            max_iter=1,
+        )
+        mcr.fit(X_blocks, np.vstack(C_blocks), augmentation="vertical")
+        profiles = np.column_stack([mcr.C_blocks[k][:, 0] for k in blocks])
+        if offset:
+            profiles = profiles - profiles.mean(axis=0)
+        s = np.linalg.svd(profiles, compute_uv=False)
+        assert s[1] < 1e-10 * s[0]
+
     def test_requires_augmented_data(self, rng):
         """Trilinear should fail on non-augmented data."""
         X = np.abs(rng.normal(size=(10, 5)))
@@ -683,6 +707,219 @@ class TestTrilinearConstraint:
         )
         with pytest.raises(ValueError, match="requires augmented data"):
             mcr.fit(X, C0)
+
+
+# ======================================================================
+# Tests for Trilinear constraint with one offset per block
+# ======================================================================
+
+
+def _offset_trilinear_blocks(rng, n_points=40, n_blocks=6, n_wl=25):
+    """Blocks whose profiles are m_kr * g_r + c_kr (two signed components)."""
+    t = np.linspace(0.0, 1.0, n_points)
+    shapes = np.column_stack(
+        [np.exp(-(((t - 0.3) / 0.1) ** 2)), np.sin(2.0 * np.pi * t)]
+    )
+    amplitudes = np.column_stack(
+        [np.linspace(1.0, 0.6, n_blocks), np.linspace(0.8, 1.2, n_blocks)]
+    )
+    offsets = np.column_stack(
+        [np.linspace(0.0, 0.3, n_blocks), np.linspace(0.1, -0.2, n_blocks)]
+    )
+    St = rng.normal(size=(2, n_wl))
+    C_blocks = [shapes * amplitudes[k] + offsets[k] for k in range(n_blocks)]
+    X_blocks = [Cb @ St for Cb in C_blocks]
+    return X_blocks, C_blocks, St
+
+
+def _relative_lack_of_fit(mcr, X_blocks):
+    X = np.vstack(X_blocks)
+    Xhat = np.asarray(mcr.C.data) @ np.asarray(mcr.St.data)
+    return np.linalg.norm(X - Xhat) / np.linalg.norm(X)
+
+
+class TestTrilinearOffset:
+    def test_default_is_strict(self):
+        c = mc.Trilinear("C")
+        assert c.offset is False
+        assert "offset=False" in repr(c)
+
+    def test_offset_parameter(self):
+        c = mc.Trilinear("C", offset=True)
+        assert c.offset is True
+        assert repr(c) == (
+            "Trilinear(profile='C', components=None, blocks=None, "
+            "synchronization='none', offset=True)"
+        )
+        assert c != mc.Trilinear("C")
+        assert c == mc.Trilinear("C", offset=True)
+
+    @pytest.mark.parametrize("value", [1, "yes", None])
+    def test_offset_must_be_boolean(self, value):
+        with pytest.raises(TypeError, match="offset must be a boolean"):
+            mc.Trilinear("C", offset=value)
+
+    def test_projection_exact_on_offset_profiles(self, rng):
+        g = rng.normal(size=30)
+        m = np.array([1.0, -0.5, 2.0, 0.7])
+        c = np.array([0.3, -1.0, 0.0, 2.5])
+        profiles = np.outer(g, m) + c
+        rec, ampl, offs = _project_rank_one_offset_profiles(profiles)
+        np.testing.assert_allclose(rec, profiles, atol=1e-12)
+        np.testing.assert_allclose(offs, profiles.mean(axis=0))
+        g0 = g - g.mean()
+        ratio = ampl / m
+        np.testing.assert_allclose(ratio, ratio[0])
+        np.testing.assert_allclose(np.abs(ratio[0]), np.linalg.norm(g0), rtol=1e-12)
+
+    def test_projection_is_least_squares(self, rng):
+        profiles = rng.normal(size=(25, 5))
+        rec, ampl, offs = _project_rank_one_offset_profiles(profiles)
+        # idempotent
+        rec2, _, _ = _project_rank_one_offset_profiles(rec)
+        np.testing.assert_allclose(rec2, rec, atol=1e-12)
+        # centred remainder is rank 1 and offsets are the column means
+        centred = rec - offs
+        np.testing.assert_allclose(centred.mean(axis=0), 0.0, atol=1e-12)
+        s = np.linalg.svd(centred, compute_uv=False)
+        assert s[1] < 1e-10 * s[0]
+        # residual orthogonal to the model set: no better than strict rank 1
+        strict, _ = _project_rank_one_profiles(profiles)
+        assert np.linalg.norm(profiles - rec) <= np.linalg.norm(profiles - strict)
+        res = profiles - rec
+        np.testing.assert_allclose(res.sum(axis=0), 0.0, atol=1e-10)
+
+    def test_offset_false_unchanged(self, rng):
+        X_blocks, C_blocks, _ = _offset_trilinear_blocks(rng)
+        C0 = np.vstack(C_blocks) + 0.05 * rng.normal(size=(240, 2))
+        kwargs = {"tol_residual_change": 1e-12, "max_iter": 20}
+        mcr_default = MCRALS(constraints=[mc.Trilinear("C")], **kwargs)
+        mcr_default.fit(X_blocks, C0.copy(), augmentation="vertical")
+        mcr_false = MCRALS(constraints=[mc.Trilinear("C", offset=False)], **kwargs)
+        mcr_false.fit(X_blocks, C0.copy(), augmentation="vertical")
+        np.testing.assert_array_equal(
+            np.asarray(mcr_default.C.data), np.asarray(mcr_false.C.data)
+        )
+
+    def test_fit_recovers_offset_trilinear_data(self, rng):
+        X_blocks, C_blocks, _ = _offset_trilinear_blocks(rng)
+        n_blocks = len(X_blocks)
+        C0 = np.vstack(C_blocks) + 0.05 * rng.normal(size=(240, 2))
+
+        strict = MCRALS(
+            constraints=[mc.Trilinear("C")], tol_residual_change=1e-15, max_iter=500
+        )
+        strict.fit(X_blocks, C0.copy(), augmentation="vertical")
+        mcr = MCRALS(
+            constraints=[mc.Trilinear("C", offset=True)],
+            tol_residual_change=1e-15,
+            max_iter=500,
+        )
+        mcr.fit(X_blocks, C0.copy(), augmentation="vertical")
+
+        assert _relative_lack_of_fit(mcr, X_blocks) < 1e-6
+        assert _relative_lack_of_fit(strict, X_blocks) > 1e-3
+
+        # each component: centred block profiles share one shape
+        C = np.asarray(mcr.C.data)
+        for comp in range(2):
+            profiles = C[:, comp].reshape(n_blocks, -1).T
+            centred = profiles - profiles.mean(axis=0)
+            s = np.linalg.svd(centred, compute_uv=False)
+            assert s[1] < 1e-8 * s[0]
+
+        # recovered profiles match the true ones up to one scale per component
+        C_true = np.vstack(C_blocks)
+        for comp in range(2):
+            corr = np.corrcoef(C[:, comp], C_true[:, comp])[0, 1]
+            assert abs(corr) > 1 - 1e-8
+
+    def test_amplitude_drift_in_difference_data(self, rng):
+        """
+        A drifting amplitude, referred to the mean first spectrum, is exact
+        with offset=True and not with strict trilinearity.
+        """
+        n_points, n_blocks = 30, 8
+        t = np.linspace(0.0, 1.0, n_points)
+        x = 1.2 - np.exp(-t / 0.2)
+        s = rng.normal(size=(1, 40))
+        m = np.exp(-np.arange(n_blocks) / 5.0)
+        A = [np.outer(m[k] * x, s) for k in range(n_blocks)]
+        ref = np.mean([a[0] for a in A], axis=0)
+        X_blocks = [a - ref for a in A]
+        C0 = np.vstack([(m[k] * x - m.mean() * x[0])[:, None] for k in range(n_blocks)])
+        C0 = C0 + 0.01 * rng.normal(size=C0.shape)
+        lof = {}
+        for offset in (False, True):
+            mcr = MCRALS(
+                constraints=[mc.Trilinear("C", offset=offset)],
+                tol_residual_change=1e-15,
+                max_iter=200,
+            )
+            mcr.fit(X_blocks, C0.copy(), augmentation="vertical")
+            lof[offset] = _relative_lack_of_fit(mcr, X_blocks)
+        assert lof[True] < 1e-8
+        assert lof[False] > 1e-3
+
+    def test_offset_respects_presence(self, rng):
+        """Absent blocks stay zero; active blocks follow the offset model."""
+        X_blocks, C_blocks, St = _offset_trilinear_blocks(rng, n_blocks=4)
+        C_blocks[1] = C_blocks[1].copy()
+        C_blocks[1][:, 0] = 0.0
+        X_blocks[1] = C_blocks[1] @ St
+        n_points = C_blocks[0].shape[0]
+        C0 = np.vstack(C_blocks) + 0.05 * rng.normal(size=(4 * n_points, 2))
+        presence = [[True, True], [False, True], [True, True], [True, True]]
+        mcr = MCRALS(
+            constraints=[
+                mc.ComponentPresence("C", presence=presence),
+                mc.Trilinear("C", offset=True),
+            ],
+            tol_residual_change=1e-15,
+            max_iter=500,
+        )
+        mcr.fit(X_blocks, C0, augmentation="vertical")
+        Cb = mcr.C_blocks
+        assert np.all(Cb[1][:, 0] == 0.0)
+        active = np.column_stack([Cb[k][:, 0] for k in (0, 2, 3)])
+        s = np.linalg.svd(active - active.mean(axis=0), compute_uv=False)
+        assert s[1] < 1e-8 * s[0]
+        assert _relative_lack_of_fit(mcr, X_blocks) < 1e-6
+
+    def test_offset_respects_selected_blocks(self, rng):
+        """Only the selected blocks are projected on the offset model."""
+        X_blocks, C_blocks, _ = _offset_trilinear_blocks(rng, n_blocks=4)
+        n_points = C_blocks[0].shape[0]
+        C0 = np.vstack(C_blocks) + 0.05 * rng.normal(size=(4 * n_points, 2))
+        mcr = MCRALS(
+            constraints=[mc.Trilinear("C", blocks=[0, 1], offset=True)],
+            tol_residual_change=1e-12,
+            max_iter=1,
+        )
+        mcr.fit(X_blocks, C0, augmentation="vertical")
+        Cb = mcr.C_blocks
+        for comp in range(2):
+            for blocks, constrained in (((0, 1), True), ((0, 1, 2, 3), False)):
+                profiles = np.column_stack([Cb[k][:, comp] for k in blocks])
+                centred = profiles - profiles.mean(axis=0)
+                s = np.linalg.svd(centred, compute_uv=False)
+                assert bool(s[1] < 1e-10 * s[0]) is constrained
+
+    def test_offset_respects_selected_components(self, rng):
+        X_blocks, C_blocks, _ = _offset_trilinear_blocks(rng)
+        n_blocks = len(X_blocks)
+        C0 = np.vstack(C_blocks) + 0.05 * rng.normal(size=(240, 2))
+        mcr = MCRALS(
+            constraints=[mc.Trilinear("C", components=[0], offset=True)],
+            tol_residual_change=1e-12,
+            max_iter=1,
+        )
+        mcr.fit(X_blocks, C0, augmentation="vertical")
+        C = np.asarray(mcr.C.data)
+        for comp, constrained in ((0, True), (1, False)):
+            profiles = C[:, comp].reshape(n_blocks, -1).T
+            s = np.linalg.svd(profiles - profiles.mean(axis=0), compute_uv=False)
+            assert bool(s[1] < 1e-10 * s[0]) is constrained
 
 
 # ======================================================================

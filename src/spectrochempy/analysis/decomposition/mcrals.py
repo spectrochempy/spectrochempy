@@ -581,17 +581,22 @@ class _TrilinearConstraint(_Constraint):
 
     If ``_ComponentPresenceConstraint`` is also active, blocks where the
     component is marked absent are excluded from the projection.
+
+    With ``offset=True``, each block may also carry an additive constant per
+    component (see ``_project_rank_one_offset_profiles``).
     """
 
     name = "trilinear"
     is_block_local = False
 
-    def __init__(self, components, blocks=None, synchronization="none"):
+    def __init__(self, components, blocks=None, synchronization="none", offset=False):
         self._components = components
         self._blocks = blocks
         self._synchronization = synchronization
+        self._offset = offset
         # Runtime diagnostics
         self.amplitudes_ = None
+        self.offsets_ = None
         self.singular_values_ = None
 
     def apply(self, values, state):
@@ -633,7 +638,6 @@ class _TrilinearConstraint(_Constraint):
             aug.row_slices[selected_blocks[0]].stop
             - aug.row_slices[selected_blocks[0]].start
         )
-        n_selected = len(selected_blocks)
 
         # Per-component presence mask: which blocks are active for each component.
         # True = participate in rank-1 projection; False = left at zero.
@@ -641,10 +645,13 @@ class _TrilinearConstraint(_Constraint):
             state.augmentation.block_presence
             if state.augmentation is not None
             and state.augmentation.block_presence is not None
-            else [[True] * values.shape[1]] * n_selected
+            else [[True] * values.shape[1]] * n_blocks
         )
 
         estimated_amplitudes = np.full((len(components), n_blocks), np.nan)
+        estimated_offsets = (
+            np.full((len(components), n_blocks), np.nan) if self._offset else None
+        )
 
         for ci, comp in enumerate(components):
             # Build profiles matrix: (n_points, n_active_blocks)
@@ -665,10 +672,15 @@ class _TrilinearConstraint(_Constraint):
                 sl = aug.row_slices[bi]
                 profiles[:, j] = values[sl, comp]
 
-            reconstruction, amplitudes = _project_rank_one_profiles(profiles)
-            estimated_amplitudes[
-                ci, [selected_blocks[aj] for aj in active_blocks]
-            ] = amplitudes
+            active_indices = [selected_blocks[aj] for aj in active_blocks]
+            if self._offset:
+                reconstruction, amplitudes, offsets = _project_rank_one_offset_profiles(
+                    profiles
+                )
+                estimated_offsets[ci, active_indices] = offsets
+            else:
+                reconstruction, amplitudes = _project_rank_one_profiles(profiles)
+            estimated_amplitudes[ci, active_indices] = amplitudes
 
             for j, aj in enumerate(active_blocks):
                 bi = selected_blocks[aj]
@@ -676,6 +688,7 @@ class _TrilinearConstraint(_Constraint):
                 values[sl, comp] = reconstruction[:, j]
 
         self.amplitudes_ = estimated_amplitudes
+        self.offsets_ = estimated_offsets
         return values
 
 
@@ -2571,6 +2584,7 @@ and `St`.
                 components=comps,
                 blocks=blocks,
                 synchronization=constraint.synchronization,
+                offset=constraint.offset,
             )
 
         if isinstance(constraint, ModelProfile):
@@ -4626,3 +4640,38 @@ def _project_rank_one_profiles(profiles):
 
     reconstruction = np.outer(shape, ampl)
     return reconstruction, ampl
+
+
+def _project_rank_one_offset_profiles(profiles):
+    """
+    Project a matrix of profiles onto rank-1 plus one offset per column.
+
+    Parameters
+    ----------
+    profiles : np.ndarray of shape (n_points, n_blocks)
+        Matrix where each column is a profile from one block.
+
+    Returns
+    -------
+    reconstruction : np.ndarray of shape (n_points, n_blocks)
+        Least-squares approximation ``g @ m.T + 1 @ c.T``.
+    amplitudes : np.ndarray of shape (n_blocks,)
+        Per-block amplitudes ``m`` (sign resolved as in
+        ``_project_rank_one_profiles``).
+    offsets : np.ndarray of shape (n_blocks,)
+        Per-block offsets ``c`` relative to a zero-mean shape ``g``: the
+        column means of ``profiles``.
+
+    Notes
+    -----
+    The split between shape and offsets is defined up to
+    ``g -> g + a * 1``, ``c -> c - a * m``, which leaves the model unchanged,
+    so ``g`` can be taken with zero mean without loss of generality. The
+    least-squares offsets are then the column means, and the best
+    ``g @ m.T`` is the rank-1 approximation of the column-centred matrix,
+    whose left singular vector has zero mean. The reconstruction itself is
+    unique.
+    """
+    offsets = profiles.mean(axis=0)
+    centred_reconstruction, ampl = _project_rank_one_profiles(profiles - offsets)
+    return centred_reconstruction + offsets, ampl, offsets
