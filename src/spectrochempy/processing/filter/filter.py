@@ -782,13 +782,26 @@ and ‘nearest’.
             stacklevel=3,
         )
 
-    def _coerce_scipy_input(self, data):
-        """Convert data to a SciPy-compatible float/complex dtype and reject overflow."""
+    def _coerce_scipy_input(self, data, *, allow_integer=False):
+        """Convert data to a SciPy-compatible dtype and reject overflow."""
         if data.dtype.type in (
             np.float32,
             np.float64,
             np.complex64,
             np.complex128,
+        ) or (
+            allow_integer
+            and data.dtype.type
+            in (
+                np.int8,
+                np.int16,
+                np.int32,
+                np.int64,
+                np.uint8,
+                np.uint16,
+                np.uint32,
+                np.uint64,
+            )
         ):
             return data
         target = np.complex128 if np.iscomplexobj(data) else np.float64
@@ -835,7 +848,7 @@ and ‘nearest’.
         # Median filter
         # -------------
         elif self.method == "median":
-            values = self._coerce_scipy_input(X)
+            values = self._coerce_scipy_input(X, allow_integer=True)
             if "axis" in kwargs:
                 axis = kwargs.pop("axis")
             if split:

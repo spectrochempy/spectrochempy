@@ -729,3 +729,59 @@ def test_real_reassignment_after_astype_complex_preserves_real_values(complex_dt
     assert d_odd.shape == (3,)
     assert d_odd.dtype == np.float64
     assert_array_equal(d_odd.data, np.arange(3, dtype=float))
+
+
+def test_complex64_abs_is_numerically_stable_and_preserves_mask():
+    """Complex64 abs() avoids float32 sum-of-squares overflow/underflow and keeps mask."""
+    z = NDDataset(
+        [1e20 + 1e20j, 1e-30 + 1e-30j, 3.0 + 4.0j],
+        dtype="complex64",
+        mask=[False, False, True],
+    )
+    expected = abs(z)
+
+    for res in (z.abs(), scp.abs(z)):
+        assert res.dtype == np.float32
+        assert np.all(np.isfinite(res.data))
+        assert np.all(res.data > 0)
+        assert_array_equal(res.data, expected.data)
+        assert_array_equal(res.mask, z.mask)
+
+
+def test_promoted_clongdouble_preserves_complex_behavior():
+    """Promoted clongdouble datasets retain complex detection, real/imag, and abs()."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    c = NDDataset([1 + 2j, 3 + 4j], dtype="complex128")
+    ld = NDDataset([1, 2], dtype="longdouble")
+    promoted = c + ld
+
+    assert promoted.dtype == np.clongdouble
+    assert_array_equal(
+        promoted.data,
+        np.array([2 + 2j, 5 + 4j], dtype=np.clongdouble),
+    )
+    assert promoted.is_complex
+    assert promoted.has_complex_dims
+
+    assert promoted.real.dtype == np.longdouble
+    assert_array_equal(promoted.real.data, np.array([2, 5], dtype=np.longdouble))
+    assert promoted.imag is not None
+    assert promoted.imag.dtype == np.longdouble
+    assert_array_equal(promoted.imag.data, np.array([2, 4], dtype=np.longdouble))
+
+    expected_mag = np.abs(np.array([2 + 2j, 5 + 4j], dtype=np.clongdouble))
+    for mag in (promoted.abs(), scp.abs(promoted), abs(promoted)):
+        assert mag.dtype == np.longdouble
+        np.testing.assert_allclose(mag.data, expected_mag)
+
+
+def test_split_median_filter_preserves_supported_integer_dtype():
+    """Split median filter preserves supported integer input dtypes such as int32."""
+    dataset = NDDataset([0, 3, 5, 1, 0], dtype="int32")
+
+    result = scp.Filter(method="median", size=3, mask_policy="split")(dataset)
+
+    assert result.dtype == np.int32
+    assert_array_equal(result.data, np.array([0, 3, 3, 1, 0], dtype=np.int32))

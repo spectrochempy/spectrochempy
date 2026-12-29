@@ -1144,12 +1144,16 @@ class NDMath:
             )  # not a complex, return fabs should be faster
 
         else:
-            data = np.ma.sqrt(dataset.real**2 + dataset.imag**2)
+            data = np.ma.abs(dataset)
+            if dtype is not None:
+                data = data.astype(dtype, copy=False)
 
-        if cls._dtype is not None and data.data.dtype != cls._dtype:
+        if data.data.dtype != cls._dtype:
             cls._dtype = (
                 None
-                if data.data.dtype == np.float64 or data.data.dtype in TYPE_COMPLEX
+                if data.data.dtype == np.float64
+                or data.data.dtype in TYPE_COMPLEX
+                or data.data.dtype.kind == "c"
                 else data.data.dtype
             )
         cls._data = data.data
@@ -3773,7 +3777,7 @@ class NDMath:
 
             magnitude = data
             if hasattr(magnitude, "dtype"):
-                if magnitude.dtype in TYPE_COMPLEX:
+                if magnitude.dtype in TYPE_COMPLEX or magnitude.dtype.kind == "c":
                     magnitude = magnitude.real
                 magnitude = magnitude.max()
             if units is not None:

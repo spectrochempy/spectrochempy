@@ -172,7 +172,7 @@ class NDComplexArray(NDArray):
                 with contextlib.suppress(TypeError, ValueError):
                     data = data.astype(np.dtype(self._dtype), copy=False)
 
-        elif data.dtype not in TYPE_COMPLEX:
+        elif data.dtype not in TYPE_COMPLEX and data.dtype.kind != "c":
             if (
                 not self._initializing
                 and self._data is not None
@@ -211,14 +211,14 @@ class NDComplexArray(NDArray):
         if self._data is None:
             return False
 
-        return self._data.dtype in TYPE_COMPLEX
+        return self._data.dtype in TYPE_COMPLEX or self._data.dtype.kind == "c"
 
     @property
     def is_complex(self):
         """True if the 'data' are complex (Readonly property)."""
         if self._data is None:
             return False
-        return self._data.dtype in TYPE_COMPLEX
+        return self._data.dtype in TYPE_COMPLEX or self._data.dtype.kind == "c"
 
     @property
     def is_interleaved(self):
@@ -254,7 +254,7 @@ class NDComplexArray(NDArray):
 
         if ma.dtype in TYPE_FLOAT:
             new._data = ma
-        elif ma.dtype in TYPE_COMPLEX:
+        elif ma.dtype in TYPE_COMPLEX or ma.dtype.kind == "c":
             new._dtype = None if ma.real.dtype == np.float64 else ma.real.dtype
             new._data = ma.real
         else:
@@ -278,7 +278,7 @@ class NDComplexArray(NDArray):
 
         if ma.dtype in TYPE_FLOAT:
             new._data = np.zeros_like(ma.data)
-        elif ma.dtype in TYPE_COMPLEX:
+        elif ma.dtype in TYPE_COMPLEX or ma.dtype.kind == "c":
             new._dtype = None if ma.imag.dtype == np.float64 else ma.imag.dtype
             new._data = ma.imag.data
         else:
@@ -294,7 +294,7 @@ class NDComplexArray(NDArray):
         if self.data is None:
             return None
 
-        if self.data.dtype in TYPE_COMPLEX:
+        if self.data.dtype in TYPE_COMPLEX or self.data.dtype.kind == "c":
             return [self.data.real.min(), self.data.imag.max()]
         return [self.data.min(), self.data.max()]
 
