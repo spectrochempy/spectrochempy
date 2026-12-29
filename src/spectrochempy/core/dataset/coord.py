@@ -1433,15 +1433,7 @@ class Coord(NDMath, NDArray):
                 if self._uniform_grid is not None:
                     # An edited generated grid can differ by less than the
                     # significant-digit rounding used for ordinary coordinates.
-                    differences = np.diff(self._data)
-                    if self.dtype.kind == "i":
-                        values = self._data
-                        overflow = ((values[1:] > values[:-1]) & (differences < 0)) | (
-                            (values[1:] < values[:-1]) & (differences > 0)
-                        )
-                        if np.any(overflow):
-                            differences = np.diff(values.astype(object))
-                    intervals = np.unique(differences)
+                    intervals = np.unique(np.diff(self._data))
                     return (intervals[0] if intervals.size == 1 else intervals) * units
             return spacings(self._data) * units
         return None
