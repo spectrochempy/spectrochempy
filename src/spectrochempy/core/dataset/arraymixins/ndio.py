@@ -552,9 +552,8 @@ class NDIO(tr.HasTraits):
                     )
                     obj._integer_float_grid.flags.writeable = False
                     intervals = np.diff(obj._integer_float_grid.astype(np.int64))
-                    obj._linear = bool(
-                        intervals.size and np.all(intervals == intervals[0])
-                    )
+                    if intervals.size:
+                        obj._linear = bool(np.all(intervals == intervals[0]))
             if isinstance(obj, Coord) and "uniform_grid_reference" in dic:
                 reference = dic["uniform_grid_reference"]
                 if reference is True:

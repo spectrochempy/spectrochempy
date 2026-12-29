@@ -616,6 +616,20 @@ def test_single_point_slice_keeps_zero_fill_validation():
         dataset.zf_size(size=3)
 
 
+def test_edited_single_point_slice_preserves_linearity_on_load(tmp_path):
+    coord = Coord([0, 1, 2])[:1]
+    dataset = NDDataset([1.0], coordset=[coord])
+    dataset.x[0] = 0.1
+    assert dataset.x.linear
+
+    restored = NDDataset.load(dataset.write(tmp_path / "edited-singleton.scp"))
+
+    assert restored.x.linear
+    np.testing.assert_array_equal(restored.x.data, dataset.x.data)
+    with pytest.raises(ValueError, match="at least two coordinate samples"):
+        restored.zf_size(size=3)
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_slice_excluding_edited_point_recovers_exact_padding(rounding):
     origin = 2**53
