@@ -333,6 +333,49 @@ def test_explicit_unsigned_axis_keeps_inplace_shift_casting_rules(shift):
     assert coord.spacing == 1
 
 
+@pytest.mark.parametrize("dtype", [None, np.uint64])
+def test_reflected_origin_subtraction_preserves_large_unsigned_differences(dtype):
+    origin = 2**53
+    axis = Coord(
+        np.array([origin, origin + 1, origin + 2], dtype=np.uint64),
+        dtype=dtype,
+        rounding=False,
+    )
+
+    np.testing.assert_array_equal((1 - axis).data, [1 - origin, -origin, -origin - 1])
+    np.testing.assert_array_equal((np.uint64(origin + 3) - axis).data, [3, 2, 1])
+    np.testing.assert_array_equal(
+        np.subtract(np.uint64(origin + 3), axis).data, [3, 2, 1]
+    )
+
+
+@pytest.mark.parametrize("scalar_type", [float, np.array])
+@pytest.mark.parametrize("units", [None, "s"])
+def test_reflected_scalar_subtraction_does_not_pre_negate_unsigned_axis(
+    scalar_type, units
+):
+    origin = 2**53
+    axis = Coord.arange(
+        origin, origin + 6, 2, dtype=np.uint64, rounding=False, units=units
+    )
+    scalar = scalar_type(origin + 4)
+
+    np.testing.assert_array_equal((scalar - axis).data, [4, 2, 0])
+    reflected = np.subtract(scalar, axis)
+    np.testing.assert_array_equal(reflected.data, [4, 2, 0])
+    assert reflected.units == axis.units
+
+
+def test_negating_inferred_unsigned_coordinates_produces_signed_values():
+    origin = 2**53
+    axis = Coord.arange(origin, origin + 6, 2, dtype=np.uint64, rounding=False)
+    expected = [-origin, -origin - 2, -origin - 4]
+
+    np.testing.assert_array_equal((-axis).data, expected)
+    np.testing.assert_array_equal(np.negative(axis).data, expected)
+    np.testing.assert_array_equal((axis * -1).data, expected)
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
     start = 2**24 - 3

@@ -623,6 +623,12 @@ def _narrow_unsigned_coord_result(values, source_dtype):
     return values.astype(float)
 
 
+def _is_real_scalar(value):
+    return isinstance(value, (int, float, np.integer, np.floating)) or (
+        isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "iuf"
+    )
+
+
 class _PreserveTitle:
     """Sentinel returned by the title engine for "keep the source title verbatim"."""
 
@@ -3504,8 +3510,15 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                fname = "add"
-                inputs[0] = np.negative(inputs[0])
+                if (
+                    returntype == "Coord"
+                    and inputs[0].dtype.kind == "u"
+                    and _is_real_scalar(inputs[1])
+                ):
+                    reflected = True
+                else:
+                    fname = "add"
+                    inputs[0] = np.negative(inputs[0])
             else:
                 raise NotImplementedError
 
@@ -4090,15 +4103,10 @@ class NDMath:
                 if hasattr(otherq, "units"):
                     otherqm = otherq.m.data if np.ma.isMaskedArray(otherq) else otherq.m
                     otherqs[i] = otherqm * otherq.units
-                elif fname in [
-                    "add",
-                    "sub",
-                    "iadd",
-                    "isub",
-                    "and",
-                    "xor",
-                    "or",
-                ] and hasattr(q, "units"):
+                elif hasattr(q, "units") and (
+                    fname in {"add", "sub", "iadd", "isub", "and", "xor", "or"}
+                    or (reflected and fname == "subtract")
+                ):
                     otherqs[i] = otherq * q.units
 
             f_u = f
@@ -4355,24 +4363,31 @@ class NDMath:
             broadcast_geometry,
         )
 
-        unsigned_coord_shift = (
+        integral_affine_operand = (
+            _CANONICAL_OP_NAME.get(fname, fname) in {"add", "subtract", "multiply"}
+            and len(args) == 1
+            and (
+                isinstance(args[0], (int, np.integer))
+                or (
+                    isinstance(args[0], np.ndarray)
+                    and args[0].ndim == 0
+                    and args[0].dtype.kind in "iu"
+                )
+            )
+        )
+        widen_unsigned_coord = (
             objtype == "Coord"
-            and source._dtype is None
+            and (source._dtype is None or (reflected and not inplace))
             and d.dtype.kind == "u"
             and d.size > 0
-            and _CANONICAL_OP_NAME.get(fname, fname) in {"add", "subtract"}
-            and args
-            and isinstance(args[0], (int, np.integer))
+            and (integral_affine_operand or fname in {"neg", "negative"})
         )
-        if unsigned_coord_shift:
+        if widen_unsigned_coord:
             source_dtype = d.dtype
             d = d.astype(object)
-            q = (
-                Quantity(int(q.magnitude), q.units)
-                if isinstance(q, Quantity)
-                else int(q)
-            )
-            args = [int(args[0])]
+            q = Quantity(1, q.units) if isinstance(q, Quantity) else 1
+            if integral_affine_operand:
+                args = [int(args[0])]
 
         # Resolve operation units
         units = self._resolve_operation_units(
@@ -4381,7 +4396,7 @@ class NDMath:
 
         # perform operation on magnitudes
         data = self._execute_operation(f, fname, d, args, isufunc, reflected)
-        if unsigned_coord_shift:
+        if widen_unsigned_coord:
             data = _narrow_unsigned_coord_result(data, source_dtype)
 
         # restrict the result mask to the explicit operand masks
@@ -4444,8 +4459,15 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                fname = "add"
-                inputs[0] = np.negative(inputs[0])
+                if (
+                    returntype == "Coord"
+                    and inputs[0].dtype.kind == "u"
+                    and _is_real_scalar(inputs[1])
+                ):
+                    reflected = True
+                else:
+                    fname = "add"
+                    inputs[0] = np.negative(inputs[0])
             elif fname in ["pow"]:
                 fname = "exp"
                 # rebind (not in-place ``*=``) so the source operand is never
