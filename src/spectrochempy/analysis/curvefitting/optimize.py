@@ -3529,6 +3529,7 @@ def _optimize(
             solver_result.fun,
             solver_artifacts["jacobian"],
             solver_artifacts["parameter_transform_derivatives"],
+            data_reference=getattr(args[0], "masked_data", args[0]),
             reference_scales=(
                 reference_stationarity.adapter.binding.to_declared(
                     reference_stationarity.adapter.coordinates.layout.free_scales

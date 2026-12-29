@@ -4,7 +4,15 @@ import numpy as np
 
 
 def _native_covariance_sensitivity(
-    residual, values, bounds, current, jacobian, derivatives, reference_scales=None
+    residual,
+    values,
+    bounds,
+    current,
+    jacobian,
+    derivatives,
+    reference_scales=None,
+    *,
+    data_reference=None,
 ):
     """Return the sensitivity qualification and its model evaluation count."""
     evaluations = 0
@@ -15,13 +23,27 @@ def _native_covariance_sensitivity(
         return residual(trial)
 
     resolved = _native_covariance_resolved(
-        evaluate, values, bounds, current, jacobian, derivatives, reference_scales
+        evaluate,
+        values,
+        bounds,
+        current,
+        jacobian,
+        derivatives,
+        reference_scales,
+        data_reference,
     )
     return resolved, evaluations
 
 
 def _native_covariance_resolved(
-    residual, values, bounds, current, jacobian, derivatives, reference_scales
+    residual,
+    values,
+    bounds,
+    current,
+    jacobian,
+    derivatives,
+    reference_scales,
+    data_reference,
 ):
     """
     Compare sampled derivatives in each resolved joint parameter direction.
@@ -53,6 +75,17 @@ def _native_covariance_resolved(
             or np.any(derivatives == 0)
         ):
             return False
+        reference_magnitude = np.zeros_like(current)
+        if data_reference is not None:
+            reference = np.ma.masked_invalid(
+                np.ma.asarray(data_reference, dtype=float)
+            ).reshape(-1)
+            if reference.size == current.size:
+                reference_magnitude = np.abs(reference.filled(0.0))
+            else:
+                reference_magnitude = np.abs(reference.compressed())
+                if reference_magnitude.shape != current.shape:
+                    return False
         retained_scale = np.max(np.abs(jacobian), axis=0)
         if np.any(retained_scale == 0):
             return True
@@ -165,17 +198,28 @@ def _native_covariance_resolved(
                             return False
                         trials.append(observed)
                     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                        coordinate_derivative = derivatives[index]
+                        scaled_first = first / coordinate_derivative
+                        scaled_second = second / coordinate_derivative
                         if first == -second:
-                            estimate = (trials[1] - trials[0]) / (second - first)
-                        else:
-                            first_slope = (trials[0] - current) / first
-                            second_slope = (trials[1] - current) / second
-                            estimate = (second * first_slope - first * second_slope) / (
-                                second - first
+                            estimate = (trials[1] - trials[0]) / (
+                                scaled_second - scaled_first
                             )
+                        else:
+                            first_slope = (trials[0] - current) / scaled_first
+                            second_slope = (trials[1] - current) / scaled_second
+                            span = second - first
+                            estimate = (second / span) * first_slope - (
+                                first / span
+                            ) * second_slope
                         estimates.append(estimate)
                         peak = np.maximum.reduce(
-                            (np.abs(trials[0]), np.abs(trials[1]), np.abs(current))
+                            (
+                                np.abs(trials[0]),
+                                np.abs(trials[1]),
+                                np.abs(current),
+                                reference_magnitude,
+                            )
                         )
                         normalized = np.divide(
                             np.maximum.reduce(
@@ -201,7 +245,7 @@ def _native_covariance_resolved(
                 if visible:
                     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
                         peak = np.max(np.abs(estimates[1]))
-                        retained = jacobian[:, index] / derivatives[index]
+                        retained = jacobian[:, index]
                         disagreement = max(
                             np.max(np.abs(estimates[0] - estimates[1])),
                             np.max(np.abs(retained - estimates[1])),
@@ -219,22 +263,20 @@ def _native_covariance_resolved(
 
         if not all(probe_column(index) for index in range(values.size)):
             return False
-        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            physical_jacobian = jacobian / derivatives
-        if _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon):
+        if _joint_covariance_resolved(coarse, fine, jacobian, epsilon):
             return True
         previous_steps = accepted_steps.copy()
         if not all(probe_column(index, widen=True) for index in range(values.size)):
             return False
         return bool(
             np.any(accepted_steps != previous_steps)
-            and _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon)
+            and _joint_covariance_resolved(coarse, fine, jacobian, epsilon)
         )
     except Exception:
         return False
 
 
-def _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon):
+def _joint_covariance_resolved(coarse, fine, jacobian, epsilon):
     if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
         return False
     scale = np.max(np.abs(fine), axis=0)
@@ -244,7 +286,7 @@ def _joint_covariance_resolved(coarse, fine, physical_jacobian, epsilon):
     if singular.size < fine.shape[1] or singular[-1] <= singular[0] * np.sqrt(epsilon):
         return False
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        for candidate in (coarse, physical_jacobian):
+        for candidate in (coarse, jacobian):
             error = ((candidate - fine) / scale) @ right.T / singular
             if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
                 return False

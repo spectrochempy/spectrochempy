@@ -494,8 +494,8 @@ derived uncertainty are unavailable with
 ``covariance_reason='unresolved_parameter_sensitivity'``. This conservative
 check detects substantial disagreement between the sampled derivatives; passing
 it does not establish accuracy or global identifiability. Signals close to
-residual roundoff require tighter agreement and can remain unavailable even for
-an underlying linear model. If the physical
+roundoff relative to the observations and residuals require tighter agreement
+and can remain unavailable even for an underlying linear model. If the physical
 floating-point grid admits only one distinct feasible probe scale, covariance is
 unavailable even for a linear model: samples on that grid cannot distinguish it
 from some nonlinear models with zero local sensitivity. The check uses at most 48

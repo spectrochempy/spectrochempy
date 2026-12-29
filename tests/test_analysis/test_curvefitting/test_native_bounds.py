@@ -465,6 +465,45 @@ def test_native_covariance_widens_probes_for_bounded_weak_joint_direction():
     assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
 
 
+def test_native_covariance_does_not_treat_zero_residual_roundoff_as_signal():
+    epsilon = np.finfo(float).eps
+    slope = epsilon / epsilon ** (1 / 3)
+
+    def curve(x, p=0.0, q=0.0):
+        weights = np.select([x == 0, x == 1], [1.75, 4.35])
+        return 1.5 + (p + 1.4 * q) * slope * weights
+
+    data = scp.NDDataset([1.5, 1.5, 0.5, 2.5], coordset=[scp.Coord(np.arange(4.0))])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_log_covariance_uses_representable_scaled_derivatives():
+    p0 = 1e-300
+
+    def curve(x, p=p0):
+        return 1e9 * (p / p0 - 1) * np.sign(x) * (np.abs(x) == 1)
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([3e153, 0.0, 0.0, 3e153], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(p0, min=1e-303, max=1e-298, scale="log", log_reference=p0)
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    np.testing.assert_allclose(result.covariance, [[3e-312]], rtol=2e-4, atol=0)
+
+
 @pytest.mark.parametrize("power", [1, 3])
 def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
     spacing = np.spacing(1.0)
