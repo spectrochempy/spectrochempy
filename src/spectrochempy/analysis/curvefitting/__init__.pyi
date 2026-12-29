@@ -46,6 +46,7 @@ __all__ = [
     "_reference_stationarity",
     "_stationarity",
     "_unit_parameter_plan",
+    "_variable_projection",
     "_voigt_center",
     "elementary_models",
     "linearregression",
@@ -94,6 +95,7 @@ from . import _python_result_snapshot
 from . import _reference_stationarity
 from . import _stationarity
 from . import _unit_parameter_plan
+from . import _variable_projection
 from . import _voigt_center
 from . import elementary_models
 from . import linearregression
