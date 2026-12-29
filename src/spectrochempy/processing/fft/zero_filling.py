@@ -174,6 +174,9 @@ def _extend_integer_grid(values, size):
     dtype = values.dtype
     if not native_integers:
         if lo >= -(2**53) and hi <= 2**53:
+            limit = 2 ** (np.finfo(dtype).nmant + 1)
+            if lo < -limit or hi > limit:
+                dtype = np.dtype(np.float64)
             # The final coordinates are representable even when the accumulated
             # displacement is not. Form them as integers before converting.
             indices = np.arange(values.size, size, dtype=np.int64)

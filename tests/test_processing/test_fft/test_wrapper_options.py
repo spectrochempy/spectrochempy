@@ -296,6 +296,21 @@ def test_inverse_fft_preserves_warning_for_zero_span_float_coord():
     assert np.all(np.isposinf(source.x.data[1:]))
 
 
+@pytest.mark.parametrize("rounding", [False, True])
+def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
+    start = 2**24 - 3
+    coord = Coord(start + np.arange(3), rounding=rounding)
+    coord.astype(np.float32)
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    padded = dataset.zf_size(size=6)
+
+    np.testing.assert_array_equal(
+        padded.x.data, (start + np.arange(6)).astype(np.float64), strict=True
+    )
+    assert padded.x.spacing == 1
+
+
 def test_long_padding_promotes_float_grid_at_integer_precision_boundary():
     origin = 2**53
     axis = np.array([origin - 12, origin - 9, origin - 6], dtype=np.int64)
