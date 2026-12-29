@@ -504,7 +504,7 @@ def sp(dataset, ssb=1, pow=1, **kwargs):
     ssb = effective["ssb"]
     pow = effective["pow"]
 
-    aq = x[-1].item() - x[0].item()
+    aq = np.float64(int(x[-1]) - int(x[0])) if x.dtype.kind in "iu" else x[-1] - x[0]
     t = x / aq
     phi = 0.0 if ssb < 2 else np.pi / ssb
     return np.sin((np.pi - phi) * t + phi) ** pow

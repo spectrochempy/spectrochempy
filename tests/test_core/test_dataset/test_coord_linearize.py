@@ -385,6 +385,19 @@ def test_non_uniform_unsigned_float_storage_survives_unit_conversion(units, fact
     np.testing.assert_allclose(inplace._data, expected, rtol=1e-15)
 
 
+@pytest.mark.parametrize("rounding", [False, True])
+@pytest.mark.parametrize("inplace", [False, True])
+def test_spectroscopy_conversion_reclassifies_integer_axis(rounding, inplace):
+    coord = Coord([300, 400, 600], units="nm", rounding=rounding)
+    if inplace:
+        coord.ito("cm^-1")
+    else:
+        coord = coord.to("cm^-1")
+
+    assert coord.linear
+    assert coord.spacing.magnitude == pytest.approx(-25000 / 3, rel=1e-4)
+
+
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
     dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
 

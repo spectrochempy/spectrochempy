@@ -283,6 +283,19 @@ def test_inverse_fft_uses_exact_span_of_descending_unsigned_coord(rounding):
     np.testing.assert_allclose(result.x.data, np.linspace(0, 1, 8), atol=5e-4)
 
 
+def test_inverse_fft_preserves_warning_for_zero_span_float_coord():
+    source = NDDataset(
+        [1.0 + 0j, 0, 0, 0], coordset=[Coord(np.zeros(4), rounding=False)]
+    )
+
+    with pytest.warns(RuntimeWarning, match="divide by zero"):
+        source.ifft(inplace=True)
+
+    assert source.x.units == ur.us
+    assert np.isnan(source.x.data[0])
+    assert np.all(np.isposinf(source.x.data[1:]))
+
+
 def test_long_padding_promotes_float_grid_at_integer_precision_boundary():
     origin = 2**53
     axis = np.array([origin - 12, origin - 9, origin - 6], dtype=np.int64)

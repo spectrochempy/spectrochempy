@@ -505,14 +505,18 @@ class Coord(NDMath, NDArray):
                 self._data.astype(object if self.dtype.kind in "iu" else np.int64)
             )
             source_uniform = bool(np.all(intervals == intervals[0]))
-        uniform = source_uniform and np.array_equal(self._data, new._data)
-        if (
-            source_uniform
-            and not uniform
-            and self.has_units
+        same_values = np.array_equal(self._data, new._data)
+        same_dimension = (
+            self.has_units
             and new.has_units
             and self.units.dimensionality == new.units.dimensionality
-        ):
+        )
+        photometric = same_dimension and (
+            (f"{self.units:P}" == "absorbance") != (f"{new.units:P}" == "absorbance")
+        )
+        affine_conversion = same_dimension and not photometric
+        uniform = source_uniform and same_values
+        if source_uniform and not uniform and affine_conversion:
             offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
             values = new._data
             # Temperature scales are affine, including conversions routed via
@@ -524,16 +528,10 @@ class Coord(NDMath, NDArray):
                 np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
             )
 
-        integer_provenance = (
-            self._keep_integer_storage or self._integer_float_grid is not None
-        )
         if uniform:
             new._remember_uniform_grid()
             new._linear = True
-        elif integer_provenance:
-            # A unit conversion is affine: an exact non-uniform integer axis
-            # keeps its exact values and stays non-linear instead of being
-            # re-linearized by the spacing tolerance.
+        elif integer_provenance and (same_values or affine_conversion):
             new._uniform_grid = None
             new._linear = False
             new._keep_integer_storage = new.dtype.kind in "iu"
