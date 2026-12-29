@@ -611,6 +611,18 @@ def _has_stale_integer_grid(operands):
     )
 
 
+def _narrow_unsigned_coord_result(values, source_dtype):
+    low, high = builtins.min(values), builtins.max(values)
+    if 0 <= low <= high <= np.iinfo(source_dtype).max:
+        return values.astype(source_dtype)
+    signed = np.iinfo(np.int64)
+    if signed.min <= low <= high <= signed.max:
+        return values.astype(np.int64)
+    if 0 <= low <= high <= np.iinfo(np.uint64).max:
+        return values.astype(np.uint64)
+    return values.astype(float)
+
+
 class _PreserveTitle:
     """Sentinel returned by the title engine for "keep the source title verbatim"."""
 
@@ -4342,6 +4354,25 @@ class NDMath:
             broadcast_geometry,
         )
 
+        unsigned_coord_shift = (
+            objtype == "Coord"
+            and obj._dtype is None
+            and d.dtype.kind == "u"
+            and d.size > 0
+            and _CANONICAL_OP_NAME.get(fname, fname) in {"add", "subtract"}
+            and args
+            and isinstance(args[0], (int, np.integer))
+        )
+        if unsigned_coord_shift:
+            source_dtype = d.dtype
+            d = d.astype(object)
+            q = (
+                Quantity(int(q.magnitude), q.units)
+                if isinstance(q, Quantity)
+                else int(q)
+            )
+            args = [int(args[0])]
+
         # Resolve operation units
         units = self._resolve_operation_units(
             fname, f, q, otherqs, remove_units, compatible_units, reflected
@@ -4349,6 +4380,8 @@ class NDMath:
 
         # perform operation on magnitudes
         data = self._execute_operation(f, fname, d, args, isufunc, reflected)
+        if unsigned_coord_shift:
+            data = _narrow_unsigned_coord_result(data, source_dtype)
 
         # restrict the result mask to the explicit operand masks
         data, mask = self._apply_explicit_mask(

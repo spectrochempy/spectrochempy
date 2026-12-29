@@ -307,6 +307,20 @@ def test_inverse_fft_preserves_warning_for_zero_span_float_coord():
 
 
 @pytest.mark.parametrize("rounding", [False, True])
+@pytest.mark.parametrize("operation", ["subtract", "negative_add"])
+def test_large_unsigned_axis_can_be_centered_before_zero_fill(rounding, operation):
+    origin = 2**53
+    axis = Coord.arange(origin, origin + 6, 2, dtype=np.uint64, rounding=rounding)
+    centered = (
+        axis - (origin + 4) if operation == "subtract" else axis + (-(origin + 4))
+    )
+
+    np.testing.assert_array_equal(centered.data, [-4, -2, 0])
+    padded = NDDataset(np.ones(3), coordset=[centered]).zf_size(size=4)
+    np.testing.assert_array_equal(padded.x.data, [-4, -2, 0, 2])
+
+
+@pytest.mark.parametrize("rounding", [False, True])
 def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
     start = 2**24 - 3
     coord = Coord(start + np.arange(3), rounding=rounding)
