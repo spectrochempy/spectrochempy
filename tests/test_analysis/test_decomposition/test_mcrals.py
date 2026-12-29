@@ -1137,10 +1137,18 @@ def _pr4_getspec_extra(St, a):
 
 
 def test_pr4_baseline_no_constraints_freezes_numerics():
-    """No constraints active: deterministic C / St / metadata freeze."""
-    mcr = _pr4_fit(nonnegConc=[], nonnegSpec=[], unimodConc=[], tol=1.0e-9, max_iter=50)
-    assert mcr._fit_meta["n_iter"] == 3
-    assert bool(mcr._fit_meta["converged"])
+    """Check numerical references and convergence with no constraints."""
+    mcr = _pr4_fit(
+        nonnegConc=[],
+        nonnegSpec=[],
+        unimodConc=[],
+        tol_residual_change=1.0e-11,
+        max_iter=50,
+    )
+    meta = mcr._fit_meta
+    assert meta["converged"]
+    assert meta["convergence_reason"] == "residual_change"
+    assert meta["residual_change"] <= mcr.tol_residual_change
     np.testing.assert_allclose(
         np.asarray(mcr.C.data), _PR4_BASE_C, rtol=_PR4_RTOL, atol=_PR4_ATOL
     )
@@ -2073,12 +2081,14 @@ def test_pr4_initial_guess_as_spectra_freezes_numerics():
         nonnegConc=[],
         nonnegSpec=[],
         unimodConc=[],
-        tol=1.0e-9,
+        tol_residual_change=1.0e-11,
         max_iter=50,
         guess="St",
     )
-    assert mcr._fit_meta["n_iter"] == 3
-    assert bool(mcr._fit_meta["converged"])
+    meta = mcr._fit_meta
+    assert meta["converged"]
+    assert meta["convergence_reason"] == "residual_change"
+    assert meta["residual_change"] <= mcr.tol_residual_change
     expected_C = np.array(
         [
             [0.0926110570, 0.0502498710],
