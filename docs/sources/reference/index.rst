@@ -1032,6 +1032,24 @@ Non-Negative Matrix Factorization
     NMF
 
 
+Similarity between spectra
+==========================
+
+``cosine_similarity`` and ``vector_angle`` compare vectors taken from
+datasets, such as spectra, profiles or whole cycles: every item against every
+item, item by item, or each item against the next one. The cosine similarity
+is also known as Tucker's congruence coefficient, and the angle as the
+spectral angle mapper. For the Pearson correlation coefficient (as in
+``numpy.corrcoef``), use ``cosine_similarity(..., centered=True)``.
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    cosine_similarity
+    vector_angle
+
+
 Two-dimensional correlation spectroscopy
 ========================================
 

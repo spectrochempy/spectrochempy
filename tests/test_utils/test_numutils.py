@@ -13,6 +13,12 @@ from spectrochempy.utils.numutils import largest_power_of_2
 from spectrochempy.utils.numutils import spacings
 
 
+def test_spacings_retains_signed_integer_precision_below_power_of_ten():
+    axis = np.array([0, 999999999999999999, 1999939999999999999], dtype=np.int64)
+
+    assert set(spacings(axis)) == {999900000000000000, 1000000000000000000}
+
+
 class TestGetNDecimals:
     def test_positive_number(self):
         assert get_n_decimals(123.456, sigdigits=3) == 0
@@ -33,6 +39,29 @@ class TestGetNDecimals:
     def test_overflow(self):
         # Testing very small numbers that might cause overflow
         assert get_n_decimals(1e-500) == 2  # OverflowError case
+
+    @pytest.mark.parametrize(
+        ("dtype", "expected"),
+        [
+            (np.int8, 0),
+            (np.int16, -2),
+            (np.int32, -7),
+            (np.int64, -16),
+        ],
+    )
+    def test_signed_integer_minimum(self, dtype, expected):
+        value = np.asarray(np.iinfo(dtype).min, dtype=dtype)[()]
+        assert isinstance(value, np.signedinteger)
+        assert get_n_decimals(value, sigdigits=3) == expected
+
+    @pytest.mark.parametrize("sign", [1, -1])
+    @pytest.mark.parametrize(("value", "expected"), [(10**18 - 1, -15), (10**18, -16)])
+    def test_signed_integer_decimal_boundary(self, value, expected, sign):
+        assert get_n_decimals(np.int64(sign * value), sigdigits=3) == expected
+
+    def test_timedelta_decimal_boundary_keeps_logarithmic_behavior(self):
+        value = np.timedelta64(10**18 - 1, "ns")
+        assert get_n_decimals(value, sigdigits=3) == -16
 
 
 class TestSpacings:
@@ -116,3 +145,19 @@ class TestLargestPowerOf2:
     def test_large_values(self):
         assert largest_power_of_2(1023) == 1024
         assert largest_power_of_2(1025) == 2048
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (2**53, 2**53),
+            (2**53 + 1, 2**54),
+            (np.int64(2**53 + 1), 2**54),
+            (np.uint64(2**63 + 1), 2**64),
+        ],
+    )
+    def test_integer_precision_boundaries(self, value, expected):
+        assert largest_power_of_2(value) == expected
+
+    def test_timedelta_uses_historical_behavior(self):
+        with pytest.raises(TypeError):
+            largest_power_of_2(np.timedelta64(1, "ns"))

@@ -318,7 +318,7 @@ def test_native_covariance_one_sided_stencil_sees_current_residual():
     )
 
     assert result.diagnostics["success"]
-    assert result.fitted_parameters["p"] == 0.0
+    assert result.fitted_parameters["p"] == pytest.approx(0.0, abs=1e-12)
     assert result.diagnostics["covariance_reason"] is None
     assert_allclose(result.covariance, [[result.rss / (3 * (x @ x))]])
 
@@ -386,6 +386,34 @@ def test_native_covariance_resolves_correlated_columns_with_stable_directions():
     design = np.column_stack((x, x + 5e-6 * x**2))
     expected = result.rss / 2 * np.linalg.inv(design.T @ design)
     np.testing.assert_allclose(result.covariance, expected, rtol=2e-4)
+
+
+def test_native_covariance_directions_are_stable_after_roundoff_near_zero():
+    from spectrochempy.analysis.curvefitting._covariance_qualification import (
+        _native_covariance_sensitivity,
+    )
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = np.array([1.0, -4.0, -4.0, 1.0])
+    column = x + 5e-6 * x**2
+
+    def residual(parameters):
+        p, q = parameters
+        return p * x + (q + 1e6 * q**3) * column - y
+
+    values = np.array([1e-14, -1e-14])
+    jacobian = np.column_stack((x, (1 + 3e6 * values[1] ** 2) * column))
+    resolved, evaluations = _native_covariance_sensitivity(
+        residual,
+        values,
+        np.array([[-np.inf, np.inf]] * 2),
+        residual(values),
+        jacobian,
+        np.ones(2),
+    )
+
+    assert resolved
+    assert 0 < evaluations <= 48 * values.size
 
 
 @pytest.mark.parametrize("power", [1, 3])

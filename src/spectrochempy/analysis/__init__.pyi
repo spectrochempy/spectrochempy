@@ -23,6 +23,7 @@ __all__ = [
     "peakfinding",
     "pipeline",
     "segmentation",
+    "similarity",
 ]
 
 from . import _base
@@ -41,3 +42,4 @@ from . import model_selection
 from . import peakfinding
 from . import pipeline
 from . import segmentation
+from . import similarity

@@ -10,6 +10,17 @@ import pytest
 import spectrochempy as scp
 
 
+def test_real_fft_uses_exact_spacing_of_large_unsigned_axis():
+    axis = np.array([2**53 - 11, 2**53 - 1, 2**53 + 9], dtype=np.uint64)
+    values = np.array([1.0, 2.0, 3.0])
+    dataset = scp.NDDataset(values, coordset=[scp.Coord(axis, units="s")])
+
+    spectrum = dataset.rfft()
+
+    np.testing.assert_allclose(spectrum.x.data, np.fft.rfftfreq(3, d=10))
+    np.testing.assert_allclose(spectrum.data, np.fft.rfft(values))
+
+
 @pytest.mark.parametrize("size", [5, 6])
 @pytest.mark.parametrize("norm", ["forward", "backward", "ortho"])
 def test_real_fft_roundtrip_along_named_axis(size, norm):
