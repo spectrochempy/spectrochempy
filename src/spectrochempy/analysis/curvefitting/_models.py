@@ -107,6 +107,19 @@ def make_units_compatibility(func):
                 origin = int(position) if np.isfinite(position) else int(x[0])
                 x = _axis_offsets(x, origin)
                 newargs[index] = position - origin
+            elif position.dtype.kind in "iu":
+                x = (x.astype(object) - position.astype(object)).astype(float)
+                newargs[index] = 0.0
+            elif position.dtype.kind == "f":
+                origins = np.array(
+                    [
+                        int(value) if np.isfinite(value) else 0
+                        for value in position.flat
+                    ],
+                    dtype=object,
+                ).reshape(position.shape)
+                x = (x.astype(object) - origins).astype(float)
+                newargs[index] = (position.astype(object) - origins).astype(float)
             else:
                 origin = int(x[0])
                 x = _axis_offsets(x, origin)

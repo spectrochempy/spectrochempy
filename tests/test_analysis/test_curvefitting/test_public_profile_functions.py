@@ -251,3 +251,22 @@ def test_vector_positions_on_large_integer_axis_keep_exact_distances():
         reference = scp.gaussian(scp.Coord(x), 1.0, positions[1], 2.0).data
 
     np.testing.assert_array_equal(actual, np.full(3, reference[1]))
+
+
+@pytest.mark.parametrize("profile", [scp.gaussian, scp.lorentzian])
+@pytest.mark.parametrize("position_dtype", [np.int64, np.float64])
+def test_vector_positions_preserve_local_distances_on_wide_integer_axes(
+    profile, position_dtype
+):
+    coord = scp.Coord([0, 2**53, 2**53 + 1])
+    positions = np.array([0, 2**53 + 1, 2**53], dtype=position_dtype)
+
+    with pytest.warns(DeprecationWarning):
+        actual = profile(coord, 1.0, positions, 2.0, normalized=False).data
+    with pytest.warns(DeprecationWarning):
+        expected = [
+            profile(coord, 1.0, position, 2.0, normalized=False).data[index]
+            for index, position in enumerate(positions)
+        ]
+
+    np.testing.assert_array_equal(actual, expected)
