@@ -697,6 +697,7 @@ and ‘nearest’.
             )
 
         parameters.update(padtype="odd", padlen=padlen)
+        data = self._coerce_scipy_input(data)
         return (
             scipy.signal.sosfiltfilt(sos, data, axis=axis, padlen=padlen),
             parameters,
@@ -782,6 +783,22 @@ and ‘nearest’.
             stacklevel=3,
         )
 
+    def _coerce_scipy_input(self, data):
+        """Convert data to a SciPy-compatible float/complex dtype and reject overflow."""
+        if data.dtype.type in (
+            np.float32,
+            np.float64,
+            np.complex64,
+            np.complex128,
+        ):
+            return data
+        target = np.complex128 if np.iscomplexobj(data) else np.float64
+        with np.errstate(over="ignore", under="ignore"):
+            converted = data.astype(target, copy=True)
+        if np.any(np.isfinite(data) & ~np.isfinite(converted)):
+            raise ValueError(f"{self.method} input exceeds the double-precision range")
+        return converted
+
     def _transform(self, X, *, dataset=None, axis=None, spacing_info=None):
         split = dataset is not None
         if not split:
@@ -805,21 +822,13 @@ and ‘nearest’.
         # smooth with moving average
         # --------------------------
         if self.method == "avg":
-            values = (
-                X
-                if X.dtype.type in (np.float32, np.float64, np.complex64, np.complex128)
-                else X.astype(np.complex128 if np.iscomplexobj(X) else np.float64)
-            )
+            values = self._coerce_scipy_input(X)
             data = scipy.ndimage.uniform_filter1d(values, self.size, **kwargs)
 
         # Convolution filters
         # -------------------
         elif self.method in ["han", "hamming", "bartlett", "blackman"]:
-            values = (
-                X
-                if X.dtype.type in (np.float32, np.float64, np.complex64, np.complex128)
-                else X.astype(np.complex128 if np.iscomplexobj(X) else np.float64)
-            )
+            values = self._coerce_scipy_input(X)
             win = scipy.signal.get_window(self.method, self.size, fftbins=False)
             win = win / np.sum(win)
             data = scipy.ndimage.convolve1d(values, win, **kwargs)
@@ -827,6 +836,7 @@ and ‘nearest’.
         # Median filter
         # -------------
         elif self.method == "median":
+            values = self._coerce_scipy_input(X)
             if "axis" in kwargs:
                 axis = kwargs.pop("axis")
             if split:
@@ -835,11 +845,12 @@ and ‘nearest’.
                 size = (self.size, 1)
             elif axis in (-1, 1):
                 size = (1, self.size)
-            data = scipy.ndimage.median_filter(X, size=size, **kwargs)
+            data = scipy.ndimage.median_filter(values, size=size, **kwargs)
 
         # Savitzky-Golay filter
         # ---------------------
         elif self.method == "savgol":
+            values = self._coerce_scipy_input(X)
             deriv = self._savgol_deriv
             delta_used = self.delta
             # Track delta provenance for unit propagation.
@@ -884,7 +895,7 @@ and ‘nearest’.
                 "cval": self.cval,
             }
             data = scipy.signal.savgol_filter(
-                X, self.size, self._savgol_order, **kwargs
+                values, self.size, self._savgol_order, **kwargs
             )
             self._history_delta = delta_used
 
@@ -918,7 +929,8 @@ and ‘nearest’.
         # Whittaker-Eilers filter
         # -----------------------
         elif self.method == "whittaker":
-            data = np.apply_along_axis(ws, data_axis, X, self.lamb, self.order)
+            values = self._coerce_scipy_input(X)
+            data = np.apply_along_axis(ws, data_axis, values, self.lamb, self.order)
 
         return data
 

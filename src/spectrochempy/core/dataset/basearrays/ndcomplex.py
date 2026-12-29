@@ -143,6 +143,9 @@ class NDComplexArray(NDArray):
             if self._dtype == data.dtype:
                 pass  # nothing more to do
 
+            elif self._dtype in TYPE_COMPLEX:
+                data = self._make_complex(data)
+
             elif not self._initializing:
                 # Reassigning data onto an already-initialized or copied dataset
                 # (e.g., copy-then-assign functions): promote instead of
@@ -157,9 +160,6 @@ class NDComplexArray(NDArray):
                         else promoted
                     )
 
-            elif self._dtype in TYPE_COMPLEX:
-                data = self._make_complex(data)
-
             elif self._dtype not in TYPE_COMPLEX:
                 # Standard numpy dtype (float, int, etc.) — cast to it.
                 # Plugin-provided dtypes fall through silently.
@@ -167,10 +167,21 @@ class NDComplexArray(NDArray):
                     data = data.astype(np.dtype(self._dtype), copy=False)
 
         elif data.dtype not in TYPE_COMPLEX:
-            # By default data are float64 if the dtype is not fixed.
-            # Plugin-provided dtypes fall through silently.
-            with contextlib.suppress(TypeError, ValueError):
-                data = data.astype(np.float64, copy=False)
+            if not self._initializing and self._data is not None:
+                # Reassigning wider data (e.g., longdouble) onto an
+                # already-populated default-float64 dataset or its copy:
+                # promote rather than narrowing back to float64.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(np.float64, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    if promoted != np.float64:
+                        self._dtype = None if promoted in TYPE_COMPLEX else promoted
+            else:
+                # By default data are float64 if the dtype is not fixed.
+                # Plugin-provided dtypes fall through silently.
+                with contextlib.suppress(TypeError, ValueError):
+                    data = data.astype(np.float64, copy=False)
 
         # return the validated data
         if self._copy:

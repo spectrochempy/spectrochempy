@@ -752,13 +752,27 @@ baseline/trends for different segments of the data.
         if self.multivariate:
             self.n_components = self.n_components  # fire the validation
 
+    @staticmethod
+    def _coerce_fit_float64(values, label):
+        """Convert fitting inputs to float64 and reject finite overflow."""
+        arr = np.asarray(values)
+        if arr.dtype.type is np.float64:
+            return arr
+        with np.errstate(over="ignore", under="ignore"):
+            converted = arr.astype(np.float64, copy=True)
+        if np.any(np.isfinite(arr) & ~np.isfinite(converted)):
+            raise ValueError(f"Baseline {label} exceeds the double-precision range")
+        return converted
+
     def _fit(self, xbase, ybase, Xpart):
         # core _fit method:
         # calculate the baseline according to the current approach and model
 
         # get the last coordinate of the dataset
         lastcoord = Xpart.coordset[Xpart.dims[-1]]
-        x = lastcoord.data
+        x = self._coerce_fit_float64(lastcoord.data, "coordinate")
+        xbase = self._coerce_fit_float64(xbase, "coordinate")
+        ybase = self._coerce_fit_float64(ybase, "input")
 
         # get the number of observations and features
         M, N = Xpart.shape if Xpart.ndim == 2 else (1, Xpart.shape[0])

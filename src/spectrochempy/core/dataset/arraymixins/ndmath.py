@@ -10,6 +10,7 @@ import re
 import sys
 from collections.abc import Callable
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
@@ -4224,6 +4225,28 @@ class NDMath:
                 warn(ws[-1].message.args[0], category=ws[-1].category, stacklevel=2)
         else:
             branch = _ExecutionPlan.select(fname, d, args)
+            if (
+                branch == _ExecutionPlan.REAL
+                and not reflected
+                and fname
+                in {
+                    "iadd",
+                    "isub",
+                    "imul",
+                    "itruediv",
+                    "ifloordiv",
+                    "imod",
+                    "ipow",
+                }
+            ):
+                with suppress(TypeError, ValueError):
+                    target = (
+                        np.result_type(d, np.float64, *args)
+                        if fname == "itruediv" and d.dtype.kind in "biu"
+                        else np.result_type(d, *args)
+                    )
+                    if target != d.dtype:
+                        d = d.astype(target)
             try:
                 if reflected:
                     data = _ExecutionPlan.execute(branch, f, args[0], [d])
@@ -4659,18 +4682,17 @@ class NDMath:
 
             new = NDDataset(new)
 
-        if (
-            new._dtype is not None
-            and isinstance(data, np.ndarray)
-            and data.dtype != new._dtype
-        ):
+        if isinstance(data, np.ndarray) and data.dtype != new._dtype:
             if (
                 data.dtype in TYPE_COMPLEX
                 or data.dtype == np.float64
                 or data.dtype == np.bool_
             ):
                 new._dtype = None
-            else:
+            elif (
+                new._dtype is not None
+                or np.result_type(np.float64, data.dtype) != np.float64
+            ):
                 new._dtype = data.dtype
         new._data = cpy.deepcopy(data)
         if returntype == "Coord":

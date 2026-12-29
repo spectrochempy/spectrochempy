@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import scipy.integrate
 
 import spectrochempy as scp
 from spectrochempy.core.dataset.coord import Coord
@@ -451,7 +452,9 @@ def test_copy_then_assign_functions_promote_instead_of_downcasting(dtype, via_as
     assert mean_res.data[0] == pytest.approx(0.5)
 
     area_res = scp.trapezoid(small, dim="x")
-    expected_area_dtype = np.float64 if dtype is np.int32 else np.float32
+    expected_area_dtype = scipy.integrate.trapezoid(
+        small.data, x=small.x.data, axis=-1
+    ).dtype
     assert area_res.dtype == expected_area_dtype
     assert area_res.data[0] == pytest.approx(0.5)
 
@@ -460,3 +463,126 @@ def test_copy_then_assign_functions_promote_instead_of_downcasting(dtype, via_as
     reassigned._data = np.array([[0.5, 1.5]], dtype=np.float64)
     assert reassigned.dtype == np.float64
     np.testing.assert_allclose(reassigned.data, np.array([[0.5, 1.5]]))
+
+
+def test_interleaved_real_assignment_on_explicit_complex_dataset():
+    """Assigning real data to an explicit complex dataset keeps interleaved semantics."""
+    dataset = NDDataset([1 + 2j, 3 + 4j], dtype="complex128")
+
+    dataset.data = [1.0, 2.0, 3.0, 4.0]
+
+    assert dataset.shape == (2,)
+    assert dataset.dtype == np.complex128
+    assert_array_equal(dataset.data, np.array([1 + 2j, 3 + 4j]))
+
+
+def test_mixed_dtype_inplace_arithmetic_on_original_and_copy():
+    """Mixed-dtype in-place ops promote consistently on both the original and a copy."""
+    original = NDDataset([1, 2], dtype="int32")
+    copied = original.copy()
+
+    original += 0.5
+    copied += 0.5
+
+    for result in (original, copied):
+        assert result.dtype == np.float64
+        np.testing.assert_allclose(result.data, np.array([1.5, 2.5]))
+
+    int_div = NDDataset([1, 2], dtype="int32")
+    int_div_copy = int_div.copy()
+    int_div /= 2
+    int_div_copy /= 2
+    for result in (int_div, int_div_copy):
+        assert result.dtype == np.float64
+        np.testing.assert_allclose(result.data, np.array([0.5, 1.0]))
+
+    # Same-dtype in-place arithmetic keeps the explicit dtype
+    same_int = NDDataset([1, 2], dtype="int32")
+    same_int *= 2
+    assert same_int.dtype == np.int32
+    assert_array_equal(same_int.data, np.array([2, 4], dtype=np.int32))
+
+    same_f32 = NDDataset([1.0, 2.0], dtype="float32")
+    same_f32 *= 2
+    assert same_f32.dtype == np.float32
+    same_f32 += np.float64(0.5)
+    assert same_f32.dtype == np.float64
+    np.testing.assert_allclose(same_f32.data, np.array([2.5, 4.5]))
+
+
+def test_longdouble_operand_order_symmetry_add_and_concatenate():
+    """Addition and concatenation with default float64 preserve longdouble in both orders."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    a = NDDataset([1.0, 2.0])
+    b = NDDataset(
+        [np.longdouble("1e400"), np.longdouble("2e400")],
+        dtype=np.longdouble,
+    )
+
+    for res in (a + b, b + a):
+        assert res.dtype == np.longdouble
+        assert np.all(np.isfinite(res.data))
+
+    for res in (scp.concatenate(a, b), scp.concatenate(b, a)):
+        assert res.dtype == np.longdouble
+        assert np.all(np.isfinite(res.data))
+
+    inpl = a.copy()
+    inpl += b
+    assert inpl.dtype == np.longdouble
+    assert np.all(np.isfinite(inpl.data))
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.longdouble])
+def test_filter_and_baseline_handle_float16_and_longdouble(dtype):
+    """Median/window filters and polynomial baseline fits accept float16 and longdouble."""
+    values = np.array([0, 1, 2, 4, 8], dtype=dtype)
+    dataset = NDDataset(values, dtype=dtype)
+    dataset.set_coordset(x=Coord([0.0, 1.0, 2.0, 3.0, 4.0]))
+
+    ref = NDDataset(values.astype(np.float64))
+    ref.set_coordset(x=Coord([0.0, 1.0, 2.0, 3.0, 4.0]))
+
+    # Median and smoothing filters (both default and split mask policy)
+    for method in ("median", "avg", "han"):
+        for mask_policy in ("default", "split"):
+            result = scp.Filter(method=method, size=3, mask_policy=mask_policy)(dataset)
+            expected = scp.Filter(method=method, size=3, mask_policy=mask_policy)(ref)
+            np.testing.assert_allclose(result.data, expected.data)
+
+    # First-order polynomial baseline fit
+    bl = scp.Baseline(model="polynomial", order=1).fit(dataset)
+    ref_bl = scp.Baseline(model="polynomial", order=1).fit(ref)
+    np.testing.assert_allclose(bl.baseline.data, ref_bl.baseline.data)
+    np.testing.assert_allclose(bl.transform().data, ref_bl.transform().data)
+
+
+@pytest.mark.parametrize("method", ["avg", "han", "median"])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_filter_rejects_longdouble_overflow_on_narrowing(method, mask_policy):
+    """Filters reject finite longdouble inputs that overflow when narrowed to float64."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    dataset = NDDataset(
+        np.array([1, 2, 3, 4, 5], dtype=np.longdouble) * np.longdouble("1e400"),
+        dtype=np.longdouble,
+    )
+    with pytest.raises(ValueError, match="exceeds the double-precision range"):
+        scp.Filter(method=method, size=3, mask_policy=mask_policy)(dataset)
+
+
+def test_baseline_rejects_longdouble_overflow_on_narrowing():
+    """Baseline fitting rejects finite longdouble inputs that overflow float64."""
+    if np.finfo(np.longdouble).max <= np.finfo(np.float64).max:
+        pytest.skip("Platform longdouble is not wider than float64")
+
+    dataset = NDDataset(
+        np.array([1, 2, 3, 4, 5], dtype=np.longdouble) * np.longdouble("1e400"),
+        dtype=np.longdouble,
+    )
+    dataset.set_coordset(x=Coord([0.0, 1.0, 2.0, 3.0, 4.0]))
+    with pytest.raises(ValueError, match="exceeds the double-precision range"):
+        scp.Baseline(model="polynomial", order=1).fit(dataset)
