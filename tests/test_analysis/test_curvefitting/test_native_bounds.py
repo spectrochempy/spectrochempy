@@ -465,6 +465,33 @@ def test_native_covariance_widens_probes_for_bounded_weak_joint_direction():
     assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
 
 
+def test_native_covariance_retries_unbounded_weak_joint_direction():
+    from spectrochempy.analysis.curvefitting._covariance_qualification import (
+        _native_covariance_sensitivity,
+    )
+
+    dominant = 1e-5 * np.array([1.0, -1.0, 1.0, -1.0])
+    independent = 1.83e-11 * np.array([1.0, -1.0, -1.0, 1.0])
+    design = np.column_stack((dominant, dominant + independent))
+
+    def residual(parameters):
+        return 2.0 - (1.0 + design @ parameters)
+
+    values = np.zeros(2)
+    resolved, evaluations = _native_covariance_sensitivity(
+        residual,
+        values,
+        np.array([[-np.inf, np.inf]] * 2),
+        residual(values),
+        -design,
+        np.ones(2),
+        data_reference=np.full(4, 2.0),
+    )
+
+    assert resolved
+    assert 8 < evaluations <= 2 * 48
+
+
 def test_native_covariance_does_not_treat_zero_residual_roundoff_as_signal():
     epsilon = np.finfo(float).eps
     slope = epsilon / epsilon ** (1 / 3)

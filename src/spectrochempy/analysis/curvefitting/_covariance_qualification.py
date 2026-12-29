@@ -126,9 +126,14 @@ def _native_covariance_resolved(
             if not np.isfinite(step) or step <= 0:
                 return False
             if widen:
-                if max_step <= accepted_steps[index] or attempts[index] >= 12:
+                wider_step = min(max(max_step, 8.0 * accepted_steps[index]), limit)
+                if (
+                    not np.isfinite(wider_step)
+                    or wider_step <= accepted_steps[index]
+                    or attempts[index] >= 12
+                ):
                     return True
-                step = max_step
+                step = max_step = wider_step
             while True:
                 attempts[index] += 1
                 estimates = []
