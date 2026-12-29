@@ -376,6 +376,25 @@ def test_negating_inferred_unsigned_coordinates_produces_signed_values():
     np.testing.assert_array_equal((axis * -1).data, expected)
 
 
+def test_unitful_unsigned_origin_shift_can_exceed_signed_integer_range():
+    origin = 2**63 + 5
+    axis = Coord(
+        np.array([origin, origin + 1, origin + 2], dtype=np.uint64),
+        units="m",
+        rounding=False,
+    )
+
+    forward = axis - origin * ur.m
+    reflected = origin - axis
+    reflected_ufunc = np.subtract(origin, axis)
+
+    np.testing.assert_array_equal(forward.data, [0, 1, 2])
+    assert forward.units == ur.m
+    for result in (reflected, reflected_ufunc):
+        np.testing.assert_array_equal(result.data, [0, -1, -2])
+        assert result.units == ur.m
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
     start = 2**24 - 3

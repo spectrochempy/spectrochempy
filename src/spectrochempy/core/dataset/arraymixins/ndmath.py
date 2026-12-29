@@ -4386,6 +4386,10 @@ class NDMath:
             source_dtype = d.dtype
             d = d.astype(object)
             q = Quantity(1, q.units) if isinstance(q, Quantity) else 1
+            otherqs = [
+                Quantity(1, probe.units) if isinstance(probe, Quantity) else 1
+                for probe in otherqs
+            ]
             if integral_affine_operand:
                 args = [int(args[0])]
 
