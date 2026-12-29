@@ -372,7 +372,10 @@ class Coord(NDMath, NDArray):
     @data.setter
     def data(self, data):
         retained_integer_grid = (
-            self._has_integer_float_grid()
+            (
+                self._has_integer_float_grid()
+                or (self._keep_integer_storage and self.dtype.kind in "iu")
+            )
             and isinstance(data, np.ndarray)
             and data.dtype == self.dtype
             and np.array_equal(data, self._data)

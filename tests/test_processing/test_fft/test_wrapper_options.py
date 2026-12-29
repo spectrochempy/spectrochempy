@@ -259,6 +259,16 @@ def test_zero_fill_extends_integer_coordinate_at_float_precision_boundary():
     np.testing.assert_array_equal(result.x._data, expected, strict=True)
 
 
+def test_identical_factory_data_assignment_preserves_stored_integer_bounds():
+    coord = Coord.linspace(252, 254, 3, dtype=np.uint8, rounding=False)
+    coord.data = coord.data
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+
+    assert dataset.x.dtype == np.dtype(np.uint8)
+    with pytest.raises(ValueError, match="Cannot represent the coordinate spacing"):
+        dataset.zf_size(size=5)
+
+
 def test_zero_fill_rejects_overflowing_integer_coordinate():
     last = np.iinfo(np.int64).max
     axis = np.array([last - 20010, last - 10005, last], dtype=np.int64)
