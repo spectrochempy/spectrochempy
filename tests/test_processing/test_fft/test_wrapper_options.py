@@ -603,6 +603,18 @@ def test_arithmetic_does_not_make_an_edited_integer_grid_trusted(inplace):
     np.testing.assert_array_equal(result.x.data, reference.x.data, strict=True)
 
 
+def test_unit_conversion_does_not_make_an_edited_integer_grid_trusted():
+    coord = Coord([0, 1, 2], units="week", rounding=False)
+    last = 2**53 // 7
+    coord[:] = [last - 2, last - 1, last]
+
+    converted = coord.to("day")
+    padded = NDDataset(np.ones(3), coordset=[converted]).zf_size(size=6)
+
+    assert padded.x.dtype == np.dtype(float)
+    np.testing.assert_array_equal(padded.x.data, np.arange(last - 2, last + 4) * 7.0)
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_padding_reestablishes_reference_after_repairing_irregular_selection(rounding):
     coord = Coord([0, 1, 2, 3], rounding=rounding)[[0, 1, 3]]

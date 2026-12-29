@@ -583,7 +583,9 @@ class Coord(NDMath, NDArray):
             if not same_values:
                 new._keep_integer_storage = new.dtype.kind in "iu"
                 new._integer_float_grid = None
-                if converted_integer_samples:
+                if converted_integer_samples and (
+                    self._integer_float_grid is None or self._has_integer_float_grid()
+                ):
                     intervals = np.diff(new._data.astype(np.int64))
                     if intervals.size and np.all(intervals == intervals[0]):
                         new._remember_integer_float_grid()

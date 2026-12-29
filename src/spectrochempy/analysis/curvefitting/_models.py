@@ -104,7 +104,8 @@ def make_units_compatibility(func):
                 extra_kwargs["_integer_axis_step"] = abs(int(x[1]) - int(x[0]))
             if position.ndim == 0:
                 position = position.item()
-                origin = int(position) if np.isfinite(position) else int(x[0])
+                finite = isinstance(position, int) or np.isfinite(position)
+                origin = int(position) if finite else int(x[0])
                 x = _axis_offsets(x, origin)
                 newargs[index] = position - origin
             elif position.dtype.kind in "iu":

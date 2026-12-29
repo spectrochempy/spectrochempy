@@ -241,6 +241,15 @@ def test_legacy_profile_accepts_vector_positions_on_integer_axis():
     np.testing.assert_array_equal(actual, expected)
 
 
+def test_legacy_profile_accepts_scalar_center_larger_than_uint64():
+    axis = scp.Coord([2**53 - 2, 2**53, 2**53 + 2])
+
+    with pytest.warns(DeprecationWarning):
+        profile = scp.gaussian(axis, 1, 2**64, 2, normalized=False)
+
+    np.testing.assert_array_equal(profile.data, np.zeros(3))
+
+
 def test_vector_positions_on_large_integer_axis_keep_exact_distances():
     x = np.array([2**53 + 1, 2**53 + 3, 2**53 + 5], dtype=np.int64)
     positions = np.array([2**53, 2**53 + 2, 2**53 + 4], dtype=np.int64)
