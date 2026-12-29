@@ -4167,6 +4167,7 @@ class NDMath:
         args: list,
         isufunc: bool,
         reflected: bool = False,
+        promote_inplace: bool = True,
     ) -> np.ndarray:
         """
         Execute *f* on data *d* and operand *args*.
@@ -4226,7 +4227,8 @@ class NDMath:
         else:
             branch = _ExecutionPlan.select(fname, d, args)
             if (
-                branch == _ExecutionPlan.REAL
+                promote_inplace
+                and branch == _ExecutionPlan.REAL
                 and not reflected
                 and fname
                 in {
@@ -4240,10 +4242,19 @@ class NDMath:
                 }
             ):
                 with suppress(TypeError, ValueError):
+                    norm_args = [
+                        np.asarray(arg)
+                        if not isinstance(
+                            arg,
+                            (int, float, complex, bool, np.generic, np.ndarray),
+                        )
+                        else arg
+                        for arg in args
+                    ]
                     target = (
-                        np.result_type(d, np.float64, *args)
+                        np.result_type(d, np.float64, *norm_args)
                         if fname == "itruediv" and d.dtype.kind in "biu"
-                        else np.result_type(d, *args)
+                        else np.result_type(d, *norm_args)
                     )
                     if target != d.dtype:
                         d = d.astype(target)
@@ -4450,7 +4461,12 @@ class NDMath:
         )
 
         # perform operation on magnitudes
-        data = self._execute_operation(f, fname, d, args, isufunc, reflected)
+        promote_inplace = not (
+            objtype == "Coord" and getattr(obj, "_keep_integer_storage", False)
+        )
+        data = self._execute_operation(
+            f, fname, d, args, isufunc, reflected, promote_inplace=promote_inplace
+        )
         if widen_integer_coord:
             data = _narrow_integer_coord_result(data, source_dtype)
 

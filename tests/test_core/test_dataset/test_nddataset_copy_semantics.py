@@ -509,6 +509,29 @@ def test_mixed_dtype_inplace_arithmetic_on_original_and_copy():
     assert same_f32.dtype == np.float64
     np.testing.assert_allclose(same_f32.data, np.array([2.5, 4.5]))
 
+    # Sequence (list/tuple) operands also promote in-place on integer datasets
+    list_inpl = NDDataset([1, 2, 3], dtype="int32")
+    list_inpl += [0.5, 0.5, 0.5]
+    assert list_inpl.dtype == np.float64
+    np.testing.assert_allclose(list_inpl.data, np.array([1.5, 2.5, 3.5]))
+
+
+@pytest.mark.parametrize("dtype", [None, np.float64, np.float32])
+def test_numeric_string_reassignment_converts_to_numeric(dtype):
+    """Assigning numeric strings converts to numeric rather than storing Unicode."""
+    dataset = NDDataset([1, 2]) if dtype is None else NDDataset([1, 2], dtype=dtype)
+    expected_dtype = np.float64 if dtype is None else np.dtype(dtype)
+
+    dataset.data = ["3.4", "5.6"]
+
+    assert dataset.dtype == expected_dtype
+    np.testing.assert_allclose(dataset.data, np.array([3.4, 5.6], dtype=expected_dtype))
+    plus_one = dataset + 1
+    assert plus_one.dtype == expected_dtype
+    np.testing.assert_allclose(
+        plus_one.data, np.array([4.4, 6.6], dtype=expected_dtype)
+    )
+
 
 def test_longdouble_operand_order_symmetry_add_and_concatenate():
     """Addition and concatenation with default float64 preserve longdouble in both orders."""

@@ -146,9 +146,13 @@ class NDComplexArray(NDArray):
             elif self._dtype in TYPE_COMPLEX:
                 data = self._make_complex(data)
 
-            elif not self._initializing:
-                # Reassigning data onto an already-initialized or copied dataset
-                # (e.g., copy-then-assign functions): promote instead of
+            elif (
+                not self._initializing
+                and self._dtype.kind in "biufc"
+                and data.dtype.kind in "biufc"
+            ):
+                # Reassigning numeric data onto an already-initialized or copied
+                # dataset (e.g., copy-then-assign functions): promote instead of
                 # downcasting back to the source dtype.
                 with contextlib.suppress(TypeError, ValueError):
                     promoted = np.result_type(self._dtype, data.dtype)
@@ -167,8 +171,12 @@ class NDComplexArray(NDArray):
                     data = data.astype(np.dtype(self._dtype), copy=False)
 
         elif data.dtype not in TYPE_COMPLEX:
-            if not self._initializing and self._data is not None:
-                # Reassigning wider data (e.g., longdouble) onto an
+            if (
+                not self._initializing
+                and self._data is not None
+                and data.dtype.kind in "biufc"
+            ):
+                # Reassigning wider numeric data (e.g., longdouble) onto an
                 # already-populated default-float64 dataset or its copy:
                 # promote rather than narrowing back to float64.
                 with contextlib.suppress(TypeError, ValueError):

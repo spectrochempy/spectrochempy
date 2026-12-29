@@ -625,9 +625,13 @@ class NDArray(tr.HasTraits):
         if self._dtype is not None:
             if self._dtype == data.dtype:
                 pass
-            elif not self._initializing:
-                # Reassigning data onto an already-initialized or copied array:
-                # promote instead of downcasting back to the previous dtype.
+            elif (
+                not self._initializing
+                and self._dtype.kind in "biufc"
+                and data.dtype.kind in "biufc"
+            ):
+                # Reassigning numeric data onto an already-initialized or copied
+                # array: promote instead of downcasting back to the previous dtype.
                 with contextlib.suppress(TypeError, ValueError):
                     promoted = np.result_type(self._dtype, data.dtype)
                     if promoted != data.dtype:
