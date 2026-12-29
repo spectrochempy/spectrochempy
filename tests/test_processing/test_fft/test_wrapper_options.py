@@ -587,6 +587,22 @@ def test_integral_edit_undergoes_exact_padding_after_relinearization():
     )
 
 
+@pytest.mark.parametrize("inplace", [False, True])
+def test_arithmetic_does_not_make_an_edited_integer_grid_trusted(inplace):
+    origin = 2**53
+    coord = Coord([0, 3, 6], rounding=False)
+    coord[:] = [origin - 10, origin - 7, origin - 4]
+    reference = NDDataset(np.ones(3), coordset=[coord]).zf_size(size=6)
+
+    if inplace:
+        coord += 0
+    else:
+        coord = coord + 0
+    result = NDDataset(np.ones(3), coordset=[coord]).zf_size(size=6)
+
+    np.testing.assert_array_equal(result.x.data, reference.x.data, strict=True)
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_padding_reestablishes_reference_after_repairing_irregular_selection(rounding):
     coord = Coord([0, 1, 2, 3], rounding=rounding)[[0, 1, 3]]

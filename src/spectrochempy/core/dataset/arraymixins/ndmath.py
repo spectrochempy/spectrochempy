@@ -603,6 +603,14 @@ def _preserves_uniform_coord(coord, fname, operands, data):
     )
 
 
+def _has_stale_integer_grid(operands):
+    return builtins.any(
+        getattr(operand, "_integer_float_grid", None) is not None
+        and not operand._has_integer_float_grid()
+        for operand in operands
+    )
+
+
 class _PreserveTitle:
     """Sentinel returned by the title engine for "keep the source title verbatim"."""
 
@@ -4498,10 +4506,13 @@ class NDMath:
             uniform = returntype == "Coord" and _preserves_uniform_coord(
                 self, fname, [self, other], data
             )
+            refresh_integer_grid = (
+                returntype == "Coord" and not _has_stale_integer_grid((self, other))
+            )
             self._apply_inplace_result(data, units, mask, title, history)
             if uniform:
                 self._remember_uniform_grid()
-            if returntype == "Coord":
+            if refresh_integer_grid:
                 self._update_integer_float_grid_after_math((self, other))
 
             return self
@@ -4566,7 +4577,8 @@ class NDMath:
         if returntype == "Coord":
             if _preserves_uniform_coord(self, fname, operands, data):
                 new._remember_uniform_grid()
-            new._update_integer_float_grid_after_math(operands)
+            if not _has_stale_integer_grid(operands):
+                new._update_integer_float_grid_after_math(operands)
 
         if geometry is not None:
             new._dims = list(geometry.dims)
