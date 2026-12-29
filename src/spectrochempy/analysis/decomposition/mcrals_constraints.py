@@ -1693,6 +1693,36 @@ class ModelProfile(Constraint):
     the constrained profile. This generalises the historical ``getConc``
     and ``getSpec`` mechanisms of :class:`MCRALS`.
 
+    .. rubric:: What the model step fits
+
+    The model is fitted to the current profile of its side, not to ``X``.
+    Besides ``model_args`` and ``model_kwargs``, it receives only this
+    profile: the least-squares profile after the constraints listed before
+    this one. Parameters adjusted by the model, for instance by
+    :meth:`~spectrochempy.ActionMassKinetics.fit_to_concentrations`,
+    therefore do not in general minimize the lack of fit of ``X``. They can
+    differ from a direct least-squares fit of the model to ``X``, as the
+    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>` shows.
+
+    Check the parameters of an iterative model with a tighter inner tolerance
+    before interpreting them. With a loose tolerance, an inner search can
+    return its starting parameters. The profiles then stop changing, and
+    :class:`~spectrochempy.MCRALS` reports convergence with a residual change
+    of exactly zero. Also tighten ``tol_residual_change``: the parameters can
+    keep changing slowly.
+
+    A model can return its fitted parameters as a third value, as
+    ``fit_to_concentrations`` does. Read them in
+    :attr:`~spectrochempy.MCRALS.extraOutputGetConc` or
+    :attr:`~spectrochempy.MCRALS.extraOutputGetSpec`, which keep this value
+    for the returned iteration. Objects that the model updates in place, such
+    as the parameter dictionary in ``model_args`` and the
+    :class:`~spectrochempy.ActionMassKinetics` object, hold the last iteration
+    performed instead. The two can differ when MCR-ALS stops without
+    converging and returns an earlier iteration.
+    New arguments returned as a second value are used for the next iteration,
+    but are not written back to ``model_args``.
+
     .. rubric:: Mapping semantics
 
     The optional ``mapping`` parameter controls how model output

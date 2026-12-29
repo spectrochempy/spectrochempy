@@ -802,6 +802,14 @@ class ActionMassKinetics(tr.HasTraits):
         r"""
         Fit rate parameters and concentrations to a concentration profile.
 
+        The parameters minimize the sum of squared differences between the
+        modelled concentrations and the selected columns of ``Cexp``, with
+        `~scipy.optimize.minimize` (Nelder-Mead by default). In
+        :class:`~spectrochempy.MCRALS`, through a
+        :class:`~spectrochempy.analysis.constraints.ModelProfile` constraint,
+        ``Cexp`` is the current ALS concentration profile: the parameters are
+        fitted to it, not to the measured spectra.
+
         Parameters
         ----------
         Cexp : `NDDataset` or `list` or `tuple` of NDDatasets
@@ -824,12 +832,26 @@ class ActionMassKinetics(tr.HasTraits):
             ``method`` (``Method`` is also accepted), ``bounds``, ``tol`` and
             ``options``. ``left_op`` is a (n_reactions x n_reactions) matrix
             applied to the rate parameters after each update, e.g. to impose
-            equal parameters for several reactions.
+            equal parameters for several reactions. ``options["disp"]``
+            defaults to `True`. With the default ``tol=None``, Nelder-Mead
+            stops at an absolute tolerance of 1e-4, which can be loose for
+            small rate constants. In MCR-ALS, pass a tighter ``tol`` to check
+            the parameters.
 
         Returns
         -------
-        `dict`
-            A result dictionary.
+        Ckin : `~numpy.ndarray` or `list` of `~numpy.ndarray`
+            Concentration profiles computed with the fitted parameters, one
+            array per set of initial concentrations of this object (a single
+            array when there is one set). The rate parameters of
+            this object are also set to the fitted values.
+        new_args : `tuple`
+            ``(iexp, i2iexp, dict_param_to_optimize)``, where
+            ``dict_param_to_optimize`` is the input dictionary, updated in
+            place with the fitted parameters.
+        optim_res : `~scipy.optimize.OptimizeResult`
+            The optimizer result. ``optim_res["x"]`` holds the fitted
+            parameters, in the order of ``dict_param_to_optimize``.
 
         """
         if optimizer_kwargs is None:

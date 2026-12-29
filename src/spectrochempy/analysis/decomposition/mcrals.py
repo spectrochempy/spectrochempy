@@ -930,9 +930,10 @@ class MCRALS(DecompositionAnalysis):
     iteration. ``result.diagnostics["returned_iteration"]`` gives this
     iteration, and ``result.diagnostics["n_iter"]`` the number of iterations
     performed. Iteration histories (``C_constrained_list``...) still contain
-    all iterations. The arguments of a ``ModelProfile`` constraint, and any
-    object its model modifies (for instance the rate constants of an
-    ``ActionMassKinetics`` object), keep the state of the last iteration.
+    all iterations. Objects that a ``ModelProfile`` model updates in place
+    keep the state of the last iteration, for instance the parameter
+    dictionary and the rate constants updated by
+    ``ActionMassKinetics.fit_to_concentrations``.
 
     The default constraints (``constraints=None``) are the non-negativity of
     ``C`` and ``St`` and the unimodality of all concentration profiles (legacy
@@ -1211,8 +1212,7 @@ where:
   (:term:`n_observations` , len(``hardConc``),
 - ``newArgsGetConc`` are the updated parameters for the next iteration (can be `None`),
 - ``extraOutputGetConc`` can be any other relevant output to be kept in
-  ``extraOutputGetConc`` attribute, a list of ``extraOutputGetConc`` at each MCR ALS
-  iteration.
+  the ``extraOutputGetConc`` attribute, for the returned MCR-ALS iteration.
 
 .. note::
     ``getConc`` can be also a serialized function created using dill and base64
@@ -1359,8 +1359,8 @@ with:
 - ``hardSt``\ : `~numpy.ndarray` or `NDDataset` of shape
   ``(n_observations, len(hardSpec)``,
 - ``newArgsGetSpec``\ : updated parameters for the next ALS iteration (can be None),
-- ``extraOutputGetSpec``\ : any other relevant output to be kept in
-  `extraOutputGetSpec` attribute, a list of ``extraOutputGetSpec`` at each iterations.
+- ``extraOutputGetSpec``\ : any other relevant output to be kept in the
+  `extraOutputGetSpec` attribute, for the returned MCR-ALS iteration.
 
 .. note::
     ``getSpec`` can be also a serialized function created using dill and base64
@@ -4010,12 +4010,28 @@ and `St`.
 
     @property
     def extraOutputGetConc(self):
-        """The extra outputs of the external function used to get concentrations."""
+        """
+        Extra outputs of the concentration model at the returned iteration.
+
+        A list holding the third value returned by the model of a
+        ``ModelProfile("C", ...)`` constraint (or ``getConc``), or an empty
+        list. With several such models, or one call per block, only the
+        output of the last call is kept. For instance, with
+        ``ActionMassKinetics.fit_to_concentrations``,
+        ``extraOutputGetConc[-1]["x"]`` gives the fitted rate parameters.
+        """
         return self._outfit[4]
 
     @property
     def extraOutputGetSpec(self):
-        """The extra outputs of the external function used to get spectra."""
+        """
+        Extra outputs of the spectral model at the returned iteration.
+
+        A list holding the third value returned by the model of a
+        ``ModelProfile("St", ...)`` constraint (or ``getSpec``), or an empty
+        list. With several such models, or one call per block, only the
+        output of the last call is kept.
+        """
         return self._outfit[5]
 
     @property
