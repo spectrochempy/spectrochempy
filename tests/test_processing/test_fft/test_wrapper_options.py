@@ -395,6 +395,24 @@ def test_unitful_unsigned_origin_shift_can_exceed_signed_integer_range():
         assert result.units == ur.m
 
 
+def test_scaling_signed_axis_can_cross_signed_integer_range_before_padding():
+    axis = Coord([2**62, 2**62 + 1024, 2**62 + 2048], rounding=False)
+    scaled = axis * 2
+    expected = np.uint64(2**63) + np.arange(4, dtype=np.uint64) * 2048
+
+    np.testing.assert_array_equal(scaled.data, expected[:3], strict=True)
+    padded = NDDataset(np.ones(3), coordset=[scaled]).zf_size(size=4)
+    np.testing.assert_array_equal(padded.x.data, expected, strict=True)
+
+
+def test_reflected_origin_subtraction_does_not_pre_negate_signed_minimum():
+    origin = np.iinfo(np.int64).min
+    axis = Coord([origin, origin + 1, origin + 2], rounding=False)
+
+    np.testing.assert_array_equal((origin - axis).data, [0, -1, -2])
+    np.testing.assert_array_equal(np.subtract(origin, axis).data, [0, -1, -2])
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
     start = 2**24 - 3

@@ -611,9 +611,10 @@ def _has_stale_integer_grid(operands):
     )
 
 
-def _narrow_unsigned_coord_result(values, source_dtype):
+def _narrow_integer_coord_result(values, source_dtype):
     low, high = builtins.min(values), builtins.max(values)
-    if 0 <= low <= high <= np.iinfo(source_dtype).max:
+    source_limits = np.iinfo(source_dtype)
+    if source_limits.min <= low <= high <= source_limits.max:
         return values.astype(source_dtype)
     signed = np.iinfo(np.int64)
     if signed.min <= low <= high <= signed.max:
@@ -626,6 +627,18 @@ def _narrow_unsigned_coord_result(values, source_dtype):
 def _is_real_scalar(value):
     return isinstance(value, (int, float, np.integer, np.floating)) or (
         isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "iuf"
+    )
+
+
+def _reflect_integer_coord_subtraction(returntype, coord, scalar):
+    return (
+        returntype == "Coord"
+        and coord.dtype is not None
+        and (
+            coord.dtype.kind == "u"
+            or (coord.dtype.kind == "i" and coord._dtype is None)
+        )
+        and _is_real_scalar(scalar)
     )
 
 
@@ -3510,11 +3523,7 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                if (
-                    returntype == "Coord"
-                    and inputs[0].dtype.kind == "u"
-                    and _is_real_scalar(inputs[1])
-                ):
+                if _reflect_integer_coord_subtraction(returntype, *inputs):
                     reflected = True
                 else:
                     fname = "add"
@@ -4375,14 +4384,17 @@ class NDMath:
                 )
             )
         )
-        widen_unsigned_coord = (
+        widen_integer_coord = (
             objtype == "Coord"
-            and (source._dtype is None or (reflected and not inplace))
-            and d.dtype.kind == "u"
+            and d.dtype.kind in "iu"
+            and (
+                source._dtype is None
+                or (d.dtype.kind == "u" and reflected and not inplace)
+            )
             and d.size > 0
             and (integral_affine_operand or fname in {"neg", "negative"})
         )
-        if widen_unsigned_coord:
+        if widen_integer_coord:
             source_dtype = d.dtype
             d = d.astype(object)
             q = Quantity(1, q.units) if isinstance(q, Quantity) else 1
@@ -4400,8 +4412,8 @@ class NDMath:
 
         # perform operation on magnitudes
         data = self._execute_operation(f, fname, d, args, isufunc, reflected)
-        if widen_unsigned_coord:
-            data = _narrow_unsigned_coord_result(data, source_dtype)
+        if widen_integer_coord:
+            data = _narrow_integer_coord_result(data, source_dtype)
 
         # restrict the result mask to the explicit operand masks
         data, mask = self._apply_explicit_mask(
@@ -4463,11 +4475,7 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                if (
-                    returntype == "Coord"
-                    and inputs[0].dtype.kind == "u"
-                    and _is_real_scalar(inputs[1])
-                ):
+                if _reflect_integer_coord_subtraction(returntype, *inputs):
                     reflected = True
                 else:
                     fname = "add"
@@ -4572,7 +4580,7 @@ class NDMath:
             self._apply_inplace_result(data, units, mask, title, history)
             if uniform:
                 self._remember_uniform_grid()
-            if returntype == "Coord" and self.dtype.kind not in "iu":
+            if returntype == "Coord" and self._data.dtype.kind not in "iu":
                 self._keep_integer_storage = False
             if refresh_integer_grid:
                 self._update_integer_float_grid_after_math((self, other))
@@ -4637,7 +4645,7 @@ class NDMath:
 
         new._data = cpy.deepcopy(data)
         if returntype == "Coord":
-            if new.dtype.kind not in "iu":
+            if new._data.dtype.kind not in "iu":
                 new._keep_integer_storage = False
             if _preserves_uniform_coord(self, fname, operands, data):
                 new._remember_uniform_grid()
