@@ -452,6 +452,26 @@ def test_constant_integer_axis_stays_linear_on_conversion(rounding, dtype):
     assert dataset.zf_size(size=5).shape == (5,)
 
 
+def test_equivalent_unit_conversion_does_not_mark_collapsed_axis_linear():
+    coord = Coord(np.arange(2**53, 2**53 + 3, dtype=np.int64), units="Hz")
+
+    converted = coord.to("1/s")
+
+    assert not converted.linear
+    np.testing.assert_array_equal(converted.spacing.magnitude, [0, 2])
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_unit_conversion_of_large_unsigned_samples_does_not_wrap(rounding):
+    values = np.uint64(2**53 + 1) + np.arange(3, dtype=np.uint64)
+    coord = Coord(values, units="day", rounding=rounding)
+
+    converted = coord.to("s")
+
+    expected = np.asarray([int(value) * 86400 for value in values], dtype=float)
+    np.testing.assert_allclose(converted.data, expected)
+
+
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():
     dataset = NDDataset(np.ones(3), coordset=[Coord([0, 1, 2], units="s")])
 

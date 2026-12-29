@@ -130,7 +130,8 @@ def _real_fft_axis(dataset, dim):
             "Within-block samples are not uniformly spaced. Supply an explicit regular coordinate to use a uniform approximation."
         )
     with np.errstate(over="ignore"):
-        steps = np.diff(values.astype(float))
+        samples = values.astype(object if values.dtype.kind in "iu" else float)
+        steps = np.diff(samples).astype(float, copy=False)
     if (
         not np.isfinite(steps).all()
         or steps[0] <= 0

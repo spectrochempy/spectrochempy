@@ -517,7 +517,12 @@ class Coord(NDMath, NDArray):
                 )
             intervals = np.diff(samples)
             source_uniform = bool(np.all(intervals == intervals[0]))
-        same_values = np.array_equal(self._data, new._data)
+        if integral_samples and self.dtype != new.dtype:
+            same_values = np.array_equal(
+                self._data.astype(object), new._data.astype(object)
+            )
+        else:
+            same_values = np.array_equal(self._data, new._data)
         same_dimension = (
             self.has_units
             and new.has_units
@@ -527,6 +532,14 @@ class Coord(NDMath, NDArray):
             (f"{self.units:P}" == "absorbance") != (f"{new.units:P}" == "absorbance")
         )
         affine_conversion = same_dimension and not photometric
+        collapsed_samples = (
+            integral_samples
+            and affine_conversion
+            and not same_values
+            and np.any(
+                (self._data[1:] != self._data[:-1]) & (new._data[1:] == new._data[:-1])
+            )
+        )
         uniform = source_uniform and same_values
         if (
             source_uniform
@@ -564,7 +577,7 @@ class Coord(NDMath, NDArray):
                         new._remember_integer_float_grid()
         elif (
             integer_provenance
-            and not source_uniform
+            and (not source_uniform or collapsed_samples)
             and (integral_samples or not self._rounding)
             and (same_values or affine_conversion)
         ):
@@ -1081,8 +1094,26 @@ class Coord(NDMath, NDArray):
     @staticmethod
     def _unittransform(new, units):
         oldunits = new.units
-        udata = (new.data * oldunits).to(units)
-        new._data = udata.m
+        samples = new.data
+        if (
+            samples.dtype.kind in "iu"
+            and units is not None
+            and oldunits.dimensionality == units.dimensionality
+        ):
+            udata = Quantity(samples.astype(object), oldunits).to(units)
+            magnitudes = udata.m
+            limits = np.iinfo(samples.dtype)
+            if all(
+                isinstance(value, (int, np.integer))
+                and limits.min <= value <= limits.max
+                for value in magnitudes.flat
+            ):
+                new._data = magnitudes.astype(samples.dtype)
+            else:
+                new._data = magnitudes.astype(float)
+        else:
+            udata = (samples * oldunits).to(units)
+            new._data = udata.m
         new._units = udata.units
         return new
 
