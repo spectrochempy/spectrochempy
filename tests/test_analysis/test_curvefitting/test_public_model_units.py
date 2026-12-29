@@ -543,6 +543,46 @@ def test_unrepresentable_declared_covariance_preserves_the_fitted_model():
     np.testing.assert_allclose(result.fitted.data.ravel(), 2 * x, rtol=0.01)
 
 
+@pytest.mark.parametrize(
+    ("unit", "duration", "reason"),
+    [
+        ("s", 2e150, "unresolved_parameter_sensitivity"),
+        ("ys", 2e174, "numeric_range"),
+    ],
+)
+def test_declared_covariance_range_takes_precedence_over_unresolved_sensitivity(
+    unit, duration, reason
+):
+    def cubic(x, duration=2e150):
+        return (duration / 1e150 - 2) ** 3 * x
+
+    model = scp.Model(
+        cubic,
+        input_units={"x": "dimensionless", "duration": "s"},
+        output_unit="V",
+    )
+    params = model.make_params(
+        duration=scp.Parameter(
+            duration,
+            min=0,
+            unit=unit,
+            backend_unit="s",
+            diagnostic_reference=2e150 * scp.ur.s,
+        ),
+    )
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = 1e-10 * np.array([1.0, -1.0, -1.0, 1.0])
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, units="dimensionless")], units="V")
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["duration"] == pytest.approx(duration)
+    assert result.covariance is result.stderr is result.confidence_intervals is None
+    assert result.diagnostics["covariance_reason"] == reason
+
+
 def test_two_custom_peaks_share_width_with_different_component_units():
     def peak(x, height=1, center=1600, width=10):
         if width <= 0:

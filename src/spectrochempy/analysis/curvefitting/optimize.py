@@ -347,7 +347,6 @@ def _compute_covariance_matrix(
     *,
     transform_derivatives=None,
     near_bounds=False,
-    sensitivity_resolved=True,
 ):
     """
     Compute an approximate parameter covariance matrix from the retained Jacobian.
@@ -465,9 +464,6 @@ def _compute_covariance_matrix(
         sigma2 > 0 and np.any(np.diag(covariance) == 0)
     ):
         diagnostics["covariance_reason"] = "numeric_range"
-        return None
-    if not sensitivity_resolved:
-        diagnostics["covariance_reason"] = "unresolved_parameter_sensitivity"
         return None
     diagnostics["covariance_reason"] = None
     return _freeze_covariance_matrix(covariance)
@@ -2988,9 +2984,6 @@ class Optimize(DecompositionAnalysis):
                 "covariance_near_parameter_bounds",
                 self._solver_artifacts.get("near_parameter_bounds", False),
             ),
-            sensitivity_resolved=self._solver_artifacts.get(
-                "covariance_sensitivity_resolved", True
-            ),
         )
         fit_diagnostics["jacobian_coordinates"] = self._solver_artifacts.get(
             "jacobian_coordinates", "optimizer"
@@ -3011,6 +3004,11 @@ class Optimize(DecompositionAnalysis):
                     fit_diagnostics["covariance_reason"] = "numeric_range"
             if fit_diagnostics["jacobian_coordinates"] == "physical":
                 fit_diagnostics["jacobian_coordinates"] = "backend_physical"
+        if covariance is not None and not self._solver_artifacts.get(
+            "covariance_sensitivity_resolved", True
+        ):
+            covariance = None
+            fit_diagnostics["covariance_reason"] = "unresolved_parameter_sensitivity"
         fit_config = getattr(
             self,
             "_fit_config",
