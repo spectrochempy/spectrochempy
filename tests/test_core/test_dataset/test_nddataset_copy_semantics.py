@@ -609,3 +609,88 @@ def test_baseline_rejects_longdouble_overflow_on_narrowing():
     dataset.set_coordset(x=Coord([0.0, 1.0, 2.0, 3.0, 4.0]))
     with pytest.raises(ValueError, match="exceeds the double-precision range"):
         scp.Baseline(model="polynomial", order=1).fit(dataset)
+
+
+def test_complex_and_longdouble_concatenate_and_inplace_add():
+    """Promoted complex results are not reinterpreted as interleaved real data."""
+    c = NDDataset([1 + 2j, 3 + 4j], dtype="complex128")
+    ld = NDDataset([1, 2], dtype="longdouble")
+    expected_dtype = np.result_type(np.complex128, np.longdouble)
+
+    cl = scp.concatenate(c, ld)
+    assert cl.shape == (4,)
+    assert cl.dtype == expected_dtype
+    assert_array_equal(
+        cl.data,
+        np.array([1 + 2j, 3 + 4j, 1 + 0j, 2 + 0j], dtype=expected_dtype),
+    )
+
+    lc = scp.concatenate(ld, c)
+    assert lc.shape == (4,)
+    assert lc.dtype == expected_dtype
+    assert_array_equal(
+        lc.data,
+        np.array([1 + 0j, 2 + 0j, 1 + 2j, 3 + 4j], dtype=expected_dtype),
+    )
+
+    inpl_c = c.copy()
+    inpl_c += ld
+    assert inpl_c.shape == (2,)
+    assert inpl_c.dtype == expected_dtype
+    assert_array_equal(
+        inpl_c.data,
+        np.array([2 + 2j, 5 + 4j], dtype=expected_dtype),
+    )
+
+    inpl_l = ld.copy()
+    inpl_l += c
+    assert inpl_l.shape == (2,)
+    assert inpl_l.dtype == expected_dtype
+    assert_array_equal(
+        inpl_l.data,
+        np.array([2 + 2j, 5 + 4j], dtype=expected_dtype),
+    )
+
+    # Also exercise complex promotion unconditionally on platforms where longdouble == float64
+    c64 = NDDataset([1 + 2j, 3 + 4j], dtype="complex64")
+    f64 = NDDataset([1.0, 2.0], dtype="float64")
+    c64_f64 = scp.concatenate(c64, f64)
+    assert c64_f64.shape == (4,)
+    assert c64_f64.dtype == np.complex128
+    assert_array_equal(
+        c64_f64.data,
+        np.array([1 + 2j, 3 + 4j, 1 + 0j, 2 + 0j], dtype=np.complex128),
+    )
+    c64_inpl = c64.copy()
+    c64_inpl += f64
+    assert c64_inpl.shape == (2,)
+    assert c64_inpl.dtype == np.complex128
+    assert_array_equal(
+        c64_inpl.data,
+        np.array([2 + 2j, 5 + 4j], dtype=np.complex128),
+    )
+
+
+def test_datetime_coord_timedelta_arithmetic_preserves_dtype():
+    """Adding or subtracting a timedelta on a datetime64 Coord preserves datetime64."""
+    dates = np.array(["2026-01-01", "2026-01-02"], dtype="datetime64[D]")
+    x = Coord(dates, rounding=False)
+
+    shifted = x + np.timedelta64(1, "D")
+    assert shifted.dtype == np.dtype("datetime64[D]")
+    assert_array_equal(
+        shifted.data,
+        np.array(["2026-01-02", "2026-01-03"], dtype="datetime64[D]"),
+    )
+
+    shifted_back = shifted - np.timedelta64(1, "D")
+    assert shifted_back.dtype == np.dtype("datetime64[D]")
+    assert_array_equal(shifted_back.data, dates)
+
+    inpl = Coord(dates.copy(), rounding=False)
+    inpl += np.timedelta64(1, "D")
+    assert inpl.dtype == np.dtype("datetime64[D]")
+    assert_array_equal(
+        inpl.data,
+        np.array(["2026-01-02", "2026-01-03"], dtype="datetime64[D]"),
+    )

@@ -4230,6 +4230,7 @@ class NDMath:
                 promote_inplace
                 and branch == _ExecutionPlan.REAL
                 and not reflected
+                and d.dtype.kind in "biufc"
                 and fname
                 in {
                     "iadd",
@@ -4705,9 +4706,9 @@ class NDMath:
                 or data.dtype == np.bool_
             ):
                 new._dtype = None
-            elif (
-                new._dtype is not None
-                or np.result_type(np.float64, data.dtype) != np.float64
+            elif new._dtype is not None or (
+                data.dtype.kind in "biufc"
+                and np.result_type(np.float64, data.dtype) != np.float64
             ):
                 new._dtype = data.dtype
         new._data = cpy.deepcopy(data)

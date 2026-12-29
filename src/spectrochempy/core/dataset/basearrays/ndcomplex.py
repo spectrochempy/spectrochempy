@@ -143,17 +143,16 @@ class NDComplexArray(NDArray):
             if self._dtype == data.dtype:
                 pass  # nothing more to do
 
-            elif self._dtype in TYPE_COMPLEX:
-                data = self._make_complex(data)
-
             elif (
                 not self._initializing
                 and self._dtype.kind in "biufc"
                 and data.dtype.kind in "biufc"
+                and (self._dtype not in TYPE_COMPLEX or data.dtype.kind == "c")
             ):
                 # Reassigning numeric data onto an already-initialized or copied
-                # dataset (e.g., copy-then-assign functions): promote instead of
-                # downcasting back to the source dtype.
+                # dataset (e.g., copy-then-assign functions, concatenation, or
+                # in-place arithmetic): promote instead of downcasting back to
+                # the source dtype or reinterpreting complex data as interleaved.
                 with contextlib.suppress(TypeError, ValueError):
                     promoted = np.result_type(self._dtype, data.dtype)
                     if promoted != data.dtype:
@@ -163,6 +162,9 @@ class NDComplexArray(NDArray):
                         if promoted == np.float64 or promoted in TYPE_COMPLEX
                         else promoted
                     )
+
+            elif self._dtype in TYPE_COMPLEX:
+                data = self._make_complex(data)
 
             elif self._dtype not in TYPE_COMPLEX:
                 # Standard numpy dtype (float, int, etc.) — cast to it.
@@ -523,8 +525,13 @@ class NDComplexArray(NDArray):
         return out.rstrip()  # remove the trailings '\n'
 
     def _make_complex(self, data):
-        if data.dtype in TYPE_COMPLEX:
-            return data.astype(np.complex128)
+        if data.dtype in TYPE_COMPLEX or data.dtype.kind == "c":
+            target = (
+                self._dtype
+                if self._dtype is not None and self._dtype.kind == "c"
+                else np.complex128
+            )
+            return data.astype(target, copy=False)
 
         if data.shape[-1] % 2 != 0:
             raise ValueError(
