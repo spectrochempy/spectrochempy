@@ -5,6 +5,8 @@
 # ======================================================================================
 # ruff: noqa
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -104,3 +106,23 @@ def test_large_integer_apodization_shift_with_or_without_units(method):
 
     np.testing.assert_array_equal(actual.data, expected.data)
     assert actual.data[0] == 1
+
+
+@pytest.mark.parametrize("dtype", [float, np.int64])
+@pytest.mark.parametrize("method, options", [("em", {"lb": 1.0}), ("gm", {"gb": 1.0})])
+def test_shifted_apodization_accepts_fractional_scalar(dtype, method, options):
+    coord = Coord([0, 2, 5], dtype=dtype, units="us", rounding=False)
+    source = NDDataset(np.ones(3), coordset=[coord])
+    apodize = getattr(source, method)
+
+    np.testing.assert_array_equal(
+        apodize(shifted=Fraction(1, 2), **options).data,
+        apodize(shifted=0.5, **options).data,
+    )
+
+
+def test_integer_apodization_accepts_shift_larger_than_uint64():
+    coord = Coord([0, 2, 5], dtype=np.int64, units="us", rounding=False)
+    source = NDDataset(np.ones(3), coordset=[coord])
+
+    np.testing.assert_array_equal(source.em(lb=1.0, shifted=10**20).data, np.zeros(3))

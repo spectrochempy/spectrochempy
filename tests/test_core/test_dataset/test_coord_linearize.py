@@ -415,6 +415,20 @@ def test_conversion_keeps_fractionally_edited_integer_grid_irregular(units, scal
 
 
 @pytest.mark.parametrize("rounding", [False, True])
+@pytest.mark.parametrize(("units", "scale"), [("s", 1), ("ms", 1000)])
+def test_conversion_reclassifies_a_uniform_fractional_edit(rounding, units, scale):
+    coord = Coord([0, 2, 4, 6], units="s", rounding=rounding)
+    coord[:] = [0, 0.5, 1, 1.5]
+
+    converted = coord.to(units)
+
+    assert converted.linear
+    assert converted.spacing.magnitude == 0.5 * scale
+    dataset = NDDataset(np.ones(4), coordset=[converted])
+    assert dataset.zf_size(size=6).shape == (6,)
+
+
+@pytest.mark.parametrize("rounding", [False, True])
 def test_affine_temperature_conversion_does_not_floor_floating_spacing(rounding):
     coord = Coord(2**52 + np.arange(3, 7), units="K", rounding=rounding)
 

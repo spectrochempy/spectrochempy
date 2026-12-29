@@ -61,10 +61,11 @@ def _gm_effective_parameters(gb, lb, shifted):
 
 
 def _offset_from_shift(values, shift):
-    if values.dtype.kind in "iu" and np.isfinite(shift):
+    if values.dtype.kind in "iu":
         shift = np.asarray(shift).item()
-        whole = int(shift)
-        return (values.astype(object) - whole).astype(float) - (shift - whole)
+        if isinstance(shift, int) or np.isfinite(shift):
+            whole = int(shift)
+            return (values.astype(object) - whole).astype(float) - (shift - whole)
     return values - shift
 
 
@@ -134,7 +135,15 @@ def _apodize_method(**units):
 
                     if not isinstance(par, Quantity):
                         # set to default units
-                        par = Quantity(par, default_units)
+                        if (
+                            key == "shifted"
+                            and x.dtype.kind in "iu"
+                            and isinstance(par, (int, np.integer))
+                            and not isinstance(par, bool)
+                        ):
+                            par = Quantity(par, default_units)
+                        else:
+                            par *= Quantity(1.0, default_units)
 
                     apod[key] = par
                     if par.magnitude == 0:

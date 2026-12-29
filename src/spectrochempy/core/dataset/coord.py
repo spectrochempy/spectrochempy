@@ -500,15 +500,22 @@ class Coord(NDMath, NDArray):
         integer_provenance = (
             self._keep_integer_storage or self._integer_float_grid is not None
         )
+        integral_samples = self.has_data and (
+            self.dtype.kind in "iu" or self._has_integral_float_samples()
+        )
         if (
             not source_uniform
             and self.has_data
             and self.size >= 3
-            and (self.dtype.kind in "iu" or self._has_integral_float_samples())
+            and integer_provenance
+            and (integral_samples or not self._rounding)
         ):
-            intervals = np.diff(
-                self._data.astype(object if self.dtype.kind in "iu" else np.int64)
-            )
+            samples = self._data
+            if integral_samples:
+                samples = samples.astype(
+                    object if self.dtype.kind in "iu" else np.int64
+                )
+            intervals = np.diff(samples)
             source_uniform = bool(np.all(intervals == intervals[0]))
         same_values = np.array_equal(self._data, new._data)
         same_dimension = (
@@ -558,6 +565,7 @@ class Coord(NDMath, NDArray):
         elif (
             integer_provenance
             and not source_uniform
+            and (integral_samples or not self._rounding)
             and (same_values or affine_conversion)
         ):
             new._uniform_grid = self._uniform_grid if same_values else None
