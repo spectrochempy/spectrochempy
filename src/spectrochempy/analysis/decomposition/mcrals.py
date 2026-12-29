@@ -1212,7 +1212,8 @@ where:
   (:term:`n_observations` , len(``hardConc``),
 - ``newArgsGetConc`` are the updated parameters for the next iteration (can be `None`),
 - ``extraOutputGetConc`` can be any other relevant output to be kept in
-  the ``extraOutputGetConc`` attribute, for the returned MCR-ALS iteration.
+  the ``extraOutputGetConc`` attribute, for the returned MCR-ALS iteration if
+  ``getConc`` returns a fresh value at each call.
 
 .. note::
     ``getConc`` can be also a serialized function created using dill and base64
@@ -1360,7 +1361,8 @@ with:
   ``(n_observations, len(hardSpec)``,
 - ``newArgsGetSpec``\ : updated parameters for the next ALS iteration (can be None),
 - ``extraOutputGetSpec``\ : any other relevant output to be kept in the
-  `extraOutputGetSpec` attribute, for the returned MCR-ALS iteration.
+  `extraOutputGetSpec` attribute, for the returned MCR-ALS iteration if
+  ``getSpec`` returns a fresh value at each call.
 
 .. note::
     ``getSpec`` can be also a serialized function created using dill and base64
@@ -4016,9 +4018,13 @@ and `St`.
         A list holding the third value returned by the model of a
         ``ModelProfile("C", ...)`` constraint (or ``getConc``), or an empty
         list. With several such models, or one call per block, only the
-        output of the last call is kept. For instance, with
-        ``ActionMassKinetics.fit_to_concentrations``,
-        ``extraOutputGetConc[-1]["x"]`` gives the fitted rate parameters.
+        output of the last call is kept. Return a fresh value at each call to
+        keep the contents of the returned iteration. The value is stored by
+        reference, so an object that the model reuses holds those of its last
+        call. For instance, with
+        ``ActionMassKinetics.fit_to_concentrations``, which returns a fresh
+        result, ``extraOutputGetConc[-1]["x"]`` gives the fitted rate
+        parameters.
         """
         return self._outfit[4]
 
@@ -4030,7 +4036,10 @@ and `St`.
         A list holding the third value returned by the model of a
         ``ModelProfile("St", ...)`` constraint (or ``getSpec``), or an empty
         list. With several such models, or one call per block, only the
-        output of the last call is kept.
+        output of the last call is kept. Return a fresh value at each call to
+        keep the contents of the returned iteration. The value is stored by
+        reference, so an object that the model reuses holds those of its last
+        call.
         """
         return self._outfit[5]
 

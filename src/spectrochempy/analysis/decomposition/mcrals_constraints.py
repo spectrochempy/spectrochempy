@@ -1706,17 +1706,23 @@ class ModelProfile(Constraint):
 
     Check the parameters of an iterative model with a tighter inner tolerance
     before interpreting them. With a loose tolerance, an inner search can
-    return its starting parameters. The profiles then stop changing, and
-    :class:`~spectrochempy.MCRALS` reports convergence with a residual change
-    of exactly zero. Also tighten ``tol_residual_change``: the parameters can
-    keep changing slowly.
+    return its starting parameters. The modelled profiles then do not change,
+    but the other profiles still can. When the model sets all profiles of its
+    side, as in the METING9 example of the
+    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>`, the whole fit
+    can stop changing. The residual change and the profile change are then
+    exactly zero, and :class:`~spectrochempy.MCRALS` stops as converged if
+    ``tol_residual_change`` or ``tol_profile_change`` is enabled. Once the
+    inner tolerance is tight, also tighten ``tol_residual_change``: the
+    parameters can keep changing slowly.
 
     A model can return its fitted parameters as a third value, as
     ``fit_to_concentrations`` does. Read them in
     :attr:`~spectrochempy.MCRALS.extraOutputGetConc` or
     :attr:`~spectrochempy.MCRALS.extraOutputGetSpec`, which keep this value
-    for the returned iteration. Objects that the model updates in place, such
-    as the parameter dictionary in ``model_args`` and the
+    for the returned iteration when the model returns a fresh value at each
+    call. Objects that the model updates in place, such as the parameter
+    dictionary in ``model_args`` and the
     :class:`~spectrochempy.ActionMassKinetics` object, hold the last iteration
     performed instead. The two can differ when MCR-ALS stops without
     converging and returns an earlier iteration.
