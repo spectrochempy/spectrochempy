@@ -4319,7 +4319,8 @@ class NDMath:
         # was built from) are not mutated before the final assignments, a
         # non-writable buffer stays usable, and a failure after the numerical
         # step cannot leave the source partially mutated.
-        obj = cpy.copy(inputs.pop(0)) if inplace else inputs.pop(0)
+        source = inputs.pop(0)
+        obj = cpy.copy(source) if inplace else source
         objtype = objtypes.pop(0)
 
         other = None
@@ -4356,7 +4357,7 @@ class NDMath:
 
         unsigned_coord_shift = (
             objtype == "Coord"
-            and obj._dtype is None
+            and source._dtype is None
             and d.dtype.kind == "u"
             and d.size > 0
             and _CANONICAL_OP_NAME.get(fname, fname) in {"add", "subtract"}

@@ -320,6 +320,19 @@ def test_large_unsigned_axis_can_be_centered_before_zero_fill(rounding, operatio
     np.testing.assert_array_equal(padded.x.data, [-4, -2, 0, 2])
 
 
+@pytest.mark.parametrize("shift", [-3, 260])
+def test_explicit_unsigned_axis_keeps_inplace_shift_casting_rules(shift):
+    coord = Coord([1, 2, 3], dtype=np.uint8, rounding=False)
+
+    with pytest.raises(OverflowError):
+        coord += shift
+
+    np.testing.assert_array_equal(
+        coord.data, np.array([1, 2, 3], dtype=np.uint8), strict=True
+    )
+    assert coord.spacing == 1
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_long_padding_promotes_float32_grid_at_integer_precision_boundary(rounding):
     start = 2**24 - 3
