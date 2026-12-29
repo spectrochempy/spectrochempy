@@ -122,6 +122,16 @@ def _reduce_method(method: Callable) -> Callable:
     return method
 
 
+def _construct_spacing_samples(cls, values, dtype, **kwargs):
+    from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+    if issubclass(cls, Coord) and dtype is not None and np.dtype(dtype).kind in "iu":
+        coord = cls(values, dtype=dtype, **kwargs)
+        coord._dtype = None
+        return coord
+    return cls(values, **kwargs)
+
+
 class _from_numpy_method:
     # Decorator that wraps numpy methods for NDArray classes.
     # Assumes signature starts with (cls, ...).
@@ -2338,15 +2348,8 @@ class NDMath:
                  number of samples.
 
         """
-        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
-
-        if (
-            issubclass(cls, Coord)
-            and dtype is not None
-            and np.dtype(dtype).kind in "iu"
-        ):
-            kwargs["dtype"] = dtype
-        return cls(np.geomspace(start, stop, num, endpoint, dtype), **kwargs)
+        values = np.geomspace(start, stop, num, endpoint, dtype)
+        return _construct_spacing_samples(cls, values, dtype, **kwargs)
 
     @_from_numpy_method
     def identity(cls, n, dtype=None, **kwargs):
@@ -2443,13 +2446,7 @@ class NDMath:
         from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
 
         values = np.linspace(start, stop, num, endpoint, retstep, dtype)
-        if (
-            issubclass(cls, Coord)
-            and dtype is not None
-            and np.dtype(dtype).kind in "iu"
-        ):
-            kwargs["dtype"] = dtype
-        result = cls(values, **kwargs)
+        result = _construct_spacing_samples(cls, values, dtype, **kwargs)
         if (
             isinstance(result, Coord)
             and not result._rounding
@@ -2524,15 +2521,8 @@ class NDMath:
         geomspace : Similar to logspace, but with endpoints specified directly.
 
         """
-        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
-
-        if (
-            issubclass(cls, Coord)
-            and dtype is not None
-            and np.dtype(dtype).kind in "iu"
-        ):
-            kwargs["dtype"] = dtype
-        return cls(np.logspace(start, stop, num, endpoint, base, dtype), **kwargs)
+        values = np.logspace(start, stop, num, endpoint, base, dtype)
+        return _construct_spacing_samples(cls, values, dtype, **kwargs)
 
     @_reduce_method
     @_from_numpy_method

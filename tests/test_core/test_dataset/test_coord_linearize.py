@@ -716,11 +716,13 @@ def test_unrounded_grid_spacing_after_scalar_arithmetic():
     [("linspace", (3, 6)), ("geomspace", (1, 16)), ("logspace", (0, 2))],
 )
 def test_coordinate_spacing_factories_preserve_explicit_unsigned_dtype(method, args):
-    coord = getattr(Coord, method)(*args, num=3, dtype=np.uint8)
+    coord = getattr(Coord, method)(*args, num=3, dtype=np.uint8, units="s")
     expected = getattr(np, method)(*args, num=3, dtype=np.uint8)
 
     np.testing.assert_array_equal(coord.data, expected, strict=True)
     assert not coord.linear
+    coord.ito("ms")
+    np.testing.assert_array_equal(coord.data, expected.astype(float) * 1000)
 
 
 def test_single_linspace_sample_from_array_endpoints_keeps_actual_intervals():
