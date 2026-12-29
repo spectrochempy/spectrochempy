@@ -486,8 +486,10 @@ multiple representable step sizes with the retained solver Jacobian, using
 feasible one-sided probes when needed. The comparison retains differences in
 column magnitude so that disagreement remains visible in joint parameter
 directions where correlated responses nearly cancel. If the joint check fails
-at the initial scales, it can retry with larger feasible probes within the same
-evaluation budget.
+at the initial scales and rounding uncertainty could explain the difference
+between those scales, it can retry with larger feasible probes within the same
+evaluation budget. The joint comparison can combine qualified columns from
+the initial and larger probes.
 When covariance is otherwise eligible but the comparison cannot establish stable
 first-order sensitivity, covariance and
 derived uncertainty are unavailable with

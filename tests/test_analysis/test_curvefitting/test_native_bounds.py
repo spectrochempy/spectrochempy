@@ -465,7 +465,7 @@ def test_native_covariance_widens_probes_for_bounded_weak_joint_direction():
     assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
 
 
-@pytest.mark.parametrize("wider_probe", ["curvature", "invalid_domain"])
+@pytest.mark.parametrize("wider_probe", ["curvature", "invalid_domain", "overflow"])
 def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe):
     x = np.arange(4.0)
     dominant = np.array([1.0, -1.0, 1.0, -1.0])
@@ -478,11 +478,66 @@ def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe
     def curve(x, p=0.0, q=q0, r=0.0):
         if wider_probe == "invalid_domain" and abs(r) > 2 * h:
             raise ValueError("outside the local model domain")
-        local = r + 0.001 * r**3 / h**2 * (1 - (r / h) ** 2)
+        if wider_probe == "overflow":
+            local = r
+            if abs(r) > 2 * h:
+                return np.full_like(x, 1e307)
+        else:
+            local = r + 0.001 * r**3 / h**2 * (1 - (r / h) ** 2)
         return (
             (p + q - q0) * dominant
             + separation * (q - q0) * independent
             + local * third
+        )
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    r = scp.Parameter(0.0, min=-2 * h, max=1.0) if wider_probe == "overflow" else 0.0
+    params = model.make_params(q=scp.Parameter(q0, min=0.0), r=r)
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert 12 < result.diagnostics["covariance_probe_evaluations"] <= 3 * 48
+    expected_q_variance = result.rss / (separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
+
+
+def test_native_covariance_retry_cannot_override_resolved_scale_disagreement():
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0, q=0.0):
+        weak = q * (-np.expm1(-((1.7 * q / h) ** 2)))
+        return (p + q) * dominant + 5e-6 * weak * independent
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    result = scp.Optimize(model=model, bounds_mode="native").fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_covariance_keeps_jointly_consistent_mix_of_probe_scales():
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    third = np.array([1.0, 1.0, -1.0, -1.0])
+    separation = 5e-6
+    q0 = 2e-8
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0, q=q0, r=0.0):
+        return (
+            (p + q - q0 + r + 1e-6 * r**3 / h**2) * dominant
+            + separation * (q - q0) * independent
+            + separation * r * third
         )
 
     data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
@@ -495,8 +550,8 @@ def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe
     assert result.diagnostics["success"]
     assert result.diagnostics["covariance_reason"] is None
     assert 12 < result.diagnostics["covariance_probe_evaluations"] <= 3 * 48
-    expected_q_variance = result.rss / (separation**2 * (independent @ independent))
-    assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
+    expected_variance = result.rss / (separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_variance, rel=2e-4)
 
 
 def test_native_covariance_retries_unbounded_weak_joint_direction():

@@ -96,6 +96,7 @@ def _native_covariance_resolved(
             return True
         coarse = np.empty_like(jacobian)
         fine = np.empty_like(jacobian)
+        probe_noise = np.empty_like(jacobian)
         epsilon = np.finfo(float).eps
         accepted_steps = np.zeros(values.size)
         attempts = np.zeros(values.size, dtype=int)
@@ -137,6 +138,7 @@ def _native_covariance_resolved(
             while True:
                 attempts[index] += 1
                 estimates = []
+                uncertainties = []
                 stencils = []
                 signal = np.inf
                 for factor in (1.0, 0.5):
@@ -209,21 +211,35 @@ def _native_covariance_resolved(
                         ):
                             return False
                         trials.append(observed)
-                    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                    with np.errstate(
+                        divide="ignore", over="ignore", invalid="ignore", under="ignore"
+                    ):
                         coordinate_derivative = derivatives[index]
                         scaled_first = first / coordinate_derivative
                         scaled_second = second / coordinate_derivative
                         if first == -second:
-                            estimate = (trials[1] - trials[0]) / (
-                                scaled_second - scaled_first
-                            )
+                            span = scaled_second - scaled_first
+                            estimate = (trials[1] - trials[0]) / span
+                            weight = 2 / abs(span)
                         else:
                             first_slope = (trials[0] - current) / scaled_first
                             second_slope = (trials[1] - current) / scaled_second
                             span = second - first
-                            estimate = (second / span) * first_slope - (
-                                first / span
-                            ) * second_slope
+                            first_weight = second / span
+                            second_weight = -first / span
+                            estimate = (
+                                first_weight * first_slope
+                                + second_weight * second_slope
+                            )
+                            first_weight /= scaled_first
+                            second_weight /= scaled_second
+                            weight = (
+                                abs(first_weight)
+                                + abs(second_weight)
+                                + abs(first_weight + second_weight)
+                            )
+                        if not np.isfinite(estimate).all():
+                            return False
                         estimates.append(estimate)
                         peak = np.maximum.reduce(
                             (
@@ -233,6 +249,7 @@ def _native_covariance_resolved(
                                 reference_magnitude,
                             )
                         )
+                        uncertainties.append((2 * epsilon * peak) * weight)
                         normalized = np.divide(
                             np.maximum.reduce(
                                 (
@@ -271,35 +288,94 @@ def _native_covariance_resolved(
                 step = max_step if attempts[index] == 11 else min(8.0 * step, max_step)
             accepted_steps[index] = step
             coarse[:, index], fine[:, index] = estimates
+            probe_noise[:, index] = uncertainties[0] + uncertainties[1]
             return True
 
         if not all(probe_column(index) for index in range(values.size)):
             return False
-        if _joint_covariance_resolved(coarse, fine, jacobian, epsilon):
+        joint_tolerance = 0.5
+        local_error, resolved_difference = _joint_covariance_errors(
+            coarse, fine, jacobian, epsilon, probe_noise=probe_noise
+        )
+        if local_error < joint_tolerance:
             return True
+        if resolved_difference >= joint_tolerance:
+            return False
+        local_coarse, local_fine = coarse.copy(), fine.copy()
         previous_steps = accepted_steps.copy()
         for index in range(values.size):
             probe_column(index, widen=True)
-        return bool(
-            np.any(accepted_steps != previous_steps)
-            and _joint_covariance_resolved(coarse, fine, jacobian, epsilon)
+        widened = np.flatnonzero(accepted_steps != previous_steps)
+        if not widened.size:
+            return False
+        if (
+            _joint_covariance_errors(coarse, fine, jacobian, epsilon)[0]
+            < joint_tolerance
+        ):
+            return True
+        return _mixed_covariance_probes_resolved(
+            local_coarse,
+            local_fine,
+            coarse,
+            fine,
+            jacobian,
+            epsilon,
+            widened,
+            local_error,
+            joint_tolerance,
         )
     except Exception:
         return False
 
 
-def _joint_covariance_resolved(coarse, fine, jacobian, epsilon):
+def _mixed_covariance_probes_resolved(
+    local_coarse,
+    local_fine,
+    wider_coarse,
+    wider_fine,
+    jacobian,
+    epsilon,
+    widened,
+    best_error,
+    tolerance,
+):
+    for index in widened:
+        saved_coarse = local_coarse[:, index].copy()
+        saved_fine = local_fine[:, index].copy()
+        local_coarse[:, index] = wider_coarse[:, index]
+        local_fine[:, index] = wider_fine[:, index]
+        error, _ = _joint_covariance_errors(local_coarse, local_fine, jacobian, epsilon)
+        if error < tolerance:
+            return True
+        if error <= best_error:
+            best_error = error
+        else:
+            local_coarse[:, index] = saved_coarse
+            local_fine[:, index] = saved_fine
+    return False
+
+
+def _joint_covariance_errors(coarse, fine, jacobian, epsilon, *, probe_noise=None):
     if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
-        return False
+        return np.inf, np.inf
     scale = np.max(np.abs(fine), axis=0)
     if np.any(scale == 0):
-        return False
+        return np.inf, 0.0
     _, singular, right = np.linalg.svd(fine / scale, full_matrices=False)
     if singular.size < fine.shape[1] or singular[-1] <= singular[0] * np.sqrt(epsilon):
-        return False
+        return np.inf, 0.0
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        for candidate in (coarse, jacobian):
-            error = ((candidate - fine) / scale) @ right.T / singular
-            if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
-                return False
-    return True
+        transform = right.T / singular
+        coarse_error = ((coarse - fine) / scale) @ transform
+        retained_error = ((jacobian - fine) / scale) @ transform
+        if not np.isfinite(coarse_error).all() or not np.isfinite(retained_error).all():
+            return np.inf, np.inf
+        sampled_difference = np.linalg.norm(coarse_error, ord=2)
+        worst_error = max(sampled_difference, np.linalg.norm(retained_error, ord=2))
+        if probe_noise is None:
+            return worst_error, 0.0
+        noise = (probe_noise / scale) @ np.abs(transform)
+        if not np.isfinite(noise).all():
+            return worst_error, 0.0
+        resolved_difference = sampled_difference - np.linalg.norm(noise, ord=2)
+    return worst_error, max(0.0, resolved_difference)
