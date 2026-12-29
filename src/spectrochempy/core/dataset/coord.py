@@ -602,8 +602,29 @@ class Coord(NDMath, NDArray):
             new._linear = False
             new._keep_integer_storage = new.dtype.kind in "iu"
             new._integer_float_grid = None
-            if converted_integer_samples:
+            if (
+                same_values
+                and new.dtype.kind == "f"
+                and self._integer_float_grid is not None
+            ):
+                new._integer_float_grid = self._integer_float_grid
+            elif converted_integer_samples and (
+                self._integer_float_grid is None or self._has_integer_float_grid()
+            ):
                 new._remember_integer_float_grid()
+            elif converted_integer_samples:
+                reference = (
+                    Quantity(self._integer_float_grid, self.units)
+                    .to(new.units)
+                    .magnitude
+                )
+                if (
+                    np.all(np.abs(reference) <= 2**53)
+                    and np.all(reference == np.trunc(reference))
+                    and not np.array_equal(new._data, reference)
+                ):
+                    reference.flags.writeable = False
+                    new._integer_float_grid = reference
         else:
             new.data = new._data  # Reclassify nonlinear conversions.
         if inplace:

@@ -625,6 +625,17 @@ def test_unit_conversion_does_not_make_an_edited_integer_grid_trusted():
     np.testing.assert_array_equal(padded.x.data, np.arange(last - 2, last + 4) * 7.0)
 
 
+def test_same_unit_conversion_does_not_make_an_edited_slice_trusted():
+    origin = 2**53
+    coord = Coord([0, 3, 6, 9], units="s", rounding=False)
+    coord[:] = [origin - 10, origin - 7, origin - 4, 0]
+    converted = coord.to("s")[:3]
+
+    padded = NDDataset(np.ones(3), coordset=[converted]).zf_size(size=6)
+
+    assert padded.x.dtype == np.dtype(float)
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 def test_padding_reestablishes_reference_after_repairing_irregular_selection(rounding):
     coord = Coord([0, 1, 2, 3], rounding=rounding)[[0, 1, 3]]
