@@ -725,6 +725,19 @@ def test_coordinate_spacing_factories_preserve_explicit_unsigned_dtype(method, a
     np.testing.assert_array_equal(coord.data, expected.astype(float) * 1000)
 
 
+@pytest.mark.parametrize("inplace", [False, True])
+def test_identical_data_assignment_keeps_exact_affine_spacing(inplace):
+    coord = Coord([0, 1, 2], rounding=False)
+    coord.data = coord.data
+
+    if inplace:
+        coord /= 3
+    else:
+        coord = coord / 3
+
+    assert coord.spacing == 1 / 3
+
+
 def test_single_linspace_sample_from_array_endpoints_keeps_actual_intervals():
     coord = Coord.linspace([0.0, 1.0, 10.0], [2.0, 3.0, 15.0], num=1, rounding=False)
     assert not coord.linear

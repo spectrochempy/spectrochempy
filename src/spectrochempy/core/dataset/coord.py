@@ -378,10 +378,10 @@ class Coord(NDMath, NDArray):
             and np.array_equal(data, self._data)
         )
         self._set_data(data)
-        self._uniform_grid = None
         if retained_integer_grid:
             # Reassigning the exact stored samples keeps their integer origin.
             return
+        self._uniform_grid = None
         self._keep_integer_storage = False
         self._integer_float_grid = None
         if (
