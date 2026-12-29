@@ -4568,6 +4568,8 @@ class NDMath:
             self._apply_inplace_result(data, units, mask, title, history)
             if uniform:
                 self._remember_uniform_grid()
+            if returntype == "Coord" and self.dtype.kind not in "iu":
+                self._keep_integer_storage = False
             if refresh_integer_grid:
                 self._update_integer_float_grid_after_math((self, other))
 
@@ -4631,6 +4633,8 @@ class NDMath:
 
         new._data = cpy.deepcopy(data)
         if returntype == "Coord":
+            if new.dtype.kind not in "iu":
+                new._keep_integer_storage = False
             if _preserves_uniform_coord(self, fname, operands, data):
                 new._remember_uniform_grid()
             if not _has_stale_integer_grid(operands):

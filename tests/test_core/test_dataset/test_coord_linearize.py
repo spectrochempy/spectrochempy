@@ -414,6 +414,17 @@ def test_conversion_keeps_fractionally_edited_integer_grid_irregular(units, scal
     )
 
 
+def test_fractional_arithmetic_result_uses_historical_float_conversion_tolerance():
+    coord = Coord([0, 1000, 2001, 3001], dtype=np.int64, units="s", rounding=False)
+
+    converted = (coord / 3000).to("ms")
+
+    assert converted.linear
+    expected = np.linspace(0, 3001 / 3, 4)
+    np.testing.assert_allclose(converted.data, expected)
+    assert converted.spacing.magnitude == pytest.approx(expected[1])
+
+
 @pytest.mark.parametrize("rounding", [False, True])
 @pytest.mark.parametrize(("units", "scale"), [("s", 1), ("ms", 1000)])
 def test_conversion_reclassifies_a_uniform_fractional_edit(rounding, units, scale):
