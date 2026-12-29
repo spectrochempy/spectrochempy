@@ -13,6 +13,12 @@ from spectrochempy.utils.numutils import largest_power_of_2
 from spectrochempy.utils.numutils import spacings
 
 
+def test_spacings_retains_signed_integer_precision_below_power_of_ten():
+    axis = np.array([0, 999999999999999999, 1999939999999999999], dtype=np.int64)
+
+    assert set(spacings(axis)) == {999900000000000000, 1000000000000000000}
+
+
 class TestGetNDecimals:
     def test_positive_number(self):
         assert get_n_decimals(123.456, sigdigits=3) == 0

@@ -122,6 +122,16 @@ def _reduce_method(method: Callable) -> Callable:
     return method
 
 
+def _construct_spacing_samples(cls, values, dtype, **kwargs):
+    from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+    if issubclass(cls, Coord) and dtype is not None and np.dtype(dtype).kind in "iu":
+        coord = cls(values, dtype=dtype, **kwargs)
+        coord._dtype = None
+        return coord
+    return cls(values, **kwargs)
+
+
 class _from_numpy_method:
     # Decorator that wraps numpy methods for NDArray classes.
     # Assumes signature starts with (cls, ...).
@@ -590,6 +600,45 @@ def _preserves_uniform_coord(coord, fname, operands, data):
             or np.all(data[1:] < data[:-1])
             or np.all(data == data[0])
         )
+    )
+
+
+def _has_stale_integer_grid(operands):
+    return builtins.any(
+        getattr(operand, "_integer_float_grid", None) is not None
+        and not operand._has_integer_float_grid()
+        for operand in operands
+    )
+
+
+def _narrow_integer_coord_result(values, source_dtype):
+    low, high = builtins.min(values), builtins.max(values)
+    source_limits = np.iinfo(source_dtype)
+    if source_limits.min <= low <= high <= source_limits.max:
+        return values.astype(source_dtype)
+    signed = np.iinfo(np.int64)
+    if signed.min <= low <= high <= signed.max:
+        return values.astype(np.int64)
+    if 0 <= low <= high <= np.iinfo(np.uint64).max:
+        return values.astype(np.uint64)
+    return values.astype(float)
+
+
+def _is_real_scalar(value):
+    return isinstance(value, (int, float, np.integer, np.floating)) or (
+        isinstance(value, np.ndarray) and value.ndim == 0 and value.dtype.kind in "iuf"
+    )
+
+
+def _reflect_integer_coord_subtraction(returntype, coord, scalar):
+    return (
+        returntype == "Coord"
+        and coord.dtype is not None
+        and (
+            coord.dtype.kind == "u"
+            or (coord.dtype.kind == "i" and coord._dtype is None)
+        )
+        and _is_real_scalar(scalar)
     )
 
 
@@ -2338,7 +2387,8 @@ class NDMath:
                  number of samples.
 
         """
-        return cls(np.geomspace(start, stop, num, endpoint, dtype), **kwargs)
+        values = np.geomspace(start, stop, num, endpoint, dtype)
+        return _construct_spacing_samples(cls, values, dtype, **kwargs)
 
     @_from_numpy_method
     def identity(cls, n, dtype=None, **kwargs):
@@ -2435,7 +2485,7 @@ class NDMath:
         from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
 
         values = np.linspace(start, stop, num, endpoint, retstep, dtype)
-        result = cls(values, **kwargs)
+        result = _construct_spacing_samples(cls, values, dtype, **kwargs)
         if (
             isinstance(result, Coord)
             and not result._rounding
@@ -2510,7 +2560,8 @@ class NDMath:
         geomspace : Similar to logspace, but with endpoints specified directly.
 
         """
-        return cls(np.logspace(start, stop, num, endpoint, base, dtype), **kwargs)
+        values = np.logspace(start, stop, num, endpoint, base, dtype)
+        return _construct_spacing_samples(cls, values, dtype, **kwargs)
 
     @_reduce_method
     @_from_numpy_method
@@ -3472,8 +3523,11 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                fname = "add"
-                inputs[0] = np.negative(inputs[0])
+                if _reflect_integer_coord_subtraction(returntype, *inputs):
+                    reflected = True
+                else:
+                    fname = "add"
+                    inputs[0] = np.negative(inputs[0])
             else:
                 raise NotImplementedError
 
@@ -4058,15 +4112,10 @@ class NDMath:
                 if hasattr(otherq, "units"):
                     otherqm = otherq.m.data if np.ma.isMaskedArray(otherq) else otherq.m
                     otherqs[i] = otherqm * otherq.units
-                elif fname in [
-                    "add",
-                    "sub",
-                    "iadd",
-                    "isub",
-                    "and",
-                    "xor",
-                    "or",
-                ] and hasattr(q, "units"):
+                elif hasattr(q, "units") and (
+                    fname in {"add", "sub", "iadd", "isub", "and", "xor", "or"}
+                    or (reflected and fname == "subtract")
+                ):
                     otherqs[i] = otherq * q.units
 
             f_u = f
@@ -4287,7 +4336,8 @@ class NDMath:
         # was built from) are not mutated before the final assignments, a
         # non-writable buffer stays usable, and a failure after the numerical
         # step cannot leave the source partially mutated.
-        obj = cpy.copy(inputs.pop(0)) if inplace else inputs.pop(0)
+        source = inputs.pop(0)
+        obj = cpy.copy(source) if inplace else source
         objtype = objtypes.pop(0)
 
         other = None
@@ -4322,6 +4372,39 @@ class NDMath:
             broadcast_geometry,
         )
 
+        integral_affine_operand = (
+            _CANONICAL_OP_NAME.get(fname, fname) in {"add", "subtract", "multiply"}
+            and len(args) == 1
+            and (
+                isinstance(args[0], (int, np.integer))
+                or (
+                    isinstance(args[0], np.ndarray)
+                    and args[0].ndim == 0
+                    and args[0].dtype.kind in "iu"
+                )
+            )
+        )
+        widen_integer_coord = (
+            objtype == "Coord"
+            and d.dtype.kind in "iu"
+            and (
+                source._dtype is None
+                or (d.dtype.kind == "u" and reflected and not inplace)
+            )
+            and d.size > 0
+            and (integral_affine_operand or fname in {"neg", "negative"})
+        )
+        if widen_integer_coord:
+            source_dtype = d.dtype
+            d = d.astype(object)
+            q = Quantity(1, q.units) if isinstance(q, Quantity) else 1
+            otherqs = [
+                Quantity(1, probe.units) if isinstance(probe, Quantity) else 1
+                for probe in otherqs
+            ]
+            if integral_affine_operand:
+                args = [int(args[0])]
+
         # Resolve operation units
         units = self._resolve_operation_units(
             fname, f, q, otherqs, remove_units, compatible_units, reflected
@@ -4329,6 +4412,8 @@ class NDMath:
 
         # perform operation on magnitudes
         data = self._execute_operation(f, fname, d, args, isufunc, reflected)
+        if widen_integer_coord:
+            data = _narrow_integer_coord_result(data, source_dtype)
 
         # restrict the result mask to the explicit operand masks
         data, mask = self._apply_explicit_mask(
@@ -4390,8 +4475,11 @@ class NDMath:
             elif fname in ["truediv", "divide", "true_divide"]:
                 reflected = True
             elif fname in ["isub", "sub", "subtract"]:
-                fname = "add"
-                inputs[0] = np.negative(inputs[0])
+                if _reflect_integer_coord_subtraction(returntype, *inputs):
+                    reflected = True
+                else:
+                    fname = "add"
+                    inputs[0] = np.negative(inputs[0])
             elif fname in ["pow"]:
                 fname = "exp"
                 # rebind (not in-place ``*=``) so the source operand is never
@@ -4486,9 +4574,16 @@ class NDMath:
             uniform = returntype == "Coord" and _preserves_uniform_coord(
                 self, fname, [self, other], data
             )
+            refresh_integer_grid = (
+                returntype == "Coord" and not _has_stale_integer_grid((self, other))
+            )
             self._apply_inplace_result(data, units, mask, title, history)
             if uniform:
                 self._remember_uniform_grid()
+            if returntype == "Coord" and self._data.dtype.kind not in "iu":
+                self._keep_integer_storage = False
+            if refresh_integer_grid:
+                self._update_integer_float_grid_after_math((self, other))
 
             return self
 
@@ -4549,10 +4644,13 @@ class NDMath:
             new = NDDataset(new)
 
         new._data = cpy.deepcopy(data)
-        if returntype == "Coord" and _preserves_uniform_coord(
-            self, fname, operands, data
-        ):
-            new._remember_uniform_grid()
+        if returntype == "Coord":
+            if new._data.dtype.kind not in "iu":
+                new._keep_integer_storage = False
+            if _preserves_uniform_coord(self, fname, operands, data):
+                new._remember_uniform_grid()
+            if not _has_stale_integer_grid(operands):
+                new._update_integer_float_grid_after_math(operands)
 
         if geometry is not None:
             new._dims = list(geometry.dims)

@@ -83,7 +83,7 @@ def _validate_safe_document_markers(document):
 
     if document["__version__"] not in SUPPORTED_SAFE_SCP_DOCUMENT_VERSIONS:
         _raise_safe_payload_error(
-            "Unsupported SCP/PSCP document version: " f"{document['__version__']!r}.",
+            f"Unsupported SCP/PSCP document version: {document['__version__']!r}.",
         )
 
     return True
@@ -182,8 +182,7 @@ def _decode_complex_payload(payload):
     value = payload["value"]
     if not isinstance(value, list) or len(value) != 2:
         _raise_safe_payload_error(
-            "Malformed COMPLEX payload: `value` must be a two-item list "
-            "[real, imag].",
+            "Malformed COMPLEX payload: `value` must be a two-item list [real, imag].",
         )
 
     real, imag = value
@@ -341,6 +340,19 @@ def json_encoder(byte_obj, encoding=None, *, _root=True):
                         byte_obj._uniform_grid, encoding=encoding, _root=False
                     )
                 )
+        if (
+            byte_obj._implements("Coord")
+            and byte_obj._integer_float_grid is not None
+            and byte_obj.has_data
+            and byte_obj.dtype.kind == "f"
+        ):
+            dic["integer_float_grid"] = (
+                True
+                if byte_obj._has_integer_float_grid()
+                else json_encoder(
+                    byte_obj._integer_float_grid, encoding=encoding, _root=False
+                )
+            )
         for name in objnames:
             if name == "history" and hasattr(byte_obj, "_history"):
                 # ``history`` is a rendered compatibility view.  Persist the

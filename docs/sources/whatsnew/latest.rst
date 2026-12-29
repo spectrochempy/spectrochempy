@@ -37,6 +37,10 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- Integer coordinate axes keep exact values through rounding, unsigned
+  dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
+  padded coordinate extensions are computed exactly (:pr:`2211`).
+
 - The ``Trilinear`` constraint of ``MCRALS`` projects every selected block
   when ``blocks`` is given without ``ComponentPresence``. Previously, blocks
   whose index was not lower than the number of selected blocks were silently

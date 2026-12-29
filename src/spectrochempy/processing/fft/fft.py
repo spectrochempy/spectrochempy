@@ -130,7 +130,8 @@ def _real_fft_axis(dataset, dim):
             "Within-block samples are not uniformly spaced. Supply an explicit regular coordinate to use a uniform approximation."
         )
     with np.errstate(over="ignore"):
-        steps = np.diff(values.astype(float))
+        samples = values.astype(object if values.dtype.kind in "iu" else float)
+        steps = np.diff(samples).astype(float, copy=False)
     if (
         not np.isfinite(steps).all()
         or steps[0] <= 0
@@ -646,7 +647,11 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
                 # For ppm or dimensionless coordinates we cannot determine the
                 # correct time step without extra context.  Use a placeholder
                 # so that plugins (e.g. NMR) can replace the coordinate.
-                sw = abs(x.data[-1] - x.data[0])
+                values = x.data
+                if values.dtype.kind in "iu":
+                    sw = np.float64(abs(int(values[-1]) - int(values[0])))
+                else:
+                    sw = abs(values[-1] - values[0])
                 deltat = (1.0 / sw) * ur.us
 
             newcoord = Coord.arange(coord_size) * deltat
