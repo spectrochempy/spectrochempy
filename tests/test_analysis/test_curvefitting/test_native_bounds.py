@@ -505,14 +505,21 @@ def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe
     assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
 
 
-def test_native_covariance_retry_cannot_override_resolved_scale_disagreement():
+@pytest.mark.parametrize("fine_rank_deficient", [False, True])
+def test_native_covariance_retry_cannot_override_resolved_scale_disagreement(
+    fine_rank_deficient,
+):
     x = np.arange(4.0)
     dominant = np.array([1.0, -1.0, 1.0, -1.0])
     independent = np.array([1.0, -1.0, -1.0, 1.0])
     h = np.finfo(float).eps ** (1 / 3)
 
     def curve(x, p=0.0, q=0.0):
-        weak = q * (-np.expm1(-((1.7 * q / h) ** 2)))
+        if fine_rank_deficient:
+            transition = np.clip(2 * abs(q) / h - 1, 0, 1)
+            weak = q * transition**2 * (3 - 2 * transition)
+        else:
+            weak = q * (-np.expm1(-((1.7 * q / h) ** 2)))
         return (p + q) * dominant + 5e-6 * weak * independent
 
     data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])

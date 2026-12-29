@@ -359,11 +359,15 @@ def _joint_covariance_errors(coarse, fine, jacobian, epsilon, *, probe_noise=Non
     if not np.isfinite(coarse).all() or not np.isfinite(fine).all():
         return np.inf, np.inf
     scale = np.max(np.abs(fine), axis=0)
-    if np.any(scale == 0):
-        return np.inf, 0.0
     _, singular, right = np.linalg.svd(fine / scale, full_matrices=False)
-    if singular.size < fine.shape[1] or singular[-1] <= singular[0] * np.sqrt(epsilon):
-        return np.inf, 0.0
+    full_rank = singular[-1] > singular[0] * np.sqrt(epsilon)
+    if not full_rank:
+        if probe_noise is None:
+            return np.inf, 0.0
+        # The retained Jacobian can measure the disagreement in a direction
+        # that the fine stencil failed to resolve.
+        scale = np.max(np.abs(jacobian), axis=0)
+        _, singular, right = np.linalg.svd(jacobian / scale, full_matrices=False)
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         transform = right.T / singular
         coarse_error = ((coarse - fine) / scale) @ transform
@@ -371,7 +375,11 @@ def _joint_covariance_errors(coarse, fine, jacobian, epsilon, *, probe_noise=Non
         if not np.isfinite(coarse_error).all() or not np.isfinite(retained_error).all():
             return np.inf, np.inf
         sampled_difference = np.linalg.norm(coarse_error, ord=2)
-        worst_error = max(sampled_difference, np.linalg.norm(retained_error, ord=2))
+        worst_error = (
+            max(sampled_difference, np.linalg.norm(retained_error, ord=2))
+            if full_rank
+            else np.inf
+        )
         if probe_noise is None:
             return worst_error, 0.0
         noise = (probe_noise / scale) @ np.abs(transform)
