@@ -195,7 +195,14 @@ def _native_covariance_resolved(
                     for point in points:
                         trial = values.copy()
                         trial[index] = point
-                        observed = np.asarray(residual(trial), dtype=float).reshape(-1)
+                        try:
+                            observed = np.asarray(residual(trial), dtype=float).reshape(
+                                -1
+                            )
+                        except Exception:
+                            if widen:
+                                return False
+                            raise
                         if (
                             observed.shape != current.shape
                             or not np.isfinite(observed).all()
@@ -271,8 +278,8 @@ def _native_covariance_resolved(
         if _joint_covariance_resolved(coarse, fine, jacobian, epsilon):
             return True
         previous_steps = accepted_steps.copy()
-        if not all(probe_column(index, widen=True) for index in range(values.size)):
-            return False
+        for index in range(values.size):
+            probe_column(index, widen=True)
         return bool(
             np.any(accepted_steps != previous_steps)
             and _joint_covariance_resolved(coarse, fine, jacobian, epsilon)
