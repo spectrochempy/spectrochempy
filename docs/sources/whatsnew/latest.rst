@@ -37,6 +37,9 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- Native fitting withholds local covariance when representable probes cannot
+  resolve stable first-order parameter sensitivity (:pr:`2213`).
+
 - Integer coordinate axes keep exact values through rounding, unsigned
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
   padded coordinate extensions are computed exactly (:pr:`2211`).

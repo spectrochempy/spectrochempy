@@ -16,6 +16,756 @@ def line(x, slope=1.0, intercept=0.0):
     return slope * x + intercept
 
 
+@pytest.mark.parametrize("offset", [0.0, 1e12])
+@pytest.mark.parametrize("cubic", [False, True])
+@pytest.mark.parametrize("noise", [0.0, 1e-8])
+@pytest.mark.parametrize("bounded", [False, True])
+def test_native_covariance_requires_resolved_local_sensitivity(
+    offset, cubic, noise, bounded
+):
+    def curve(x, p=offset):
+        delta = p - offset
+        return (delta**3 if cubic else 1e-8 * delta) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = noise * np.array([1.0, -1.0, -1.0, 1.0])
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(curve)
+    parameter = (
+        scp.Parameter(offset, min=offset - 0.01, max=offset + 0.01)
+        if bounded
+        else scp.Parameter(offset)
+    )
+    params = model.make_params(p=parameter)
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset
+    if cubic:
+        for name in (
+            "covariance",
+            "variance",
+            "stderr",
+            "correlation",
+            "confidence_intervals",
+        ):
+            assert getattr(result, name) is None
+        assert (
+            result.diagnostics["covariance_reason"]
+            == "unresolved_parameter_sensitivity"
+        )
+    else:
+        assert result.diagnostics["covariance_reason"] is None
+        assert_allclose(result.covariance, [[result.rss / (3 * 1e-16 * (x @ x))]])
+    probes = result.diagnostics["covariance_probe_evaluations"]
+    assert 4 <= probes <= 48
+    assert probes % 4 == 0
+
+
+@pytest.mark.parametrize("cubic", [False, True])
+def test_native_covariance_checks_joint_weak_sensitivity(cubic):
+    def curve(x, p=0.0, q=0.0):
+        effect = 1e5 * q**3 if cubic else 5e-6 * q
+        return (p + q) * x + effect * x**2
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = np.array([1.0, -4.0, -4.0, 1.0])
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(0.0, min=-2, max=2),
+        q=scp.Parameter(0.0, min=-2, max=2),
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    if cubic:
+        assert result.covariance is None
+        assert (
+            result.diagnostics["covariance_reason"]
+            == "unresolved_parameter_sensitivity"
+        )
+    else:
+        design = np.column_stack((x, x + 5e-6 * x**2))
+        expected = result.rss / 2 * np.linalg.pinv(design) @ np.linalg.pinv(design).T
+        assert result.diagnostics["covariance_reason"] is None
+        assert_allclose(result.covariance, expected, rtol=2e-5)
+
+
+@pytest.mark.parametrize("cubic", [False, True])
+def test_common_native_covariance_qualifies_local_sensitivity(cubic):
+    def curve(x, p=0.0):
+        return (p**3 if cubic else 1e-8 * p) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = 1e-8 * np.array([1.0, -1.0, -1.0, 1.0])
+    data = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
+    fit = scp.Optimize(
+        usermodels={"curve": curve}, bounds_mode="native", amplitude_mode="area"
+    )
+    fit.script = """COMMON:
+$ p: 0, -0.01, 0.01
+MODEL: peak
+shape: curve
+> p: p
+"""
+    result = fit.fit(data).result
+
+    if cubic:
+        assert result.covariance is None
+        assert (
+            result.diagnostics["covariance_reason"]
+            == "unresolved_parameter_sensitivity"
+        )
+    else:
+        assert result.diagnostics["covariance_reason"] is None
+        assert_allclose(result.covariance, [[result.rss / (3 * 1e-16 * (x @ x))]])
+
+
+def test_native_covariance_preserves_tiny_slope_on_large_residual():
+    def curve(x, p=1e6):
+        return 1e-12 * (p - 1e6) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(1e6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (3 * 1e-24 * (x @ x))]], rtol=1e-5
+    )
+
+
+def test_native_covariance_resolves_small_slope_in_narrow_bounds():
+    def curve(x, p=0.0):
+        return 1e-8 * p * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e-4, max=1e-4))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (3 * 1e-16 * (x @ x))]], rtol=1e-3
+    )
+
+
+def test_native_covariance_resolves_weak_slope_with_zero_residual_rows():
+    def curve(x, p=0.0):
+        return 1e-8 * p * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0, -1e-6, 1e-6])
+    data = scp.NDDataset(
+        [1.0, -1.0, -1.0, 1.0, 0.0, 0.0], coordset=[scp.Coord(x, rounding=False)]
+    )
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e-6, max=1e-6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (5 * 1e-16 * (x @ x))]], rtol=2e-3
+    )
+
+
+@pytest.mark.parametrize(
+    ("initial", "slope", "lower", "upper"),
+    [
+        (1e-10, 1e-8, None, None),
+        (2e-8, 5e-8, 0.0, None),
+        (-2e-8, 5e-8, None, 0.0),
+        (0.0, 2**-50 / (np.finfo(float).eps ** (1 / 3)), None, None),
+        (2e-8, 2**-50 / (np.finfo(float).eps ** (1 / 3)), 0.0, None),
+        (1e6, 2**-50 / (1e6 * np.finfo(float).eps ** (1 / 3)), None, None),
+    ],
+)
+def test_native_covariance_resolves_small_slope_near_zero(initial, slope, lower, upper):
+    def curve(x, p=initial):
+        return slope * (p - initial) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(initial, min=lower, max=upper))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(
+        result.covariance, [[result.rss / (3 * slope**2 * (x @ x))]], rtol=1e-3
+    )
+
+
+def test_native_covariance_withholds_slope_below_residual_resolution():
+    def curve(x, p=1e6):
+        return 1e-16 * (p - 1e6) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(1e6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+    assert result.diagnostics["covariance_probe_evaluations"] <= 48
+
+
+@pytest.mark.parametrize("power", [1, 3])
+def test_native_covariance_requires_distinct_scales_on_narrow_float_grid(power):
+    offset = 1e12
+    spacing = np.spacing(offset)
+
+    def curve(x, p=offset):
+        return ((p - offset) / spacing) ** power * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(offset, min=offset - spacing, max=offset + spacing)
+    )
+    fit = scp.Optimize(model=model, params=params, bounds_mode="native").fit(data)
+    result = fit.result
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset
+    assert_allclose(fit.jacobian.ravel(), -x / spacing, rtol=1e-12)
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+@pytest.mark.parametrize("power", [1, 3])
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("offset", [1e12, np.nextafter(1e12, np.inf)])
+def test_native_covariance_uses_asymmetric_float_grid(power, side, offset):
+    spacing = np.spacing(offset)
+
+    def curve(x, p=offset):
+        return ((p - offset) / spacing) ** power * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    lower, upper = sorted((offset - side * spacing, offset + side * 2 * spacing))
+    if power == 3 and offset != 1e12:
+        from spectrochempy.analysis.curvefitting._covariance_qualification import (
+            _native_covariance_sensitivity,
+        )
+
+        resolved, _ = _native_covariance_sensitivity(
+            lambda values: -curve(x, values[0]),
+            [offset],
+            [(lower, upper)],
+            np.zeros_like(x),
+            (-x / spacing)[:, None],
+            [1.0],
+        )
+        assert not resolved
+        return
+    params = model.make_params(p=scp.Parameter(offset, min=lower, max=upper))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset
+    if power == 1:
+        assert result.diagnostics["covariance_reason"] is None
+        assert_allclose(result.covariance, [[result.rss * spacing**2 / (3 * (x @ x))]])
+    else:
+        assert result.covariance is None
+        assert (
+            result.diagnostics["covariance_reason"]
+            == "unresolved_parameter_sensitivity"
+        )
+
+
+def test_native_covariance_one_sided_stencil_sees_current_residual():
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0):
+        return p * (1 - p / (3 * h)) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e-7, max=1 - 1e-7))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == pytest.approx(0.0, abs=1e-12)
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(result.covariance, [[result.rss / (3 * (x @ x))]])
+
+
+def test_native_covariance_ignores_negligible_rows_when_qualifying_signal():
+    offset = 1e12
+    spacing = np.spacing(offset)
+    amplitude = 0.063 * np.finfo(float).eps
+
+    def curve(x, p=offset):
+        weight = np.where(np.abs(x) > 1e-5, np.sign(x), x)
+        return amplitude * ((p - offset) / spacing) ** 3 * weight
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0, -1e-6, 1e-6])
+    data = scp.NDDataset([1.5, -1.5, -1.5, 1.5, 0.0, 0.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(offset, min=offset - 3 * spacing, max=offset + 3 * spacing)
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == offset
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_covariance_uses_separate_resolution_for_independent_columns():
+    h = np.finfo(float).eps ** (1 / 3)
+    slope = 2**-50 / h
+    p_direction = np.array([1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0])
+    q_direction = np.roll(p_direction, 4)
+
+    def curve(x, p=0.0, q=0.0):
+        effect = q + 0.2 * q**3 / h**2 * (1 - (q / h) ** 2)
+        return slope * p * p_direction + effect * q_direction
+
+    data = scp.NDDataset(np.ones(8), coordset=[scp.Coord(np.arange(8.0))])
+    model = scp.Model(curve)
+    params = model.make_params(p=0.0, q=0.0)
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert result.covariance is not None
+
+
+def test_native_covariance_resolves_correlated_linear_columns():
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    column = x + 5e-6 * x**2
+
+    def curve(x, p=0.0, q=0.0):
+        return p * x + q * column
+
+    data = scp.NDDataset([1.0, -4.0, -4.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    design = np.column_stack((x, column))
+    expected = result.rss / 2 * np.linalg.inv(design.T @ design)
+    np.testing.assert_allclose(result.covariance, expected, rtol=2e-4)
+    contrast = np.ones(2)
+    assert contrast @ result.covariance @ contrast == pytest.approx(
+        result.rss / (2 * (x @ x)), rel=2e-4
+    )
+
+
+@pytest.mark.parametrize(
+    ("cubic", "separation"),
+    [(1e6, 5e-6), (0.1 / np.finfo(float).eps ** (2 / 3), 1e-4)],
+)
+def test_native_covariance_checks_gain_in_weak_joint_direction(cubic, separation):
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+
+    def curve(x, p=0.0, q=0.0):
+        return (p + q + cubic * q**3) * x + separation * q * x**2
+
+    data = scp.NDDataset([1.0, -4.0, -4.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+    assert result.covariance is None
+
+
+def test_native_covariance_directions_are_stable_after_roundoff_near_zero():
+    from spectrochempy.analysis.curvefitting._covariance_qualification import (
+        _native_covariance_sensitivity,
+    )
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    y = np.array([1.0, -4.0, -4.0, 1.0])
+    column = x + 5e-6 * x**2
+
+    def residual(parameters):
+        p, q = parameters
+        return p * x + q * column - y
+
+    values = np.array([1e-14, -1e-14])
+    jacobian = np.column_stack((x, column))
+    resolved, evaluations = _native_covariance_sensitivity(
+        residual,
+        values,
+        np.array([[-np.inf, np.inf]] * 2),
+        residual(values),
+        jacobian,
+        np.ones(2),
+    )
+
+    assert resolved
+    assert 0 < evaluations <= 48 * values.size
+
+
+def test_native_covariance_widens_probes_for_bounded_weak_joint_direction():
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    separation = 5e-6
+    q0 = 2e-8
+
+    def curve(x, p=0.0, q=q0):
+        return (p + q - q0) * dominant + separation * (q - q0) * independent
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(q=scp.Parameter(q0, min=0.0))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert 8 < result.diagnostics["covariance_probe_evaluations"] <= 2 * 48
+    expected_q_variance = result.rss / (2 * separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
+
+
+@pytest.mark.parametrize("wider_probe", ["curvature", "invalid_domain", "overflow"])
+def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe):
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    third = np.array([1.0, 1.0, -1.0, -1.0])
+    separation = 5e-6
+    q0 = 2e-8
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0, q=q0, r=0.0):
+        if wider_probe == "invalid_domain" and abs(r) > 2 * h:
+            raise ValueError("outside the local model domain")
+        if wider_probe == "overflow":
+            local = r
+            if abs(r) > 2 * h:
+                return np.full_like(x, 1e307)
+        else:
+            local = r + 0.001 * r**3 / h**2 * (1 - (r / h) ** 2)
+        return (
+            (p + q - q0) * dominant
+            + separation * (q - q0) * independent
+            + local * third
+        )
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    r = scp.Parameter(0.0, min=-2 * h, max=1.0) if wider_probe == "overflow" else 0.0
+    params = model.make_params(q=scp.Parameter(q0, min=0.0), r=r)
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert 12 < result.diagnostics["covariance_probe_evaluations"] <= 3 * 48
+    expected_q_variance = result.rss / (separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_q_variance, rel=2e-4)
+
+
+@pytest.mark.parametrize("fine_rank_deficient", [False, True])
+@pytest.mark.parametrize("constant_observation", [1.5, 1e12])
+def test_native_covariance_retry_cannot_override_resolved_scale_disagreement(
+    fine_rank_deficient, constant_observation
+):
+    x = np.arange(5.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0, 0.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0, 0.0])
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0, q=0.0):
+        if fine_rank_deficient:
+            transition = np.clip(2 * abs(q) / h - 1, 0, 1)
+            weak = q * transition**2 * (3 - 2 * transition)
+        else:
+            weak = q * (-np.expm1(-((1.7 * q / h) ** 2)))
+        return (
+            (p + q) * dominant
+            + 5e-6 * weak * independent
+            + np.where(x == 4, constant_observation, 0.0)
+        )
+
+    data = scp.NDDataset([1.5] * 4 + [constant_observation], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    result = scp.Optimize(model=model, bounds_mode="native").fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_covariance_keeps_jointly_consistent_mix_of_probe_scales():
+    x = np.arange(4.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    third = np.array([1.0, 1.0, -1.0, -1.0])
+    separation = 5e-6
+    q0 = 2e-8
+    h = np.finfo(float).eps ** (1 / 3)
+
+    def curve(x, p=0.0, q=q0, r=0.0):
+        return (
+            (p + q - q0 + r + 1e-6 * r**3 / h**2) * dominant
+            + separation * (q - q0) * independent
+            + separation * r * third
+        )
+
+    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(q=scp.Parameter(q0, min=0.0))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert 12 < result.diagnostics["covariance_probe_evaluations"] <= 3 * 48
+    expected_variance = result.rss / (separation**2 * (independent @ independent))
+    assert result.covariance[1, 1] == pytest.approx(expected_variance, rel=2e-4)
+
+
+def test_native_covariance_retries_unbounded_weak_joint_direction():
+    from spectrochempy.analysis.curvefitting._covariance_qualification import (
+        _native_covariance_sensitivity,
+    )
+
+    dominant = 1e-5 * np.array([1.0, -1.0, 1.0, -1.0])
+    independent = 1.83e-11 * np.array([1.0, -1.0, -1.0, 1.0])
+    design = np.column_stack((dominant, dominant + independent))
+
+    def residual(parameters):
+        return 2.0 - (1.0 + design @ parameters)
+
+    values = np.zeros(2)
+    resolved, evaluations = _native_covariance_sensitivity(
+        residual,
+        values,
+        np.array([[-np.inf, np.inf]] * 2),
+        residual(values),
+        -design,
+        np.ones(2),
+        data_reference=np.full(4, 2.0),
+    )
+
+    assert resolved
+    assert 8 < evaluations <= 2 * 48
+
+
+def test_native_covariance_does_not_treat_zero_residual_roundoff_as_signal():
+    epsilon = np.finfo(float).eps
+    slope = epsilon / epsilon ** (1 / 3)
+
+    def curve(x, p=0.0, q=0.0):
+        weights = np.select([x == 0, x == 1], [1.75, 4.35])
+        return 1.5 + (p + 1.4 * q) * slope * weights
+
+    data = scp.NDDataset([1.5, 1.5, 0.5, 2.5], coordset=[scp.Coord(np.arange(4.0))])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_log_covariance_uses_representable_scaled_derivatives():
+    p0 = 1e-300
+
+    def curve(x, p=p0):
+        return 1e9 * (p / p0 - 1) * np.sign(x) * (np.abs(x) == 1)
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([3e153, 0.0, 0.0, 3e153], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(p0, min=1e-303, max=1e-298, scale="log", log_reference=p0)
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    np.testing.assert_allclose(result.covariance, [[3e-312]], rtol=2e-4, atol=0)
+
+
+@pytest.mark.parametrize("power", [1, 3])
+def test_native_covariance_uses_mixed_stencil_at_float_binade_boundary(power):
+    spacing = np.spacing(1.0)
+
+    def curve(x, p=1.0):
+        return ((p - 1.0) / spacing) ** power * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    lower, upper = 1.0 - spacing / 2, 1.0 + 2 * spacing
+    if power == 3:
+        from spectrochempy.analysis.curvefitting._covariance_qualification import (
+            _native_covariance_sensitivity,
+        )
+
+        resolved, _ = _native_covariance_sensitivity(
+            lambda values: -curve(x, values[0]),
+            [1.0],
+            [(lower, upper)],
+            np.zeros_like(x),
+            (2 * x / spacing)[:, None],
+            [1.0],
+        )
+        assert not resolved
+        return
+
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(1.0, min=lower, max=upper))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == 1.0
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(result.covariance, [[result.rss * spacing**2 / (3 * (x @ x))]])
+
+
+def test_native_covariance_skips_probes_at_active_bound():
+    x = np.arange(4.0)
+    data = scp.NDDataset(-x, coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(lambda x, p=2.0: p * x)
+    params = model.make_params(p=scp.Parameter(2.0, min=0.0, max=4.0))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] == "active_bounds"
+    assert result.diagnostics.get("covariance_probe_evaluations", 0) == 0
+
+
+def test_native_covariance_preserves_numeric_range_diagnostic():
+    offset = 1e150
+
+    def curve(x, p=offset):
+        return 1e-10 * (p - offset) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset(
+        1e150 * np.array([1.0, -1.0, -1.0, 1.0]), coordset=[scp.Coord(x)]
+    )
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(offset))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "numeric_range"
+    assert result.diagnostics["covariance_probe_evaluations"] <= 48
+
+
+def test_native_covariance_keeps_local_derivative_with_wide_bounds():
+    def curve(x, p=0.0):
+        return (p + p**3) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-1e6, max=1e6))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    assert_allclose(result.covariance, [[result.rss / (3 * (x @ x))]], rtol=1e-8)
+
+
+def test_native_covariance_probes_are_counted_separately_from_solver_budget():
+    def curve(x, p=0.0):
+        return p**3 * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset(np.zeros_like(x), coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-0.01, max=0.01))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native", max_fun_calls=1)
+        .fit(data)
+        .result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["solver_nfev"] == 1
+    probes = result.diagnostics["covariance_probe_evaluations"]
+    assert 4 <= probes <= 48
+    assert probes % 4 == 0
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+
+
+def test_native_covariance_unavailable_when_optional_probe_fails():
+    def curve(x, p=0.0):
+        if 4e-8 < abs(p) < 8e-8:
+            raise RuntimeError("outside the model's evaluation domain")
+        return p * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset(np.zeros_like(x), coordset=[scp.Coord(x, rounding=False)])
+    model = scp.Model(curve)
+    params = model.make_params(p=scp.Parameter(0.0, min=-0.01, max=0.01))
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.fitted_parameters["p"] == 0.0
+    assert result.covariance is None
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+    assert result.diagnostics["covariance_probe_evaluations"] == 3
+
+
 def fit_line(x, y, initial, bounds, frontend, **options):
     source = scp.NDDataset(y, coordset=[scp.Coord(x, rounding=False)])
     if frontend == "python":

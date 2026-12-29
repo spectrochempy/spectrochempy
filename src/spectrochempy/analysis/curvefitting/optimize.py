@@ -37,6 +37,9 @@ from spectrochempy.analysis.curvefitting._continuous_spec import (
 from spectrochempy.analysis.curvefitting._coordinate_declarations import (
     _prepare_callback_coordinates,
 )
+from spectrochempy.analysis.curvefitting._covariance_qualification import (
+    _native_covariance_sensitivity,
+)
 from spectrochempy.analysis.curvefitting._fit_backend import _extract_solver_artifacts
 from spectrochempy.analysis.curvefitting._fit_backend import _freeze_jacobian_artifact
 from spectrochempy.analysis.curvefitting._fit_backend import _normalize_solver_meta
@@ -3001,6 +3004,11 @@ class Optimize(DecompositionAnalysis):
                     fit_diagnostics["covariance_reason"] = "numeric_range"
             if fit_diagnostics["jacobian_coordinates"] == "physical":
                 fit_diagnostics["jacobian_coordinates"] = "backend_physical"
+        if covariance is not None and not self._solver_artifacts.get(
+            "covariance_sensitivity_resolved", True
+        ):
+            covariance = None
+            fit_diagnostics["covariance_reason"] = "unresolved_parameter_sensitivity"
         fit_config = getattr(
             self,
             "_fit_config",
@@ -3499,6 +3507,37 @@ def _optimize(
         else:
             _restore_physical(trial, values, keys)
         return func(trial, args[0])
+
+    covariance_near = solver_artifacts.get(
+        "covariance_near_parameter_bounds",
+        solver_artifacts.get("near_parameter_bounds", False),
+    )
+    if (
+        native
+        and solver_result is not None
+        and solver_result.success
+        and covariance_near is False
+        and solver_artifacts.get("jacobian") is not None
+        and np.asarray(solver_result.fun).size > len(physical)
+    ):
+        resolved, covariance_evaluations = _native_covariance_sensitivity(
+            physical_residual,
+            physical,
+            bounds,
+            solver_result.fun,
+            solver_artifacts["jacobian"],
+            solver_artifacts["parameter_transform_derivatives"],
+            data_reference=getattr(args[0], "masked_data", args[0]),
+            reference_scales=(
+                reference_stationarity.adapter.binding.to_declared(
+                    reference_stationarity.adapter.coordinates.layout.free_scales
+                )
+                if reference_stationarity is not None
+                else None
+            ),
+        )
+        solver_artifacts["covariance_sensitivity_resolved"] = resolved
+        solver_meta["covariance_probe_evaluations"] = covariance_evaluations
 
     termination_policy = solver_meta.get("termination_policy")
     if termination_policy in (
