@@ -483,7 +483,9 @@ and only covariance and stderr are converted to physical magnitudes.
 For successful native fits with more observations than free parameters and no
 near-bound exclusion, a local sensitivity check compares physical Jacobians at
 multiple representable step sizes with the retained solver Jacobian, using
-feasible one-sided probes when needed.
+feasible one-sided probes when needed. The comparison retains differences in
+column magnitude so that disagreement remains visible in joint parameter
+directions where correlated responses nearly cancel.
 When covariance is otherwise eligible but the comparison cannot establish stable
 first-order sensitivity, covariance and
 derived uncertainty are unavailable with

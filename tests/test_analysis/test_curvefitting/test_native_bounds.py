@@ -370,11 +370,12 @@ def test_native_covariance_uses_separate_resolution_for_independent_columns():
     assert result.covariance is not None
 
 
-def test_native_covariance_resolves_correlated_columns_with_stable_directions():
+def test_native_covariance_resolves_correlated_linear_columns():
     x = np.array([-2.0, -1.0, 1.0, 2.0])
+    column = x + 5e-6 * x**2
 
     def curve(x, p=0.0, q=0.0):
-        return p * x + (q + 1e6 * q**3) * (x + 5e-6 * x**2)
+        return p * x + q * column
 
     data = scp.NDDataset([1.0, -4.0, -4.0, 1.0], coordset=[scp.Coord(x)])
     model = scp.Model(curve)
@@ -383,9 +384,33 @@ def test_native_covariance_resolves_correlated_columns_with_stable_directions():
 
     assert result.diagnostics["success"]
     assert result.diagnostics["covariance_reason"] is None
-    design = np.column_stack((x, x + 5e-6 * x**2))
+    design = np.column_stack((x, column))
     expected = result.rss / 2 * np.linalg.inv(design.T @ design)
     np.testing.assert_allclose(result.covariance, expected, rtol=2e-4)
+    contrast = np.ones(2)
+    assert contrast @ result.covariance @ contrast == pytest.approx(
+        result.rss / (2 * (x @ x)), rel=2e-4
+    )
+
+
+@pytest.mark.parametrize(
+    ("cubic", "separation"),
+    [(1e6, 5e-6), (0.1 / np.finfo(float).eps ** (2 / 3), 1e-4)],
+)
+def test_native_covariance_checks_gain_in_weak_joint_direction(cubic, separation):
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+
+    def curve(x, p=0.0, q=0.0):
+        return (p + q + cubic * q**3) * x + separation * q * x**2
+
+    data = scp.NDDataset([1.0, -4.0, -4.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    fit = scp.Optimize(model=model, params=model.make_params(), bounds_mode="native")
+    result = fit.fit(data).result
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] == "unresolved_parameter_sensitivity"
+    assert result.covariance is None
 
 
 def test_native_covariance_directions_are_stable_after_roundoff_near_zero():
@@ -399,10 +424,10 @@ def test_native_covariance_directions_are_stable_after_roundoff_near_zero():
 
     def residual(parameters):
         p, q = parameters
-        return p * x + (q + 1e6 * q**3) * column - y
+        return p * x + q * column - y
 
     values = np.array([1e-14, -1e-14])
-    jacobian = np.column_stack((x, (1 + 3e6 * values[1] ** 2) * column))
+    jacobian = np.column_stack((x, column))
     resolved, evaluations = _native_covariance_sensitivity(
         residual,
         values,

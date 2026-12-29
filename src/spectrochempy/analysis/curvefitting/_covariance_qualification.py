@@ -63,7 +63,6 @@ def _native_covariance_resolved(
             return True
         coarse = np.empty_like(jacobian)
         fine = np.empty_like(jacobian)
-        tolerances = np.empty(values.size)
         epsilon = np.finfo(float).eps
         for index, value in enumerate(values):
             value = float(value)
@@ -204,7 +203,6 @@ def _native_covariance_resolved(
                     tolerance = 0.02 if near_roundoff else 0.5
                     visible = bool(peak > 0 and disagreement < tolerance * peak)
                 if visible:
-                    tolerances[index] = tolerance
                     break
                 if step >= max_step or attempts == 12:
                     return False
@@ -224,15 +222,8 @@ def _native_covariance_resolved(
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             physical_jacobian = jacobian / derivatives
             for candidate in (coarse, physical_jacobian):
-                normalized_candidate = candidate / scale
-                gain = np.sum(normalized_candidate * normalized, axis=0) / np.sum(
-                    normalized**2, axis=0
-                )
-                if not np.isfinite(gain).all() or np.any(gain <= 0):
-                    return False
-                direction_error = normalized_candidate - normalized * gain
-                error = (direction_error / tolerances) @ right.T / singular
-                if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 1:
+                error = ((candidate - fine) / scale) @ right.T / singular
+                if not np.isfinite(error).all() or np.linalg.norm(error, ord=2) >= 0.5:
                     return False
         return True
     except Exception:
