@@ -504,6 +504,9 @@ def test_coordinates_are_checked_without_free_parameters(spectra):
 
 
 def test_rates_near_a_zero_bound_keep_an_accurate_kaufman_jacobian(spectra):
+    # A rate driven to its zero bound: the probes stay inside the bound. The
+    # Kaufman Jacobian is not checked there, because the vanishing third
+    # profile makes the spectra, and so the Jacobian, ill-determined.
     data = noisy(spectra, 0.01, k=(0.4, 1e-9))
     parameters = declarations(0.3, 0.05)
     parameters["k2"]["bounds"] = (0.0, 10.0)
@@ -514,16 +517,14 @@ def test_rates_near_a_zero_bound_keep_an_accurate_kaufman_jacobian(spectra):
         return model(k1, k2)
 
     fit = _fit_separable(recorded, data, parameters)
-    rates = (fit.parameters["k1"], fit.parameters["k2"])
-    assert rates[1] < 1e-6
+    assert fit.parameters["k2"] < 1e-6
     assert min(seen) >= 0.0
-    analytic = _kaufman_jacobian(
-        fit.concentrations, sequential_derivatives(*rates), fit.spectra
-    )
-    error = np.abs(fit.kaufman_jacobian - analytic).max(axis=0)
-    # The tolerance reflects the conditioning of C near k2 = 0 (its third
-    # column vanishes), not the projection.
-    assert np.all(error < 1e-2 * np.abs(analytic).max(axis=0))
+
+    # A small rate that the data still resolve, with the same zero bound.
+    data = noisy(spectra, 0.01, k=(0.4, 0.01))
+    fit = _fit_separable(model, data, parameters)
+    assert_allclose(fit.parameters["k2"], 0.01, rtol=0.2)
+    assert_matches_analytic_kaufman(fit, sequential_derivatives)
 
 
 @pytest.mark.parametrize(

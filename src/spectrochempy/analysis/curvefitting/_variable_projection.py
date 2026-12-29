@@ -380,7 +380,6 @@ def _fit_separable(
         )
 
     solution, profiled_jacobian, derivative_scales = None, None, None
-    physical = initial
     if parameter_coordinates is not None:
         parameter_coordinates = _bind_coordinates(
             layout, parameter_coordinates, options
