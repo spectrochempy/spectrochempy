@@ -34,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.integrate import simpson
 
 from spectrochempy.core.dataset.coord import Coord
 from spectrochempy.core.dataset.nddataset import NDDataset
@@ -421,3 +422,11 @@ def test_integrates_small_intervals_at_both_ends_of_wide_axis():
     dataset = NDDataset([2.0, 0.0, 0.0, 2.0], coordset=[coord])
 
     assert dataset.trapezoid().data.item() == 2
+
+
+def test_simpson_preserves_backend_input_when_float_loses_intervals():
+    axis = np.array([-(2**60), 2**60, 2**60 + 1], dtype=np.int64)
+    values = np.ones(3)
+    dataset = NDDataset(values, coordset=[Coord(axis, rounding=False)])
+
+    assert dataset.simpson().data.item() == pytest.approx(simpson(values, x=axis))

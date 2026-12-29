@@ -108,11 +108,13 @@ def _integrate_method(method):
             # can help at a large offset, but can also erase a small interval.
             integers = x.astype(object)
             intervals = np.diff(integers).astype(float)
-            x = x.astype(float)
-            if not np.array_equal(np.diff(x), intervals):
-                x = (integers - integers[0]).astype(float)
-                if not np.array_equal(np.diff(x), intervals):
-                    x = integers
+            floating = x.astype(float)
+            if not np.array_equal(np.diff(floating), intervals):
+                floating = (integers - integers[0]).astype(float)
+            if np.array_equal(np.diff(floating), intervals):
+                x = floating
+            elif method.__name__ == "trapezoid":
+                x = integers
         y = np.asarray(dataset.data)
 
         # A masked point is a scientific exclusion. Reduce the source mask along
