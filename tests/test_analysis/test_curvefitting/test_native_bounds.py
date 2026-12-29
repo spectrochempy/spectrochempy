@@ -506,12 +506,13 @@ def test_native_covariance_keeps_local_column_when_wider_probe_fails(wider_probe
 
 
 @pytest.mark.parametrize("fine_rank_deficient", [False, True])
+@pytest.mark.parametrize("constant_observation", [1.5, 1e12])
 def test_native_covariance_retry_cannot_override_resolved_scale_disagreement(
-    fine_rank_deficient,
+    fine_rank_deficient, constant_observation
 ):
-    x = np.arange(4.0)
-    dominant = np.array([1.0, -1.0, 1.0, -1.0])
-    independent = np.array([1.0, -1.0, -1.0, 1.0])
+    x = np.arange(5.0)
+    dominant = np.array([1.0, -1.0, 1.0, -1.0, 0.0])
+    independent = np.array([1.0, -1.0, -1.0, 1.0, 0.0])
     h = np.finfo(float).eps ** (1 / 3)
 
     def curve(x, p=0.0, q=0.0):
@@ -520,9 +521,13 @@ def test_native_covariance_retry_cannot_override_resolved_scale_disagreement(
             weak = q * transition**2 * (3 - 2 * transition)
         else:
             weak = q * (-np.expm1(-((1.7 * q / h) ** 2)))
-        return (p + q) * dominant + 5e-6 * weak * independent
+        return (
+            (p + q) * dominant
+            + 5e-6 * weak * independent
+            + np.where(x == 4, constant_observation, 0.0)
+        )
 
-    data = scp.NDDataset(np.full(4, 1.5), coordset=[scp.Coord(x)])
+    data = scp.NDDataset([1.5] * 4 + [constant_observation], coordset=[scp.Coord(x)])
     model = scp.Model(curve)
     result = scp.Optimize(model=model, bounds_mode="native").fit(data).result
 

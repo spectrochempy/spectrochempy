@@ -374,16 +374,22 @@ def _joint_covariance_errors(coarse, fine, jacobian, epsilon, *, probe_noise=Non
         retained_error = ((jacobian - fine) / scale) @ transform
         if not np.isfinite(coarse_error).all() or not np.isfinite(retained_error).all():
             return np.inf, np.inf
-        sampled_difference = np.linalg.norm(coarse_error, ord=2)
+        if probe_noise is None:
+            worst_error = max(
+                np.linalg.norm(coarse_error, ord=2),
+                np.linalg.norm(retained_error, ord=2),
+            )
+            return worst_error, 0.0
+        _, disagreement, directions = np.linalg.svd(coarse_error, full_matrices=False)
         worst_error = (
-            max(sampled_difference, np.linalg.norm(retained_error, ord=2))
+            max(disagreement[0], np.linalg.norm(retained_error, ord=2))
             if full_rank
             else np.inf
         )
-        if probe_noise is None:
-            return worst_error, 0.0
-        noise = (probe_noise / scale) @ np.abs(transform)
-        if not np.isfinite(noise).all():
-            return worst_error, 0.0
-        resolved_difference = sampled_difference - np.linalg.norm(noise, ord=2)
-    return worst_error, max(0.0, resolved_difference)
+        responses = np.abs(coarse_error @ directions.T)
+        noise = (probe_noise / scale) @ np.abs(transform @ directions.T)
+        # Bound each observation's rounding error before combining responses
+        # across observations in a joint parameter direction.
+        resolved = np.maximum(0.0, responses - noise)
+        resolved = np.where(np.isfinite(resolved), resolved, 0.0)
+    return worst_error, np.max(np.linalg.norm(resolved, axis=0))
