@@ -2338,6 +2338,14 @@ class NDMath:
                  number of samples.
 
         """
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+        if (
+            issubclass(cls, Coord)
+            and dtype is not None
+            and np.dtype(dtype).kind in "iu"
+        ):
+            kwargs["dtype"] = dtype
         return cls(np.geomspace(start, stop, num, endpoint, dtype), **kwargs)
 
     @_from_numpy_method
@@ -2435,6 +2443,12 @@ class NDMath:
         from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
 
         values = np.linspace(start, stop, num, endpoint, retstep, dtype)
+        if (
+            issubclass(cls, Coord)
+            and dtype is not None
+            and np.dtype(dtype).kind in "iu"
+        ):
+            kwargs["dtype"] = dtype
         result = cls(values, **kwargs)
         if (
             isinstance(result, Coord)
@@ -2510,6 +2524,14 @@ class NDMath:
         geomspace : Similar to logspace, but with endpoints specified directly.
 
         """
+        from spectrochempy.core.dataset.coord import Coord  # noqa: PLC0415
+
+        if (
+            issubclass(cls, Coord)
+            and dtype is not None
+            and np.dtype(dtype).kind in "iu"
+        ):
+            kwargs["dtype"] = dtype
         return cls(np.logspace(start, stop, num, endpoint, base, dtype), **kwargs)
 
     @_reduce_method
