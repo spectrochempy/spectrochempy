@@ -409,6 +409,33 @@ def test_conversion_keeps_fractionally_edited_integer_grid_irregular(units, scal
     np.testing.assert_array_equal(
         converted.data, np.array([0, 10001.25, 20002]) * scale
     )
+    np.testing.assert_array_equal(
+        converted.spacing.magnitude, np.array([10000.75, 10001.25]) * scale
+    )
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+def test_affine_temperature_conversion_does_not_floor_floating_spacing(rounding):
+    coord = Coord(2**52 + np.arange(3, 7), units="K", rounding=rounding)
+
+    converted = coord.to("degF")
+
+    if rounding:
+        assert not converted.linear
+    else:
+        assert converted.linear
+        assert converted.spacing.magnitude == pytest.approx(5 / 3)
+
+
+@pytest.mark.parametrize("rounding", [False, True])
+@pytest.mark.parametrize("dtype", [None, np.int64])
+def test_constant_integer_axis_stays_linear_on_conversion(rounding, dtype):
+    coord = Coord([3, 3, 3], units="s", rounding=rounding, dtype=dtype).to("ms")
+
+    assert coord.linear
+    assert coord.spacing.magnitude == 0
+    dataset = NDDataset(np.ones(3), coordset=[coord])
+    assert dataset.zf_size(size=5).shape == (5,)
 
 
 def test_uniform_integer_axis_supports_zero_fill_after_unit_conversion():

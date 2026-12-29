@@ -491,7 +491,8 @@ class Coord(NDMath, NDArray):
         """
         new = super().to(other, force=force)
 
-        source_uniform = self._has_uniform_grid()
+        stored_uniform = self._has_uniform_grid()
+        source_uniform = stored_uniform
         integer_provenance = (
             self._keep_integer_storage or self._integer_float_grid is not None
         )
@@ -516,7 +517,12 @@ class Coord(NDMath, NDArray):
         )
         affine_conversion = same_dimension and not photometric
         uniform = source_uniform and same_values
-        if source_uniform and not uniform and affine_conversion:
+        if (
+            source_uniform
+            and not uniform
+            and affine_conversion
+            and (stored_uniform or not self._rounding)
+        ):
             offset, one = Quantity([0.0, 1.0], self.units).to(new.units).magnitude
             values = new._data
             # Temperature scales are affine, including conversions routed via
@@ -528,20 +534,33 @@ class Coord(NDMath, NDArray):
                 np.all(values[1:] > values[:-1]) or np.all(values[1:] < values[:-1])
             )
 
+        converted_integer_samples = (
+            integer_provenance
+            and new.has_data
+            and new.dtype.kind == "f"
+            and np.all(np.abs(new._data) <= 2**53)
+            and np.all(new._data == np.trunc(new._data))
+        )
         if uniform:
             new._remember_uniform_grid()
             new._linear = True
-        elif integer_provenance and (same_values or affine_conversion):
-            new._uniform_grid = None
+            if not same_values:
+                new._keep_integer_storage = new.dtype.kind in "iu"
+                new._integer_float_grid = None
+                if converted_integer_samples:
+                    intervals = np.diff(new._data.astype(np.int64))
+                    if intervals.size and np.all(intervals == intervals[0]):
+                        new._remember_integer_float_grid()
+        elif (
+            integer_provenance
+            and not source_uniform
+            and (same_values or affine_conversion)
+        ):
+            new._uniform_grid = self._uniform_grid if same_values else None
             new._linear = False
             new._keep_integer_storage = new.dtype.kind in "iu"
             new._integer_float_grid = None
-            if (
-                new.dtype.kind == "f"
-                and new.has_data
-                and np.all(np.abs(new._data) <= 2**53)
-                and np.all(new._data == np.trunc(new._data))
-            ):
+            if converted_integer_samples:
                 new._remember_integer_float_grid()
         else:
             new.data = new._data  # Reclassify nonlinear conversions.
