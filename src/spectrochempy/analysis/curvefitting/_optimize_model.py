@@ -122,8 +122,12 @@ def _normalize_physical(values, scales):
     return normalized
 
 
-def _rescale_jacobian(matrix, numerator, derivatives):
-    """Restore residual/column scales without an overflowing intermediate."""
+def _rescale_jacobian(matrix, numerator, derivatives, exponent=0):
+    """
+    Restore residual/column scales without an overflowing intermediate.
+
+    The result is ``matrix * numerator * 2**exponent / derivatives``.
+    """
     matrix = np.asarray(matrix)
     if matrix.ndim != 2:
         raise ValueError("Solver Jacobian must be two dimensional")
@@ -133,7 +137,8 @@ def _rescale_jacobian(matrix, numerator, derivatives):
     divisor, divisor_powers = np.frexp(derivatives)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         result = np.ldexp(
-            values * factors / divisor, powers + factor_powers - divisor_powers
+            values * factors / divisor,
+            powers + factor_powers + exponent - divisor_powers,
         )
     if not np.isfinite(result).all() or np.any((matrix != 0) & (result == 0)):
         raise _PhysicalRangeError("Restored physical Jacobian is outside float64 range")

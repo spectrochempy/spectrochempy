@@ -62,6 +62,7 @@ class _Projection:
     rank_deficient: bool = False
     support_limited: int = 0
     bases: tuple = ()
+    spectra_outside_range: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,18 +100,57 @@ def _stable_norms(matrix, axis=None):
     return norms.reshape(()) if axis is None else np.squeeze(norms, axis=axis)
 
 
+def _unit_columns(matrix):
+    """
+    Scale each column to unit norm without forming its norm in float64.
+
+    Each column is first multiplied by the power of two that brings its
+    largest magnitude into ``[0.5, 1)``, an exact operation, and only then
+    divided by its norm. The scale of column j is ``norms[j] *
+    2**exponents[j]``, kept as two factors because the product can lie
+    outside the float64 range when the columns themselves do not. A zero
+    column keeps a unit scale.
+    """
+    matrix = np.asarray(matrix, dtype=float)
+    largest = np.max(np.abs(matrix), axis=0, initial=0.0)
+    exponents = np.where(largest > 0, np.frexp(largest)[1], 0)
+    with np.errstate(under="ignore"):
+        reduced = np.ldexp(matrix, -exponents)
+        norms = np.sqrt(np.sum(reduced**2, axis=0))
+    norms = np.where(norms > 0, norms, 1.0)
+    return reduced / norms, norms, exponents
+
+
+def _restore_coefficients(coefficients, numerator, norms, exponents):
+    """
+    Return ``coefficients * numerator / (norms * 2**exponents)`` row by row.
+
+    Mantissas and exponents are combined separately, so no intermediate
+    product leaves the float64 range: an entry becomes infinite or loses
+    precision only when its final value lies outside that range.
+    """
+    values, powers = np.frexp(coefficients)
+    factor, factor_power = np.frexp(numerator)
+    with np.errstate(over="ignore", under="ignore"):
+        return np.ldexp(
+            values * factor / norms[:, None],
+            powers + factor_power - exponents[:, None],
+        )
+
+
 def _pivoted_qr(matrix, rtol=None):
     """
     Return the pivoted QR factors of a block, its numerical rank and scales.
 
-    The columns are divided by ``scales``, their norms (one for a zero
-    column), before the factorisation, so the rank does not depend on the
-    units of each column. ``r`` factors the scaled block: a solution of the
-    scaled problem is divided by ``scales[pivots]`` to solve the original one.
+    The columns are scaled to unit norm by ``_unit_columns`` before the
+    factorisation, so the rank does not depend on the units of each column.
+    ``r`` factors the scaled block, and ``scales`` holds the ``(norms,
+    exponents)`` of that scaling: ``_restore_coefficients`` turns a solution
+    of the scaled problem into a solution of the original one.
     """
-    scales = _stable_norms(matrix, axis=0)
-    scales = np.where(scales > 0, scales, 1.0)
-    q, r, pivots = linalg.qr(matrix / scales, mode="economic", pivoting=True)
+    unit, norms, exponents = _unit_columns(matrix)
+    q, r, pivots = linalg.qr(unit, mode="economic", pivoting=True)
+    scales = (norms, exponents)
     diagonal = np.abs(np.diag(r))
     if diagonal.size == 0 or diagonal[0] == 0:
         return q, r, pivots, 0, scales
@@ -126,7 +166,9 @@ def _orthonormal_range(matrix, rtol=None):
     return q[:, :rank], rank
 
 
-def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
+def _project_signed(
+    concentrations, data, valid=None, rtol=None, groups=None, intensity_scale=1.0
+):
     """
     Eliminate the spectra by signed linear least squares.
 
@@ -136,6 +178,11 @@ def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
     gets the basic solution of its truncated pivoted QR factorisation, so the
     residual stays defined and uses the same rank as the Kaufman Jacobian.
     ``groups`` can pass the result of ``_support_groups(valid)`` computed once.
+    The spectra are returned multiplied by ``intensity_scale``, the factor
+    that turns ``data`` back into physical observations; the residual is not.
+    The column scaling and this factor are applied together, so a spectrum
+    is lost to the float64 range only when its own value lies outside it.
+    ``spectra_outside_range`` is then true.
     """
     concentrations = np.asarray(concentrations, dtype=float)
     data = np.asarray(data, dtype=float)
@@ -146,22 +193,27 @@ def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
     spectra = np.full((k, n_channels), np.nan)
     residual = np.zeros(data.shape)
     n_linear, support_limited, rank_deficient = 0, 0, False
+    spectra_outside_range = False
     full_ranks, limited_ranks, bases = [], [], []
     if groups is None:
         groups = _support_groups(valid)
     for rows, channels in groups:
         block = concentrations[rows]
         target = data[np.ix_(rows, channels)]
-        q, r, pivots, block_rank, scales = _pivoted_qr(block, rtol)
+        q, r, pivots, block_rank, (norms, exponents) = _pivoted_qr(block, rtol)
         basis = q[:, :block_rank]
         projected = basis.T @ target
         solution = np.zeros((k, channels.size))
         kept = pivots[:block_rank]
-        with np.errstate(over="ignore"):
-            solution[kept] = (
-                linalg.solve_triangular(r[:block_rank, :block_rank], projected)
-                / scales[kept, None]
-            )
+        scaled = linalg.solve_triangular(r[:block_rank, :block_rank], projected)
+        restored = _restore_coefficients(
+            scaled, intensity_scale, norms[kept], exponents[kept]
+        )
+        lost = (scaled != 0) & (
+            (np.abs(restored) < np.finfo(float).tiny) | ~np.isfinite(restored)
+        )
+        spectra_outside_range |= bool(np.any(lost))
+        solution[kept] = restored
         fitted = basis @ projected
         spectra[:, channels] = solution
         residual[np.ix_(rows, channels)] = target - fitted
@@ -183,6 +235,7 @@ def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
         rank_deficient,
         support_limited,
         tuple(bases),
+        spectra_outside_range,
     )
 
 
@@ -217,10 +270,10 @@ def _probes_change_rank(trace, point, signature, points_per_parameter):
 
 def _column_condition(jacobian):
     """Condition number of a Jacobian with columns scaled to unit norm."""
-    norms = np.linalg.norm(jacobian, axis=0)
-    if not np.all(np.isfinite(jacobian)) or not np.all(norms > 0):
+    jacobian = np.asarray(jacobian, dtype=float)
+    if not np.all(np.isfinite(jacobian)) or not np.all(np.any(jacobian, axis=0)):
         return float("inf")
-    singular = np.linalg.svd(jacobian / norms, compute_uv=False)
+    singular = np.linalg.svd(_unit_columns(jacobian)[0], compute_uv=False)
     return float(singular[0] / singular[-1]) if singular[-1] > 0 else float("inf")
 
 
@@ -348,7 +401,15 @@ def _fit_separable(
         The projection and both Jacobians are computed on the observations
         divided by their largest magnitude; observations in the normal float64
         range that this division would bring below it are refused. Ranks of the
-        profiles are decided on profiles scaled to unit column norm.
+        profiles are decided on profiles scaled to unit column norm. The solver
+        sees the residual divided by a power of two close to its norm at the
+        starting point, so ``gtol`` applies to a gradient relative to the
+        squared starting norm, and ``ftol`` and ``xtol`` stay relative: an
+        observation that every parameter value fits exactly cannot make the
+        gradient look small. The divisor is not taken below 2**-900, so this
+        holds while the starting residual is above about 1e-271 times the
+        largest observation. ``solution`` is SciPy's result for this
+        normalised residual.
         ``outputs_outside_range`` names
         the outputs that cannot be restored to physical units within the
         normal float64 range. Such a Jacobian is returned as None; spectra and
@@ -440,15 +501,16 @@ def _fit_separable(
             evaluate(vector), scaled_data, valid, groups=groups
         )
         trace.append(_rank_signature(projection))
-        return projection.residual[valid]
+        return np.ldexp(projection.residual[valid], -residual_exponent)
 
     initial = np.asarray(layout.free_values, dtype=float)
     limits = np.asarray(layout.free_bounds, dtype=float).reshape(-1, 2)
     groups = _support_groups(valid)
     concentrations = evaluate(initial)
-    n_linear = _project_signed(
-        concentrations, scaled_data, valid, groups=groups
-    ).n_linear
+    start = _project_signed(concentrations, scaled_data, valid, groups=groups)
+    n_linear = start.n_linear
+    start_norm = _stable_norms(start.residual[valid])
+    residual_exponent = max(int(np.frexp(start_norm)[1]), -900) if start_norm else 0
     if valid.sum() < len(free) + n_linear:
         raise ValueError(
             "Separable fitting requires at least as many retained observations "
@@ -496,7 +558,13 @@ def _fit_separable(
             derivative_scales = np.ones(len(free))
         concentrations = evaluate(physical)
 
-    projection = _project_signed(concentrations, scaled_data, valid, groups=groups)
+    projection = _project_signed(
+        concentrations,
+        scaled_data,
+        valid,
+        groups=groups,
+        intensity_scale=intensity_scale,
+    )
     kaufman, solver_kaufman, jacobian_condition = None, None, None
     outside_range = []
     jacobian_status = None
@@ -519,7 +587,9 @@ def _fit_separable(
             ("kaufman_jacobian", solver_kaufman),
         ):
             try:
-                restored = _rescale_jacobian(matrix, intensity_scale, derivative_scales)
+                restored = _rescale_jacobian(
+                    matrix, intensity_scale, derivative_scales, residual_exponent
+                )
             except _PhysicalRangeError:
                 outside_range.append(name)
                 restored = None
@@ -534,16 +604,13 @@ def _fit_separable(
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         rss = float((residual_norm * intensity_scale) ** 2)
         residual = projection.residual * intensity_scale
-        fitted_spectra = projection.spectra * intensity_scale
-    for name, scaled, restored in (
-        ("spectra", projection.spectra, fitted_spectra),
-        ("residual", projection.residual, residual),
-    ):
-        lost = (scaled != 0) & (
-            (np.abs(restored) < np.finfo(float).tiny) | ~np.isfinite(restored)
-        )
-        if np.any(lost & ~np.isnan(scaled)):
-            outside_range.append(name)
+    if projection.spectra_outside_range:
+        outside_range.append("spectra")
+    lost = (projection.residual != 0) & (
+        (np.abs(residual) < np.finfo(float).tiny) | ~np.isfinite(residual)
+    )
+    if np.any(lost):
+        outside_range.append("residual")
     rss_status = (
         "numeric_range"
         if residual_norm and (rss < np.finfo(float).tiny or not np.isfinite(rss))
@@ -581,7 +648,7 @@ def _fit_separable(
         parameters=dict(values),
         free_names=layout.free_names,
         concentrations=concentrations,
-        spectra=fitted_spectra,
+        spectra=projection.spectra,
         residual=residual,
         kaufman_jacobian=kaufman,
         profiled_jacobian=profiled_jacobian,

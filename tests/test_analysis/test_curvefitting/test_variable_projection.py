@@ -748,9 +748,56 @@ def test_profile_rank_does_not_depend_on_component_units():
 
 
 def test_coefficients_outside_float64_range_are_reported():
+    for profile, observation in ((1e-300, 1e300), (1e300, 1e-300)):
+        fit = _fit_separable(
+            constant_profiles([[profile]]), np.array([[observation]]), FIXED
+        )
+        assert fit.diagnostics["linear_rank"] == 1
+        assert "spectra" in fit.diagnostics["outputs_outside_range"]
+
+
+def test_coefficients_inside_float64_range_are_restored():
+    fit = _fit_separable(
+        constant_profiles([[1e300], [0.0]]), np.array([[1e300, 1.0], [0.0, 0.0]]), FIXED
+    )
+    assert_allclose(fit.spectra.ravel(), [1.0, 1e-300])
+    assert fit.diagnostics["rss"] == 0
+    assert fit.diagnostics["outputs_outside_range"] == ()
     fit = _fit_separable(constant_profiles([[1e-310]]), np.array([[1e-310]]), FIXED)
+    assert_allclose(fit.spectra.ravel(), [1.0])
+    assert fit.diagnostics["outputs_outside_range"] == ()
+
+
+def test_profile_rank_survives_an_overflowing_column_norm():
+    fit = _fit_separable(
+        constant_profiles([[1.6e308], [1.6e308]]), np.array([[1e308], [1e308]]), FIXED
+    )
     assert fit.diagnostics["linear_rank"] == 1
-    assert "spectra" in fit.diagnostics["outputs_outside_range"]
+    assert_allclose(fit.spectra.ravel(), [0.625])
+    assert fit.diagnostics["lack_of_fit"] < 1e-12
+
+
+def test_jacobian_condition_survives_an_overflowing_column_norm():
+    fit = _fit_separable(
+        lambda t: np.array([[1.0], [1e200 * t], [0.0]]),
+        np.array([[1.0], [0.0], [1.0]]),
+        {"t": {"value": 1e-200}},
+        max_calls=1,
+        options={"diff_step": 1e-5},
+    )
+    assert_allclose(fit.kaufman_jacobian.ravel(), [2.5e199, -2.5e199, 0.0], rtol=1e-4)
+    assert fit.diagnostics["jacobian_condition"] == pytest.approx(1.0)
+
+
+def test_an_observation_fitted_for_every_parameter_does_not_stop_the_solver():
+    # The first observation sets the intensity scale but no parameter moves it.
+    fit = _fit_separable(
+        lambda t: np.array([[1.0, 0.0], [0.0, 1.0], [0.0, t]]),
+        np.array([[1e6], [1.0], [1.0]]),
+        {"t": {"value": 0.0, "bounds": (-2.0, 2.0)}},
+    )
+    assert fit.parameters["t"] == pytest.approx(1.0, abs=1e-6)
+    assert fit.diagnostics["rss"] < 1e-10
 
 
 def test_residual_norm_survives_a_large_intensity_spread():
