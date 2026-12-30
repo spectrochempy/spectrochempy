@@ -633,7 +633,6 @@ class _TrilinearConstraint(_Constraint):
             aug.row_slices[selected_blocks[0]].stop
             - aug.row_slices[selected_blocks[0]].start
         )
-        n_selected = len(selected_blocks)
 
         # Per-component presence mask: which blocks are active for each component.
         # True = participate in rank-1 projection; False = left at zero.
@@ -641,7 +640,7 @@ class _TrilinearConstraint(_Constraint):
             state.augmentation.block_presence
             if state.augmentation is not None
             and state.augmentation.block_presence is not None
-            else [[True] * values.shape[1]] * n_selected
+            else [[True] * values.shape[1]] * n_blocks
         )
 
         estimated_amplitudes = np.full((len(components), n_blocks), np.nan)

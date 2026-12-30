@@ -1,0 +1,18 @@
+:orphan:
+
+What's New in Revision 1.5.1
+---------------------------------------------------------------------------------------
+
+These are the changes in SpectroChemPy-1.5.1.
+See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+Bug Fixes
+~~~~~~~~~
+
+- The ``Trilinear`` constraint of ``MCRALS`` now projects every selected
+  block when ``blocks`` is specified without ``ComponentPresence``. In 1.5.0,
+  blocks with zero-based indices at least as large as the number of selected
+  blocks were silently skipped. For example, ``blocks=[2, 3]`` in a
+  four-block fit could leave the constraint entirely unapplied. Refit
+  affected models to obtain concentration profiles with the intended
+  constraint (:pr:`2221`).

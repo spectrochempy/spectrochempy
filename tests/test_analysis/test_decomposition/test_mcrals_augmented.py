@@ -673,6 +673,23 @@ class TestTrilinearConstraint:
         with pytest.raises(ValueError, match="requires at least 2 blocks"):
             mcr.fit([X1, X2], C0, augmentation="vertical")
 
+    @pytest.mark.parametrize("blocks", [[2, 3], [1, 3], [0, 3]])
+    def test_selected_blocks_are_projected(self, rng, blocks):
+        """Every selected block is projected, whatever its index."""
+        n_points, n_blocks = 25, 4
+        St = rng.normal(size=(1, 12))
+        C_blocks = [rng.normal(size=(n_points, 1)) for _ in range(n_blocks)]
+        X_blocks = [Cb @ St for Cb in C_blocks]
+        mcr = MCRALS(
+            constraints=[mc.Trilinear("C", blocks=blocks)],
+            tol_residual_change=1e-12,
+            max_iter=1,
+        )
+        mcr.fit(X_blocks, np.vstack(C_blocks), augmentation="vertical")
+        profiles = np.column_stack([mcr.C_blocks[k][:, 0] for k in blocks])
+        s = np.linalg.svd(profiles, compute_uv=False)
+        assert s[1] < 1e-10 * s[0]
+
     def test_requires_augmented_data(self, rng):
         """Trilinear should fail on non-augmented data."""
         X = np.abs(rng.normal(size=(10, 5)))
