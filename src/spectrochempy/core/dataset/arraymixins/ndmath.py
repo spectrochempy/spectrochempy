@@ -377,9 +377,13 @@ def _store_reduction(dataset, result, dim, keepdims, dtype):
     dims, coordset = _reduce_dims(dataset, dim, keepdims)
     source_dtype = dataset._dtype
     if result.dtype != source_dtype and (
-        dtype is not None or dataset.dtype.kind == "c"
+        dtype is not None or (dataset.dtype.kind == "c" and result.dtype.kind != "c")
     ):
-        dataset._dtype = None if result.dtype == np.float64 else result.dtype
+        dataset._dtype = (
+            None
+            if result.dtype == np.float64 or result.dtype.kind == "c"
+            else result.dtype
+        )
     dataset._data = result.data
     dataset._mask = result.mask
     dataset.dims = dims

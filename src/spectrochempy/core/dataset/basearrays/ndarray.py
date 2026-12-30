@@ -1138,15 +1138,19 @@ class NDArray(tr.HasTraits):
                 and array is not None
                 and dtype.kind in "biufc"
                 and array.dtype.kind in "biufc"
-                and (dtype.kind != "c" or array.dtype.kind == "c")
             ):
+                interleaved = dtype.kind == "c" and array.dtype.kind != "c"
                 if sequence is not None and (
                     array.dtype.kind != "c" or dtype.kind == "c"
                 ):
+                    sequence_dtype = (
+                        np.empty((), dtype=dtype).real.dtype if interleaved else dtype
+                    )
                     with contextlib.suppress(OverflowError, TypeError, ValueError):
-                        array = np.asarray(sequence, dtype=dtype)
-                with contextlib.suppress(TypeError, ValueError):
-                    array = array.astype(dtype, copy=False)
+                        array = np.asarray(sequence, dtype=sequence_dtype)
+                if not interleaved and array.dtype != dtype:
+                    with contextlib.suppress(TypeError, ValueError):
+                        array = array.astype(dtype, copy=False)
             self._data = array
 
         if isinstance(data, NDArray):

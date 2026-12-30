@@ -632,6 +632,37 @@ def test_wide_reduction_honors_requested_float64(operation):
     assert_array_equal(result.data, expected)
 
 
+@pytest.mark.parametrize("operation", ["sum", "mean"])
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("rows", [2, 3])
+def test_implicit_complex_reduction_allows_real_assignment(operation, dtype, rows):
+    values = np.array([[1 + 2j, 3 + 4j]] * rows, dtype=dtype)
+    dataset = NDDataset(values)
+    result = getattr(dataset, operation)(dim="x")
+    assert result.dtype == dtype
+
+    assigned = list(range(rows))
+    result.data = assigned
+
+    assert result.shape == (rows,)
+    assert result.dtype == np.float64
+    assert_array_equal(result.data, assigned)
+
+
+def test_interleaved_clongdouble_assignment_preserves_large_integer():
+    if np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant:
+        pytest.skip("Platform longdouble has no additional precision")
+
+    dataset = NDDataset([1 + 2j, 3 + 4j], dtype=np.clongdouble)
+    value = 2**53 + 1
+    dataset.data = [value, 0.5, value, 0.5]
+
+    assert dataset.dtype == np.clongdouble
+    assert dataset.shape == (2,)
+    assert [int(number.real) for number in dataset.data] == [value, value]
+    assert_array_equal(dataset.data.imag, [0.5, 0.5])
+
+
 def test_mixed_dtype_derived_results_promote_float32():
     narrow = NDDataset([1, 2], dtype=np.float32)
     wide = NDDataset([0.1, 0.2], dtype=np.float64)
