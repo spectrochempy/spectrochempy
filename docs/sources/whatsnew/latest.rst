@@ -37,6 +37,11 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- Creating a ``CoordSet`` no longer recurses through the coordinate lookup
+  until a silently caught ``RecursionError``, and coordinate lookups and
+  slicing no longer copy every stored coordinate. Creating, copying, slicing
+  and doing arithmetic on datasets with coordinates is 2 to 3 times faster.
+
 - Native fitting withholds local covariance when representable probes cannot
   resolve stable first-order parameter sensitivity (:pr:`2213`).
 
