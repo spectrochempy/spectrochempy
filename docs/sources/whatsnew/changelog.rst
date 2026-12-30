@@ -60,8 +60,8 @@ Bug Fixes
   selecting a finite constant padding value whose integer part is out of
   range raises ``ValueError``. Modulus, power spectrum, and explicitly real
   diagonals of complex datasets preserve their real results and geometry.
-  Default Savitzky–Golay and median filtering of narrow dtypes use double
-  precision for the calculation.
+  Modulus, power spectrum, and default Savitzky–Golay and median filtering
+  use double precision for calculations on narrow dtypes.
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 

@@ -156,6 +156,34 @@ def test_complex64_modulus_and_power_keep_real_geometry(name, inplace, transpose
         _assert_snapshot(source, snapshot)
 
 
+@pytest.mark.parametrize("name", ["mc", "ps"])
+@pytest.mark.parametrize(("dtype", "value"), [(np.int8, 100), (np.float32, 1e20)])
+def test_modulus_and_power_spectrum_do_not_square_in_a_narrow_real_dtype(
+    name, dtype, value
+):
+    values = np.array([value, -value], dtype=dtype)
+    source = scp.NDDataset(values, dtype=dtype)
+    magnitudes = np.abs(values.astype(np.float64))
+    expected = magnitudes if name == "mc" else magnitudes**2
+
+    with np.errstate(over="raise"):
+        result = getattr(source, name)()
+
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result.data, expected)
+    np.testing.assert_array_equal(source.data, values)
+
+
+@pytest.mark.parametrize("name", ["mc", "ps"])
+def test_modulus_and_power_spectrum_keep_nan_with_an_infinite_component(name):
+    values = [complex(np.inf, np.nan), complex(np.nan, np.inf), complex(np.inf, 1)]
+    source = scp.NDDataset(values, dtype=np.complex128)
+
+    result = getattr(source, name)()
+
+    np.testing.assert_array_equal(result.data, [np.nan, np.nan, np.inf])
+
+
 @pytest.mark.parametrize("inplace", [False, True])
 def test_hilbert_transform_records_explicit_n_and_matches_scipy(inplace):
     source = _dataset()
