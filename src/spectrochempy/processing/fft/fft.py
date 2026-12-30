@@ -137,6 +137,11 @@ def _fft_time_sampling(coordinate, size):
         "units": str(coordinate.units),
         "title": coordinate.title,
     }
+    if isinstance(step, np.longdouble):
+        # Native files cannot encode extended-precision NumPy scalars in
+        # metadata. Decimal strings preserve their precision on reload.
+        for key in ("origin", "end", "step"):
+            source[key] = str(source[key])
     return step * coordinate.units, source
 
 
@@ -146,6 +151,10 @@ def _ifft_time_coordinate(frequency, size):
     if source is None:
         units, origin, title = "us", 0.0, "time"
     else:
+        if isinstance(source["step"], str):
+            source = dict(source)
+            for key in ("origin", "end", "step"):
+                source[key] = np.longdouble(source[key])
         units, origin, title = source["units"], source["origin"], source["title"]
     if size == 1:
         return Coord([origin], units=units, title=title, rounding=False, sigdigits=15)

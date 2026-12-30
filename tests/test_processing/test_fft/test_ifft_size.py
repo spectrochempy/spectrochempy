@@ -327,6 +327,24 @@ def test_ifft_restores_exact_integer_time_origin_after_striding_frequency_bins()
     np.testing.assert_array_equal(restored.x.data, time[:4], strict=True)
 
 
+def test_ifft_restores_extended_precision_time_axis_after_save(tmp_path):
+    origin = np.longdouble(1) + np.finfo(np.longdouble).eps
+    time = origin + np.arange(8, dtype=np.longdouble) * np.longdouble(0.25)
+    source = NDDataset(
+        np.arange(8.0),
+        coordset=[Coord(time, units="s", dtype=np.longdouble, rounding=False)],
+    )
+
+    spectrum = source.fft()
+    reloaded = NDDataset.load(spectrum.write(tmp_path / "longdouble.scp"))
+    restored = reloaded.ifft()
+
+    assert restored.x.units == ur.s
+    assert restored.x.data[0] == origin
+    np.testing.assert_array_equal(restored.x.data, source.x.data, strict=True)
+    np.testing.assert_allclose(restored.data, source.data, atol=1e-14)
+
+
 def test_ifft_restores_linearity_of_fine_float_grid_with_large_offset():
     time = Coord.linspace(1e12, 1e12 + 0.0036, 13, units="s", rounding=False)
     source = NDDataset(np.arange(13.0), coordset=[time])
