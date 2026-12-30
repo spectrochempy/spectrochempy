@@ -1514,6 +1514,7 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
         The `data` array.
 
         If there is no data but labels, then the labels are returned instead of data.
+        Direct assignment uses the dataset's explicit dtype when one is set.
         """
         return super().data
 
@@ -1521,7 +1522,7 @@ class NDDataset(NDMath, NDIO, NDComplexArray):
     def data(self, data):
         # as we can't write super().data = data, we call _set_data
         # see comment in the data.setter of NDArray
-        super()._set_data(data)
+        super()._set_data(data, dtype=self._dtype)
 
     def delete_coordset(self):
         """Delete all coordinate settings."""

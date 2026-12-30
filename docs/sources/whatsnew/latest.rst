@@ -37,6 +37,10 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- ``fft`` retains the precision of frequency bins. After a standard FFT of
+  a time axis, ``ifft`` restores its original unit, origin and title
+  (:pr:`2232`, :issue:`2222`, :issue:`2223`).
+
 - Creating a ``CoordSet`` no longer recurses through the coordinate lookup
   until a silently caught ``RecursionError``, and coordinate lookups and
   slicing no longer copy every stored coordinate. Creating, copying, slicing
@@ -45,6 +49,28 @@ Bug Fixes
 
 - Native fitting withholds local covariance when representable probes cannot
   resolve stable first-order parameter sensitivity (:pr:`2213`).
+
+- Copying, slicing, transposing, wrapping, or casting with ``astype()`` an
+  ``NDDataset`` with an explicit real ``dtype`` (such as ``np.float32``,
+  ``np.int32``, or ``np.longdouble``) preserves that ``dtype``. Direct assignment
+  to ``.data`` uses the explicit dtype, while derived operations such as
+  arithmetic and concatenation follow NumPy's dtype promotion rules.
+  Sequence assignments use the target precision, and in-place division of
+  integer data uses the same precision as ordinary division. Complex reductions
+  preserve the dtype and shape of their real results, and median filtering
+  preserves large signed and unsigned integers. For 64-bit integer data,
+  selecting a finite constant padding value whose integer part is out of
+  range raises ``ValueError``. Modulus, power spectrum, and explicitly real
+  diagonals of complex datasets preserve their real results and geometry.
+  Modulus, power spectrum, and default Savitzky–Golay and median filtering
+  use double precision for calculations on narrow dtypes.
+  For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
+  (:issue:`2225`, :pr:`2226`).
+
+- For a signed integer dataset, ``X **= -1`` now raises ``ValueError``,
+  consistent with NumPy and ``X ** -1``.
+  The input values and dtype are preserved. Use ``X ** -1.0`` for
+  floating-point reciprocals (:pr:`2226`).
 
 - Integer coordinate axes keep exact values through rounding, unsigned
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and
