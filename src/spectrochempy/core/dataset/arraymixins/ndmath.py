@@ -373,6 +373,19 @@ def _reduce_dims(cls, dim, keepdims=False):
     return dims, new_coordset
 
 
+def _store_reduction(dataset, result, dim, keepdims, dtype):
+    dims, coordset = _reduce_dims(dataset, dim, keepdims)
+    source_dtype = dataset._dtype
+    if result.dtype != source_dtype and (
+        dtype is not None or (source_dtype is not None and source_dtype.kind == "c")
+    ):
+        dataset._dtype = None if result.dtype == np.float64 else result.dtype
+    dataset._data = result.data
+    dataset._mask = result.mask
+    dataset.dims = dims
+    dataset._coordset = coordset
+
+
 def _append_reduction_history(
     dataset,
     *,
@@ -2646,11 +2659,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -3141,13 +3150,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        if cls._dtype is not None and cls._dtype.kind == "c" and m.dtype.kind != "c":
-            cls._dtype = None if m.dtype == np.float64 else m.dtype
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -3219,11 +3222,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -3323,13 +3322,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units**2) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        if cls._dtype is not None and cls._dtype.kind == "c" and m.dtype.kind != "c":
-            cls._dtype = None if m.dtype == np.float64 else m.dtype
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
         if cls.units is not None:
             cls._units = cls.units**2
 

@@ -12,6 +12,7 @@ import re
 import textwrap
 import uuid
 import warnings
+from collections.abc import Sequence
 from datetime import datetime
 
 import numpy as np
@@ -1140,8 +1141,10 @@ class NDArray(tr.HasTraits):
                 and array.dtype.kind in "biufc"
                 and (dtype not in TYPE_COMPLEX or array.dtype.kind == "c")
             ):
-                if sequence is not None and dtype.kind in "fc":
-                    with contextlib.suppress(TypeError, ValueError):
+                if sequence is not None and (
+                    array.dtype.kind != "c" or dtype.kind == "c"
+                ):
+                    with contextlib.suppress(OverflowError, TypeError, ValueError):
                         array = np.asarray(sequence, dtype=dtype)
                 with contextlib.suppress(TypeError, ValueError):
                     array = array.astype(dtype, copy=False)
@@ -1191,7 +1194,7 @@ class NDArray(tr.HasTraits):
             # Data doesn't look like a numpy array, try converting it to
             # one.
             try:
-                sequence = data if isinstance(data, (list, tuple)) else None
+                sequence = data if isinstance(data, Sequence) else None
                 assign(np.asarray(data), sequence=sequence)
             except ValueError:
                 # happens if data is a list of quantities

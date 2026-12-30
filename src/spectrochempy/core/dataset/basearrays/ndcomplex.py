@@ -525,12 +525,13 @@ class NDComplexArray(NDArray):
         return out.rstrip()  # remove the trailings '\n'
 
     def _make_complex(self, data):
+        dtype = self._dtype
+        target = (
+            dtype
+            if dtype is not None and dtype.kind == "c"
+            else np.dtype(np.complex128)
+        )
         if data.dtype in TYPE_COMPLEX or data.dtype.kind == "c":
-            target = (
-                self._dtype
-                if self._dtype is not None and self._dtype.kind == "c"
-                else np.complex128
-            )
             return data.astype(target, copy=False)
 
         if data.shape[-1] % 2 != 0:
@@ -539,19 +540,20 @@ class NDComplexArray(NDArray):
                 "number of columns!.",
             )
 
-        data = data.astype(np.float64)
+        data = data.astype(np.empty((), dtype=target).real.dtype)
 
         # to work the data must be in C order
         fortran = np.isfortran(data)
         if fortran:
             data = np.ascontiguousarray(data)
 
-        data = data.view(np.complex128)
+        data = data.view(target)
 
         # restore the previous order
         data = np.asfortranarray(data) if fortran else np.ascontiguousarray(data)
 
-        self._dtype = None  # reset dtype
+        if dtype != target:
+            self._dtype = None
         return data
 
     # ----------------------------------------------------------------------------------

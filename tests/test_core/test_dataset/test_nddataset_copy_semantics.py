@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import copy
+from collections import UserList
 from contextlib import nullcontext
 from datetime import datetime
 from datetime import timedelta
@@ -466,15 +467,18 @@ def test_copy_then_assign_functions_promote_instead_of_downcasting(dtype, via_as
     np.testing.assert_allclose(reassigned.data, np.array([[0.5, 1.5]]))
 
 
-def test_interleaved_real_assignment_on_explicit_complex_dataset():
-    """Assigning real data to an explicit complex dataset keeps interleaved semantics."""
-    dataset = NDDataset([1 + 2j, 3 + 4j], dtype="complex128")
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_interleaved_real_assignment_on_explicit_complex_dataset(dtype):
+    """Repeated real assignments keep interleaved semantics and explicit precision."""
+    dataset = NDDataset([1 + 2j, 3 + 4j], dtype=dtype)
 
-    dataset.data = [1.0, 2.0, 3.0, 4.0]
+    for offset in (0, 4):
+        dataset.data = [1.0 + offset, 2.0 + offset, 3.0 + offset, 4.0 + offset]
 
-    assert dataset.shape == (2,)
-    assert dataset.dtype == np.complex128
-    assert_array_equal(dataset.data, np.array([1 + 2j, 3 + 4j]))
+        assert dataset.shape == (2,)
+        assert dataset.dtype == dtype
+        expected = np.array([1 + 2j, 3 + 4j], dtype=dtype) + offset * (1 + 1j)
+        assert_array_equal(dataset.data, expected)
 
 
 def test_mixed_dtype_inplace_arithmetic_on_original_and_copy():
@@ -528,18 +532,19 @@ def test_direct_data_assignment_preserves_explicit_float32(defer_validation):
     assert_array_equal(dataset.data, np.array([0.1, 0.2], dtype=np.float32))
 
 
-@pytest.mark.parametrize("sequence", [list, tuple])
-def test_direct_longdouble_assignment_preserves_large_integer(sequence):
-    if np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant:
+@pytest.mark.parametrize("sequence", [list, tuple, UserList])
+@pytest.mark.parametrize("dtype", [np.int64, np.longdouble])
+def test_direct_assignment_preserves_large_integer(sequence, dtype):
+    if dtype == np.longdouble and np.finfo(dtype).nmant <= np.finfo(np.float64).nmant:
         pytest.skip("Platform longdouble has no additional precision")
 
-    dataset = NDDataset([1, 2], dtype=np.longdouble)
+    dataset = NDDataset([1, 2], dtype=dtype)
     value = 2**53 + 1
     dataset.data = sequence([value, 0.5])
 
-    assert dataset.dtype == np.longdouble
+    assert dataset.dtype == dtype
     assert int(dataset.data[0]) == value
-    assert dataset.data[1] == 0.5
+    assert dataset.data[1] == dtype(0.5)
 
 
 @pytest.mark.parametrize(
@@ -588,6 +593,35 @@ def test_complex_reductions_preserve_real_results_and_geometry(operation, dtype,
     assert_array_equal(result.data[:-1], expected.data[:-1])
     assert_array_equal(result.mask, expected.mask)
     assert result.units == (dataset.units**2 if operation == "var" else dataset.units)
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+@pytest.mark.parametrize("rows", [2, 3])
+def test_complex_reduction_with_requested_real_dtype(operation, rows):
+    values = np.array([[1 + 2j, 3 + 6j]] * rows, dtype=np.complex64)
+    dataset = NDDataset(values, dtype=values.dtype)
+    dataset.set_coordset(y=Coord(np.arange(rows)), x=Coord([1, 2]))
+    expected = getattr(np, operation)(values.real, axis=1, dtype=np.float32)
+
+    with pytest.warns(np.exceptions.ComplexWarning):
+        result = getattr(dataset, operation)(dim="x", dtype=np.float32)
+
+    assert result.dtype == expected.dtype
+    assert result.dims == ["y"]
+    assert_array_equal(result.y.data, dataset.y.data)
+    assert_array_equal(result.data, expected)
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum", "std", "var"])
+def test_wide_reduction_honors_requested_float64(operation):
+    values = np.array([[1, 2], [3, 4]], dtype=np.longdouble)
+    dataset = NDDataset(values, dtype=values.dtype)
+    expected = getattr(np, operation)(values, axis=1, dtype=np.float64)
+
+    result = getattr(dataset, operation)(dim="x", dtype=np.float64)
+
+    assert result.dtype == expected.dtype
+    assert_array_equal(result.data, expected)
 
 
 def test_mixed_dtype_derived_results_promote_float32():

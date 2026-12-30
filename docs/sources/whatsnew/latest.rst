@@ -45,10 +45,10 @@ Bug Fixes
   ``np.int32``, or ``np.longdouble``) preserves that ``dtype``. Direct assignment
   to ``.data`` uses the explicit dtype, while derived operations such as
   arithmetic and concatenation follow NumPy's dtype promotion rules.
-  Assigning a sequence to a ``longdouble`` dataset uses the target precision,
-  and in-place division of integer data uses the same precision as ordinary
-  division. Standard deviation and variance retain their real results and
-  reduced dimensions for explicitly complex data. For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
+  Sequence assignments use the target precision, and in-place division of
+  integer data uses the same precision as ordinary division. Reductions of
+  explicitly complex data preserve the dtype and shape of their real results.
+  For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 
 - For a signed integer dataset, ``X **= -1`` now raises ``ValueError``,
