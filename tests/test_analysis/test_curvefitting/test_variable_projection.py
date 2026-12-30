@@ -267,8 +267,9 @@ def test_log_coordinates_reach_the_linear_optimum(spectra):
         assert_allclose(
             logarithmic.parameters[name], linear.parameters[name], rtol=1e-6
         )
-    assert_allclose(
-        logarithmic.kaufman_jacobian, linear.kaufman_jacobian, rtol=1e-4, atol=1e-8
+    columns = np.abs(linear.kaufman_jacobian).max(axis=0)
+    assert np.all(
+        np.abs(logarithmic.kaufman_jacobian - linear.kaufman_jacobian) <= 1e-6 * columns
     )
     scale = np.abs(linear.profiled_jacobian).max()
     assert_allclose(
@@ -719,3 +720,92 @@ def test_models_without_components_are_refused(spectra):
     data = noisy(spectra, 0.01)
     with pytest.raises(ValueError, match="at least one component"):
         _fit_separable(lambda k1, k2: np.zeros((len(TIME), 0)), data, declarations())
+
+
+def constant_profiles(profiles):
+    return lambda t: np.array(profiles, dtype=float)
+
+
+FIXED = {"t": {"value": 0.0, "fixed": True}}
+
+
+def growing_second_profile(t):
+    return np.array([[1.0, 0.0], [0.0, t]])
+
+
+def test_complex_observations_are_refused():
+    with pytest.raises(ValueError, match="real observations"):
+        _fit_separable(constant_profiles([[1.0]]), np.array([[1 + 2j]]), FIXED)
+
+
+def test_profile_rank_does_not_depend_on_component_units():
+    data = np.array([[0.0], [1.0]])
+    for scale in (1.0, 1e16):
+        fit = _fit_separable(constant_profiles([[scale, 0.0], [0.0, 1.0]]), data, FIXED)
+        assert fit.diagnostics["linear_rank"] == 2
+        assert fit.diagnostics["rss"] == 0
+        assert_allclose(fit.spectra.ravel(), [0.0, 1.0])
+
+
+def test_coefficients_outside_float64_range_are_reported():
+    fit = _fit_separable(constant_profiles([[1e-310]]), np.array([[1e-310]]), FIXED)
+    assert fit.diagnostics["linear_rank"] == 1
+    assert "spectra" in fit.diagnostics["outputs_outside_range"]
+
+
+def test_residual_norm_survives_a_large_intensity_spread():
+    profiles = constant_profiles([[1.0], [0.0]])
+    fit = _fit_separable(profiles, np.array([[1e200], [1.0]]), FIXED)
+    assert_allclose(fit.residual.ravel(), [0.0, 1.0])
+    assert fit.diagnostics["rss"] == pytest.approx(1.0)
+    assert fit.diagnostics["rss_status"] == "available"
+    assert fit.diagnostics["lack_of_fit"] == pytest.approx(1e-200)
+
+
+def test_observations_lost_to_the_normalisation_are_refused():
+    with pytest.raises(ValueError, match="range that float64 cannot hold"):
+        _fit_separable(
+            constant_profiles([[1.0], [0.0]]), np.array([[1e308], [1e-100]]), FIXED
+        )
+
+
+def test_observations_already_subnormal_are_kept():
+    fit = _fit_separable(
+        constant_profiles([[1.0], [1.0]]), np.array([[1.0], [1e-310]]), FIXED
+    )
+    assert_allclose(fit.spectra.ravel(), [0.5])
+    assert fit.diagnostics["rss"] == pytest.approx(0.5)
+
+
+def test_jacobian_is_withheld_when_a_probe_changes_the_profile_rank():
+    # At t = 0 the profiles have rank 1; the probe at t = h has rank 2.
+    fit = _fit_separable(
+        growing_second_profile,
+        np.array([[0.0], [1.0]]),
+        {"t": {"value": 0.0}},
+        max_calls=1,
+    )
+    assert fit.diagnostics["linear_rank"] == 1
+    assert fit.diagnostics["jacobian_status"] == "rank_change"
+    assert fit.kaufman_jacobian is None and fit.profiled_jacobian is None
+    assert fit.diagnostics["jacobian_condition"] is None
+
+
+def test_regular_fit_reports_an_available_jacobian(spectra):
+    fit = _fit_separable(model, noisy(spectra, 0.01), declarations())
+    assert fit.diagnostics["jacobian_status"] == "available"
+    assert fit.diagnostics["underdetermined"] is False
+
+
+def test_rank_gained_during_the_fit_is_reported_as_underdetermined():
+    # Rank 1 at the start leaves one degree of freedom; the solver moves to
+    # t > 0, where rank 2 leaves none for the free parameter.
+    fit = _fit_separable(
+        growing_second_profile,
+        np.array([[0.0], [1.0]]),
+        {"t": {"value": 0.0, "bounds": (0.0, 1.0)}},
+    )
+    assert fit.parameters["t"] > 0
+    assert fit.diagnostics["linear_rank"] == 2
+    assert fit.diagnostics["degrees_of_freedom"] == -1
+    assert fit.diagnostics["underdetermined"] is True

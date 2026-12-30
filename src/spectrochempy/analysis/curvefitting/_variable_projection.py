@@ -44,7 +44,9 @@ class _Projection:
     channel without retained observation has NaN spectra. ``residual`` is
     zero outside the retained support. ``rank`` is the smallest column rank
     of the profiles over the supports that hold at least as many rows as
-    components (over all supports when none does). ``rank_deficient`` is true
+    components (over all supports when none does). Ranks are decided on the
+    profiles scaled to unit column norm, so they do not depend on the units
+    of each component. ``rank_deficient`` is true
     when a support gives a rank below its own limit, the smaller of its row
     count and the component count. ``support_limited`` counts the channels
     with fewer retained rows than components. ``n_linear`` counts the
@@ -88,21 +90,39 @@ def _support_groups(valid):
     ]
 
 
+def _stable_norms(matrix, axis=None):
+    """Euclidean norms that neither overflow nor underflow in the squares."""
+    matrix = np.asarray(matrix, dtype=float)
+    largest = np.max(np.abs(matrix), axis=axis, keepdims=True, initial=0.0)
+    safe = np.where(largest > 0, largest, 1.0)
+    norms = largest * np.sqrt(np.sum((matrix / safe) ** 2, axis=axis, keepdims=True))
+    return norms.reshape(()) if axis is None else np.squeeze(norms, axis=axis)
+
+
 def _pivoted_qr(matrix, rtol=None):
-    """Return the pivoted QR factors of a block and its numerical rank."""
-    q, r, pivots = linalg.qr(matrix, mode="economic", pivoting=True)
+    """
+    Return the pivoted QR factors of a block, its numerical rank and scales.
+
+    The columns are divided by ``scales``, their norms (one for a zero
+    column), before the factorisation, so the rank does not depend on the
+    units of each column. ``r`` factors the scaled block: a solution of the
+    scaled problem is divided by ``scales[pivots]`` to solve the original one.
+    """
+    scales = _stable_norms(matrix, axis=0)
+    scales = np.where(scales > 0, scales, 1.0)
+    q, r, pivots = linalg.qr(matrix / scales, mode="economic", pivoting=True)
     diagonal = np.abs(np.diag(r))
     if diagonal.size == 0 or diagonal[0] == 0:
-        return q, r, pivots, 0
+        return q, r, pivots, 0, scales
     if rtol is None:
         rtol = max(matrix.shape) * np.finfo(float).eps
     rank = int(np.count_nonzero(diagonal > rtol * diagonal[0]))
-    return q, r, pivots, rank
+    return q, r, pivots, rank, scales
 
 
 def _orthonormal_range(matrix, rtol=None):
     """Return an orthonormal basis of the column space and its numerical rank."""
-    q, _, _, rank = _pivoted_qr(matrix, rtol)
+    q, _, _, rank, _ = _pivoted_qr(matrix, rtol)
     return q[:, :rank], rank
 
 
@@ -132,13 +152,16 @@ def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
     for rows, channels in groups:
         block = concentrations[rows]
         target = data[np.ix_(rows, channels)]
-        q, r, pivots, block_rank = _pivoted_qr(block, rtol)
+        q, r, pivots, block_rank, scales = _pivoted_qr(block, rtol)
         basis = q[:, :block_rank]
         projected = basis.T @ target
         solution = np.zeros((k, channels.size))
-        solution[pivots[:block_rank]] = linalg.solve_triangular(
-            r[:block_rank, :block_rank], projected
-        )
+        kept = pivots[:block_rank]
+        with np.errstate(over="ignore"):
+            solution[kept] = (
+                linalg.solve_triangular(r[:block_rank, :block_rank], projected)
+                / scales[kept, None]
+            )
         fitted = basis @ projected
         spectra[:, channels] = solution
         residual[np.ix_(rows, channels)] = target - fitted
@@ -160,6 +183,35 @@ def _project_signed(concentrations, data, valid=None, rtol=None, groups=None):
         rank_deficient,
         support_limited,
         tuple(bases),
+    )
+
+
+def _rank_signature(projection):
+    """Rank of the retained profiles for each support group."""
+    return tuple(basis.shape[1] for basis in projection.bases)
+
+
+def _probes_change_rank(trace, point, signature, points_per_parameter):
+    """
+    Tell whether a finite-difference probe of the final Jacobian changes rank.
+
+    ``trace`` holds ``(vector, signature)`` for each solver evaluation, in
+    order. SciPy evaluates the Jacobian probes right after the evaluation at
+    the point where the Jacobian is taken, each moving one coordinate; the
+    probes are the records that follow the last evaluation at ``point``.
+    """
+    point = np.asarray(point, dtype=float)
+    last = None
+    for index, (vector, _) in enumerate(trace):
+        if np.array_equal(vector, point):
+            last = index
+    if last is None:
+        return False
+    probes = trace[last + 1 : last + 1 + points_per_parameter * point.size]
+    return any(
+        recorded != signature
+        for vector, recorded in probes
+        if np.count_nonzero(vector != point) == 1
     )
 
 
@@ -263,7 +315,7 @@ def _fit_separable(
         observation and one column per component. The number of components
         must not change during the fit.
     data : array-like
-        Two-dimensional observations, one row per observation.
+        Two-dimensional real observations, one row per observation.
     parameters : mapping
         Parameter declarations, as for ``Optimize(model=callable)``.
     valid : array-like of bool, optional
@@ -294,12 +346,24 @@ def _fit_separable(
         for parameters far from zero, such as narrow band positions.
 
         The projection and both Jacobians are computed on the observations
-        divided by their largest magnitude. ``outputs_outside_range`` names
+        divided by their largest magnitude; observations in the normal float64
+        range that this division would bring below it are refused. Ranks of the
+        profiles are decided on profiles scaled to unit column norm.
+        ``outputs_outside_range`` names
         the outputs that cannot be restored to physical units within the
         normal float64 range. Such a Jacobian is returned as None; spectra and
         residual are returned as computed, with infinite or subnormal
         entries. Unlike the ``Optimize`` diagnostics, ``rss_status`` also
         reports a subnormal rss as ``"numeric_range"``.
+
+        ``jacobian_status`` is ``"rank_change"`` when a finite-difference
+        probe of the final Jacobian sees another rank of the profiles than
+        the returned point: both Jacobians are then returned as None, since
+        the profiled residual is not differentiable there. It is
+        ``"available"`` otherwise, and None without free parameters.
+        ``underdetermined`` is true when ``degrees_of_freedom``, counted at
+        the rank of the returned profiles, is negative: the solver can reach
+        a point where the profiles have a higher rank than at the start.
 
         ``jacobian_condition`` is the condition number of the Kaufman
         Jacobian after each column is scaled to unit norm. For a
@@ -319,6 +383,9 @@ def _fit_separable(
         raise ValueError(
             f"Unsupported separable solver options: {options.keys() - _SOLVER_OPTIONS}"
         )
+    data = np.asarray(data)
+    if np.iscomplexobj(data):
+        raise ValueError("Separable fitting requires real observations")
     data = np.array(data, dtype=float)
     if data.ndim != 2:
         raise ValueError("Separable fitting requires two-dimensional observations")
@@ -335,6 +402,12 @@ def _fit_separable(
     rows_used = valid.any(axis=1)
     intensity_scale = float(np.max(np.abs(data[valid]))) or 1.0
     scaled_data = data / intensity_scale
+    tiny = np.finfo(float).tiny
+    if np.any(valid & (np.abs(data) >= tiny) & (np.abs(scaled_data) < tiny)):
+        raise ValueError(
+            "Retained observations span a range that float64 cannot hold once "
+            "divided by their largest magnitude"
+        )
     scales = np.asarray(layout.free_scales, dtype=float)
     values = {record.name: float(record.value) for record in layout.parameters}
     n_components = None
@@ -360,10 +433,13 @@ def _fit_separable(
             raise ValueError("Model profiles must be finite on the retained rows")
         return result
 
+    trace = []
+
     def residuals(vector):
         projection = _project_signed(
             evaluate(vector), scaled_data, valid, groups=groups
         )
+        trace.append(_rank_signature(projection))
         return projection.residual[valid]
 
     initial = np.asarray(layout.free_values, dtype=float)
@@ -390,13 +466,20 @@ def _fit_separable(
             solver_initial = np.asarray(parameter_coordinates.initial)
             solver_limits = np.asarray(parameter_coordinates.bounds, dtype=float)
 
-            def objective(vector):
+            def solver_residuals(vector):
                 return residuals(parameter_coordinates.to_physical(vector))
 
             options["jac"] = "3-point"
         else:
             options.setdefault("x_scale", scales)
-            solver_initial, solver_limits, objective = initial, limits, residuals
+            solver_initial, solver_limits = initial, limits
+            solver_residuals = residuals
+
+        def objective(vector):
+            result = solver_residuals(vector)
+            trace[-1] = (np.array(vector, dtype=float), trace[-1])
+            return result
+
         solution = _least_squares(
             objective,
             solver_initial,
@@ -416,7 +499,19 @@ def _fit_separable(
     projection = _project_signed(concentrations, scaled_data, valid, groups=groups)
     kaufman, solver_kaufman, jacobian_condition = None, None, None
     outside_range = []
+    jacobian_status = None
     if solution is not None:
+        jacobian_status = (
+            "rank_change"
+            if _probes_change_rank(
+                trace,
+                solution.x,
+                _rank_signature(projection),
+                2 if options.get("jac") == "3-point" else 1,
+            )
+            else "available"
+        )
+    if jacobian_status == "available":
         solver_kaufman = _project_columns(solution.jac, valid, groups, projection.bases)
         jacobian_condition = _column_condition(solver_kaufman)
         for name, matrix in (
@@ -434,10 +529,10 @@ def _fit_separable(
                 kaufman = restored
 
     n_observations = int(valid.sum())
-    scaled_rss = float(np.sum(projection.residual[valid] ** 2))
-    scaled_total = float(np.sum(scaled_data[valid] ** 2))
+    residual_norm = _stable_norms(projection.residual[valid])
+    data_norm = _stable_norms(scaled_data[valid])
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        rss = float((np.sqrt(scaled_rss) * intensity_scale) ** 2)
+        rss = float((residual_norm * intensity_scale) ** 2)
         residual = projection.residual * intensity_scale
         fitted_spectra = projection.spectra * intensity_scale
     for name, scaled, restored in (
@@ -447,19 +542,21 @@ def _fit_separable(
         lost = (scaled != 0) & (
             (np.abs(restored) < np.finfo(float).tiny) | ~np.isfinite(restored)
         )
-        if np.any(lost & np.isfinite(scaled)):
+        if np.any(lost & ~np.isnan(scaled)):
             outside_range.append(name)
     rss_status = (
         "numeric_range"
-        if scaled_rss and (rss < np.finfo(float).tiny or not np.isfinite(rss))
+        if residual_norm and (rss < np.finfo(float).tiny or not np.isfinite(rss))
         else "available"
     )
-    lack_of_fit = float(np.sqrt(scaled_rss / scaled_total)) if scaled_total else 0.0
+    lack_of_fit = float(residual_norm / data_norm) if data_norm else 0.0
+    degrees_of_freedom = n_observations - len(free) - projection.n_linear
     diagnostics = {
         "n_observations": n_observations,
         "n_nonlinear_parameters": len(free),
         "n_linear_parameters": projection.n_linear,
-        "degrees_of_freedom": n_observations - len(free) - projection.n_linear,
+        "degrees_of_freedom": degrees_of_freedom,
+        "underdetermined": degrees_of_freedom < 0,
         "rss": rss,
         "rss_status": rss_status,
         "lack_of_fit": lack_of_fit,
@@ -467,6 +564,7 @@ def _fit_separable(
         "linear_rank_deficient": projection.rank_deficient,
         "support_limited_channels": projection.support_limited,
         "jacobian_condition": jacobian_condition,
+        "jacobian_status": jacobian_status,
         "outputs_outside_range": tuple(outside_range),
         "active_parameter_bounds": ()
         if solution is None
