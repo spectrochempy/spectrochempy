@@ -1,5 +1,8 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# (see LICENSE.txt for details)
+# ======================================================================================
+# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
+# See full LICENSE agreement in the root directory.
+# ======================================================================================
 
 """
 Regression tests for avoidable work in CoordSet construction and lookups.
@@ -7,7 +10,8 @@ Regression tests for avoidable work in CoordSet construction and lookups.
 Creating a CoordSet must not resolve its own storage through the coordinate
 lookup machinery, and read-only lookups must not copy the stored coordinates.
 These paths run for every dataset creation, copy, slice and coordinate access.
-The tests also check that the copies that remain keep coordinates independent.
+The tests also check that the copies that remain keep coordinates independent,
+and that the construction keeps its historical behaviour.
 """
 
 import numpy as np
@@ -54,18 +58,38 @@ class TestCoordSetConstructionCost:
         CoordSet(Coord([1.0, 2.0, 3.0], title="t"))
         assert "_storage" not in lookups
 
-    def test_positional_coordinate_is_copied_once(self, count_copies):
-        coord = Coord([1.0, 2.0, 3.0], title="t")
-        CoordSet(coord)
-        assert len(count_copies) <= 1
-
     def test_stored_coordinate_is_independent_of_input(self):
         coord = Coord([1.0, 2.0, 3.0], title="t")
         cs = CoordSet(coord)
         coord.title = "changed"
-        coord.data[0] = 100.0
+        coord._data[0] = 100.0
         assert cs[0].title == "t"
         assert cs[0].data[0] == 1.0
+
+
+class TestCoordSetConstructionBehaviour:
+    # The second copy made when a coordinate is stored normalises it; these
+    # cases changed when that copy was skipped.
+    def test_coordinate_list_with_keepnames_is_accepted(self):
+        a = Coord([1.0, 2.0, 3.0], title="a")
+        b = Coord([4.0, 5.0, 6.0], title="b")
+        cs = CoordSet([a, b], keepnames=True)
+        assert cs[0].titles == ["a", "b"]
+
+    def test_set_on_a_nested_group_keeps_the_default_coordinate(self):
+        a = Coord([1.0, 2.0, 3.0], title="a")
+        b = Coord([4.0, 5.0, 6.0], title="b")
+        cs = CoordSet([a, b])
+        cs.x.set(Coord([1.0, 2.0, 3.0], title="d"), Coord([4.0, 5.0, 6.0], title="e"))
+        assert cs.x.names == ["x", "y"]
+        assert cs.x.default.title == "e"
+
+    def test_assigned_coordinate_data_keeps_its_sharing(self):
+        target = CoordSet(Coord([0, 3, 10])).x
+        source = Coord([0, 5, 11], rounding=False)
+        target.data = source
+        source[1] = 4
+        assert target[1].data.item() == 4
 
 
 class TestCoordSetLookupCost:
@@ -73,7 +97,7 @@ class TestCoordSetLookupCost:
     def test_lookup_does_not_copy_coordinates(self, key, count_copies):
         cs = _dataset().coordset
         count_copies.clear()
-        cs[key]
+        assert isinstance(cs[key], Coord)
         assert count_copies == []
 
     def test_lookup_returns_the_stored_coordinate(self):
@@ -87,9 +111,9 @@ class TestCoordSetLookupCost:
         b = Coord([10.0, 20.0, 30.0], title="b")
         cs = CoordSet([a, b], Coord([5.0, 6.0], title="w"))
         count_copies.clear()
-        cs["a"]
-        cs["b"]
-        cs["y"]
+        assert cs["a"].title == "a"
+        assert cs["b"].title == "b"
+        assert cs["y"] is not None
         assert count_copies == []
 
 
@@ -99,7 +123,7 @@ class TestDatasetSlicingKeepsCoordinatesIndependent:
         before = ds.x.data.copy()
         sub = ds[1:3, 2:5]
         sub.x.title = "changed"
-        sub.x.data[0] = -1.0
+        sub.x._data[0] = -1.0
         assert ds.x.title == "wavelength"
         np.testing.assert_array_equal(ds.x.data, before)
         np.testing.assert_array_equal(sub.y.data, [1.0, 2.0])
@@ -118,7 +142,7 @@ class TestDatasetSlicingKeepsCoordinatesIndependent:
         # the dimension that is not sliced is copied too
         assert sub.y is not ds.y
         sub.y.title = "changed"
-        sub.y.data[0] = -1.0
+        sub.y._data[0] = -1.0
         assert ds.y.title == "time"
         assert ds.y.data[0] == 0.0
 

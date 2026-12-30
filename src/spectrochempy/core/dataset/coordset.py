@@ -214,10 +214,8 @@ class CoordSet(HasTraits):
                         # use the provided list of dims
                         coord.name = dims.pop(-1)
 
-                # append the coord (but instead of append, use assignation
-                # -in _append - to fire the validation process); it is
-                # already a fresh copy, so _append need not copy it again
-                self._append(coord, copied=True)
+                self._append(coord)  # append the coord (but instead of append,
+                # use assignation -in _append - to fire the validation process )
 
         # now evaluate keywords argument
         # ------------------------------
@@ -1364,9 +1362,9 @@ class CoordSet(HasTraits):
         result_groups[group_idx] = new_group
         return tuple(result_groups)
 
-    def _append(self, coord, *, copied=False):
+    def _append(self, coord):
         # utility function to prepend coordinate
-        if self._copy and not copied and not isinstance(coord, tuple):
+        if self._copy and not isinstance(coord, tuple):
             coord = coord.copy()
         self._finalize_child_coordset(coord)
         if not isinstance(coord, tuple):
