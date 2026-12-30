@@ -9,6 +9,8 @@ __dataset_methods__ = __all__
 
 FFT_PREVALIDATION_API = 1
 
+from operator import index
+
 import numpy as np
 from scipy.signal import hilbert
 
@@ -100,6 +102,149 @@ def _has_calibrated_interferogram_axis(coord):
     if coord.units.dimensionality == "[time]":
         return True
     return coord.units.dimensionality == "[length]" and "laser_frequency" in coord.meta
+
+
+def _reciprocal_grid_step(size, spacing, units):
+    # Apply the unit scale before taking the reciprocal of the magnitude.
+    # The result can be finite even when an intermediate in either unit overflows.
+    scale = ur.Quantity(1.0, spacing.units**-1).to(units).magnitude
+    return np.divide(scale / size, spacing.magnitude)
+
+
+def _fft_grid_step(coordinate):
+    """Get the unrounded step of a linear axis from its stored endpoints."""
+    first = coordinate._data[0].item()
+    last = coordinate._data[-1].item()
+    span = last - first
+    intervals = coordinate.size - 1
+    if coordinate.dtype.kind in "iu":
+        return span // intervals
+    if np.isfinite(span):
+        return span / intervals
+    # A finite step can span more than float64 can represent.
+    return last / intervals - first / intervals
+
+
+def _fft_time_sampling(coordinate, size):
+    """Get the source time step and origin before extending the axis."""
+    step = _fft_grid_step(coordinate)
+    source = {
+        "origin": coordinate._data[0].item(),
+        "end": coordinate._data[-1].item(),
+        "size": coordinate.size,
+        "fft_size": size,
+        "step": step,
+        "units": str(coordinate.units),
+        "title": coordinate.title,
+    }
+    if isinstance(step, np.longdouble):
+        # Native files cannot encode extended-precision NumPy scalars in
+        # metadata. Decimal strings preserve their precision on reload.
+        for key in ("origin", "end", "step"):
+            source[key] = str(source[key])
+    return step * coordinate.units, source
+
+
+def _ifft_time_coordinate(frequency, size):
+    """Reconstruct a time grid from a physical frequency coordinate."""
+    source = frequency.meta.get("fft_source")
+    if source is None:
+        units, origin, title = "us", 0.0, "time"
+    else:
+        if isinstance(source["step"], str):
+            source = dict(source)
+            for key in ("origin", "end", "step"):
+                source[key] = np.longdouble(source[key])
+        units, origin, title = source["units"], source["origin"], source["title"]
+    if size == 1:
+        return Coord([origin], units=units, title=title, rounding=False, sigdigits=15)
+
+    if source is not None and frequency.size > 1:
+        spacing = _fft_grid_step(frequency) * frequency.units
+    else:
+        spacing = abs(frequency.spacing) if source is None else frequency.spacing
+
+    tolerance = 8 * np.finfo(float).eps
+    end = None
+    if source is not None and size == source["size"]:
+        original_spacing = source["step"] * ur.Unit(units)
+        expected = _reciprocal_grid_step(size, original_spacing, frequency.units)
+        if np.isfinite(expected) and np.isclose(
+            spacing.magnitude, expected, rtol=tolerance, atol=0
+        ):
+            # Reuse the endpoint when the inverse has the original sampling.
+            # Another reciprocal and multiplication could round it past a limit.
+            end = source["end"]
+
+    # Use the requested inverse size with the current frequency-bin spacing.
+    with np.errstate(over="ignore"):
+        step = (
+            source["step"]
+            if end is not None
+            else _reciprocal_grid_step(size, spacing, units)
+        )
+    if source is not None and isinstance(source["step"], int) and np.isfinite(step):
+        recorded_step, remainder = divmod(source["step"] * source["fft_size"], size)
+        # An integer time grid can have an origin too large for adjacent
+        # samples to be represented in float64. Prefer the exact recorded
+        # step when compatible, including after resizing the inverse.
+        integer_step = round(float(step))
+        if remainder == 0 and np.isclose(
+            float(step), float(recorded_step), rtol=tolerance, atol=0
+        ):
+            integer_step = recorded_step
+        if integer_step and np.isclose(
+            float(step), float(integer_step), rtol=tolerance, atol=0
+        ):
+            end = origin + (size - 1) * integer_step
+            lo, hi = sorted((origin, end))
+            dtype = np.uint64 if lo >= 0 and hi > np.iinfo(np.int64).max else np.int64
+            limits = np.iinfo(dtype)
+            if limits.min <= lo <= hi <= limits.max:
+                values = np.fromiter(
+                    (origin + i * integer_step for i in range(size)),
+                    dtype=dtype,
+                    count=size,
+                )
+                return Coord(
+                    values, units=units, title=title, rounding=False, dtype=dtype
+                )
+
+    with np.errstate(over="ignore"):
+        span = (size - 1) * step if end is None else end - origin
+    # The endpoints may be representable even when their difference overflows.
+    # In that case build the grid at half scale before rescaling.
+    scale = 1.0 if np.isfinite(span) else 2.0
+    start = origin / scale
+    if end is not None:
+        stop = end / scale
+    elif scale == 1.0:
+        stop = start + span
+    else:
+        # The step itself can overflow before scaling on a short output axis.
+        stop = start + (size - 1) * _reciprocal_grid_step(2 * size, spacing, units)
+    time = Coord.linspace(
+        start,
+        stop,
+        size,
+        units=units,
+        title=title,
+        rounding=False,
+        sigdigits=15,
+    )
+    if scale != 1.0:
+        time *= scale
+    if source is not None:
+        values = time.data
+        if (
+            values[0].item() != origin
+            or not np.all(np.isfinite(values))
+            or np.any(values[1:] == values[:-1])
+        ):
+            raise ValueError(
+                "The inverse FFT time grid cannot be represented in the original units."
+            )
+    return time
 
 
 # ======================================================================================
@@ -302,6 +447,12 @@ def ifft(dataset, size=None, **kwargs):
 
     The data in the last dimension MUST be in frequency (or without dimension)
     or an error is raised.
+
+    For a time axis transformed by the standard `fft`, the result uses the
+    original time unit, origin and title. For a frequency axis without that
+    information, the time coordinate starts at zero in microseconds.
+    A requested size that cannot represent distinct samples at the recorded
+    origin raises a `ValueError`.
 
     To make direct Fourier transform, i.e., from frequency to time domain, use the `fft` transform.
 
@@ -530,7 +681,8 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
         and x.units is not None
         and x.units.dimensionality == "[length]"
     )
-    if hasattr(x, "_use_time_axis") and not is_ir_opd:
+    previous_use_time = getattr(x, "_use_time_axis", None)
+    if previous_use_time is not None and not is_ir_opd:
         x._use_time_axis = True  # we need to have dimensionless or time units
 
     if not error:
@@ -539,6 +691,7 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
         # if no size (or si) parameter then use the size of the data
         if size is None:
             size = kwargs.get("si", x.size)
+        coord_size = index(size)
 
         if not inv:
             # do we have an effective td to apply
@@ -558,7 +711,16 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
         if new.is_interleaved:
             iscomplex = True
 
+        source = None
         if not inv:
+            if (
+                not is_ir
+                and encoding == "undefined"
+                and not x.unitless
+                and not x.dimensionless
+                and x.size > 1
+            ):
+                dw, source = _fft_time_sampling(x, coord_size)
             zf_size(new, size=size, inplace=True)
             if is_ir_opd:
                 # zf_size currently normalizes interferogram coordinates to
@@ -599,34 +761,47 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
         else:
             data = _fft(new.data)
 
-        # We need here to create a new dataset with new shape and axis
-        new._data = data
-        new.mask = False
-
         # Determine the coordinate size for the output
-        coord_size = size
         if not inv and is_ir:
             # interferogram FFT yields half the number of points
-            coord_size = size // 2
+            coord_size //= 2
 
         # create new coordinates for the transformed data
         if not inv:
             # time to frequency
-            dw = x.spacing
-            if isinstance(dw, list):
-                pass  # print()
             if is_ir:
                 kept_frequencies = np.fft.rfftfreq(size)[:coord_size][::-1]
-                spectral_scale = (1.0 / abs(dw)).to("cm^-1")
+                spectral_scale = (1.0 / abs(x.spacing)).to("cm^-1")
                 newcoord = Coord(kept_frequencies * spectral_scale)
             else:
-                shifted_frequencies = np.fft.fftshift(np.fft.fftfreq(coord_size))
-                frequencies = shifted_frequencies / dw
-                if x.unitless or x.dimensionless:
-                    newcoord = Coord(frequencies)
-                    newcoord.ito("Hz")
+                physical_time = not x.unitless and not x.dimensionless
+                if source is None:
+                    dw = x.spacing
+                with np.errstate(divide="ignore", over="ignore"):
+                    if physical_time:
+                        bin_width = _reciprocal_grid_step(coord_size, dw, "Hz") * ur.Hz
+                    else:
+                        bin_width = np.float64(1.0 / coord_size) / dw
+                if np.isfinite(bin_width):
+                    # Scaling integer indices keeps the DC bin exactly zero.
+                    bins = Coord.arange(
+                        -(coord_size // 2),
+                        (coord_size + 1) // 2,
+                        rounding=False,
+                        sigdigits=15,
+                    )
+                    newcoord = bins * bin_width
                 else:
-                    newcoord = Coord(frequencies.to("Hz"))
+                    # Keep the historical DC and warnings when the bin width
+                    # cannot be scaled, for example on a zero or subnormal step.
+                    frequencies = np.fft.fftshift(np.fft.fftfreq(coord_size)) / dw
+                    if physical_time:
+                        frequencies = frequencies.to("Hz")
+                    newcoord = Coord(frequencies, rounding=False, sigdigits=15)
+                if not physical_time:
+                    newcoord.ito("Hz")
+                if source is not None:
+                    newcoord.meta["fft_source"] = source
 
             newcoord.show_datapoints = False
             newcoord.name = x.name
@@ -640,9 +815,14 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
         else:
             # frequency to time
             if x.units is not None and x.units.dimensionality == "1/[time]":
-                # With a preserved frequency-bin spacing, the reciprocal time
-                # step is 1 / (size * df) for the requested output size.
-                deltat = (1.0 / (size * abs(x.spacing))).to("us")
+                try:
+                    newcoord = _ifft_time_coordinate(x, coord_size)
+                except ValueError:
+                    if previous_use_time is not None:
+                        x._use_time_axis = previous_use_time
+                    if swapped:
+                        new._swapdims_without_history(axis, -1, inplace=True)
+                    raise
             else:
                 # For ppm or dimensionless coordinates we cannot determine the
                 # correct time step without extra context.  Use a placeholder
@@ -653,12 +833,13 @@ def fft(dataset, size=None, sizeff=None, inv=False, **kwargs):
                 else:
                     sw = abs(values[-1] - values[0])
                 deltat = (1.0 / sw) * ur.us
+                newcoord = Coord.arange(coord_size) * deltat
+                newcoord.title = "time"
 
-            newcoord = Coord.arange(coord_size) * deltat
             newcoord.name = x.name
-            newcoord.title = "time"
-            newcoord.ito("us")
 
+        new._data = data
+        new.mask = False
         new.coordset[dim] = newcoord
 
         # Allow plugins to post-process the result (e.g. NMR axis labels, ppm conversion)

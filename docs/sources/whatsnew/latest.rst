@@ -37,6 +37,10 @@ New Features
 Bug Fixes
 ~~~~~~~~~
 
+- ``fft`` retains the precision of frequency bins. After a standard FFT of
+  a time axis, ``ifft`` restores its original unit, origin and title
+  (:pr:`2232`, :issue:`2222`, :issue:`2223`).
+
 - Native fitting withholds local covariance when representable probes cannot
   resolve stable first-order parameter sensitivity (:pr:`2213`).
 
