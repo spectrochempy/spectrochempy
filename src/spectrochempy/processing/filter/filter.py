@@ -897,6 +897,8 @@ and ‘nearest’.
         # -------------
         elif self.method == "median":
             values = self._coerce_scipy_input(X, allow_integer=True)
+            if not split and values.dtype.kind in "iuf" and values.dtype.itemsize < 8:
+                values = values.astype(np.float64)
             if "axis" in kwargs:
                 axis = kwargs.pop("axis")
             if split:
@@ -913,6 +915,8 @@ and ‘nearest’.
         # ---------------------
         elif self.method == "savgol":
             values = self._coerce_scipy_input(X)
+            if not split and values.dtype == np.float32:
+                values = values.astype(np.float64)
             deriv = self._savgol_deriv
             delta_used = self.delta
             # Track delta provenance for unit propagation.

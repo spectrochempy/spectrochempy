@@ -1949,7 +1949,7 @@ class NDMath:
             cls._data = np.diagonal(dataset, offset=offset)
 
         if dtype is not None:
-            cls._set_data(cls.data.astype(dtype))
+            cls.astype(dtype)
 
         # set the new coordinates
         if hasattr(cls, "coordset") and cls.coordset is not None:

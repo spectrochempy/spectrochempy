@@ -50,7 +50,10 @@ Bug Fixes
   preserve the dtype and shape of their real results, and median filtering
   preserves large signed and unsigned integers. For 64-bit integer data,
   selecting a finite constant padding value whose integer part is out of
-  range raises ``ValueError``.
+  range raises ``ValueError``. Modulus, power spectrum, and explicitly real
+  diagonals of complex datasets preserve their real results and geometry.
+  Default Savitzky–Golay and median filtering of narrow dtypes use double
+  precision for the calculation.
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 

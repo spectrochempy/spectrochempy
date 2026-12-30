@@ -743,6 +743,9 @@ def mc(dataset):
 
     Calculates sqrt(real^2 + imag^2)
     """
+    if dataset.dtype.kind == "c":
+        dtype = np.result_type(dataset.real.dtype, np.float64)
+        return np.hypot(dataset.real, dataset.imag, dtype=dtype)
     return np.sqrt(dataset.real**2 + dataset.imag**2)
 
 
@@ -756,6 +759,11 @@ def ps(dataset):
 
     Calculated real^2+imag^2
     """
+    if dataset.dtype.kind == "c":
+        dtype = np.result_type(dataset.real.dtype, np.float64)
+        return np.square(dataset.real, dtype=dtype) + np.square(
+            dataset.imag, dtype=dtype
+        )
     return dataset.real**2 + dataset.imag**2
 
 
