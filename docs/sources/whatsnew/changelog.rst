@@ -56,8 +56,8 @@ Bug Fixes
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 
-- Raising a signed integer dataset to a negative integer power in place
-  (``X **= -1``) now raises ``ValueError``, consistent with NumPy and ``X ** -1``.
+- For a signed integer dataset, ``X **= -1`` now raises ``ValueError``,
+  consistent with NumPy and ``X ** -1``.
   The input values and dtype are preserved. Use ``X ** -1.0`` for
   floating-point reciprocals (:pr:`2226`).
 
