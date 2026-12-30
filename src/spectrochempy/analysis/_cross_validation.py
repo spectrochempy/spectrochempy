@@ -625,7 +625,7 @@ def _restore_prediction_geometry(prediction, target_geometry):
         )
 
     restored = template.copy()
-    restored.data = prediction.masked_data.copy()
+    restored._set_data(prediction.masked_data.copy())
     return restored
 
 
@@ -980,7 +980,7 @@ def _compute_regression_metrics(
         )
         residual_values = np.asarray(residual_values, dtype=float)
     residuals = observed.copy()
-    residuals.data = np.ma.array(residual_values, mask=predicted_mask, copy=True)
+    residuals._set_data(np.ma.array(residual_values, mask=predicted_mask, copy=True))
 
     metric_outputs, n_valid = _regression_metric_outputs(
         metric_arrays,
@@ -2189,7 +2189,7 @@ def _execute_cross_validation(
         )
 
     oof_predictions = observed.copy()
-    oof_predictions.data = oof_values
+    oof_predictions._set_data(oof_values)
     oof_predictions.title = "OOF predictions"
     return _assemble_cross_validation_result(
         plan=plan,

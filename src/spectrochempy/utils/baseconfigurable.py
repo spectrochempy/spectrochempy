@@ -228,7 +228,7 @@ class BaseConfigurable(MetaConfigurable):
             M, N = D.shape
             if axis == "both":  # and D.shape[0] == rowsize:
                 if np.any(masked_columns) or np.any(masked_rows):
-                    Dtemp = np.ma.zeros((rowsize, colsize))  # note np.ma, not np.
+                    Dtemp = np.ma.zeros((rowsize, colsize), dtype=D.dtype)
                     Dtemp[~self._X_mask] = D.data.flatten()
                     Dtemp[self._X_mask] = MASKED
                     D.data = Dtemp

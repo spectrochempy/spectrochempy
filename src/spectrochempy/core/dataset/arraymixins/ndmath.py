@@ -10,6 +10,7 @@ import re
 import sys
 from collections.abc import Callable
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
@@ -370,6 +371,23 @@ def _reduce_dims(cls, dim, keepdims=False):
             new_coordset = None
 
     return dims, new_coordset
+
+
+def _store_reduction(dataset, result, dim, keepdims, dtype):
+    dims, coordset = _reduce_dims(dataset, dim, keepdims)
+    source_dtype = dataset._dtype
+    if result.dtype != source_dtype and (
+        dtype is not None or (dataset.dtype.kind == "c" and result.dtype.kind != "c")
+    ):
+        dataset._dtype = (
+            None
+            if result.dtype == np.float64 or result.dtype.kind == "c"
+            else result.dtype
+        )
+    dataset._data = result.data
+    dataset._mask = result.mask
+    dataset.dims = dims
+    dataset._coordset = coordset
 
 
 def _append_reduction_history(
@@ -1143,8 +1161,18 @@ class NDMath:
             )  # not a complex, return fabs should be faster
 
         else:
-            data = np.ma.sqrt(dataset.real**2 + dataset.imag**2)
+            data = np.ma.abs(dataset)
+            if dtype is not None:
+                data = data.astype(dtype, copy=False)
 
+        if data.data.dtype != cls._dtype:
+            cls._dtype = (
+                None
+                if data.data.dtype == np.float64
+                or data.data.dtype in TYPE_COMPLEX
+                or data.data.dtype.kind == "c"
+                else data.data.dtype
+            )
         cls._data = data.data
         cls._mask = data.mask
 
@@ -1799,6 +1827,12 @@ class NDMath:
         """
         axis, dim = cls.get_axis(dim, allows_none=True)
         data = np.ma.cumsum(dataset, axis=axis, dtype=dtype)
+        if cls._dtype is not None and data.data.dtype != cls._dtype:
+            cls._dtype = (
+                None
+                if data.data.dtype == np.float64 or data.data.dtype.kind == "c"
+                else data.data.dtype
+            )
         cls._data = data.data
         cls._mask = data.mask
         return cls
@@ -1915,7 +1949,7 @@ class NDMath:
             cls._data = np.diagonal(dataset, offset=offset)
 
         if dtype is not None:
-            cls.data = cls.data.astype(dtype)
+            cls.astype(dtype)
 
         # set the new coordinates
         if hasattr(cls, "coordset") and cls.coordset is not None:
@@ -2029,8 +2063,9 @@ class NDMath:
         marginally faster than the functions that do set the array values.
 
         """
-        cls._data = np.empty_like(dataset, dtype)
-        cls._dtype = np.dtype(dtype)
+        data = np.empty_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -2338,8 +2373,9 @@ class NDMath:
         NDDataset: [float64] km (size: 6)
 
         """
-        cls._data = np.full_like(dataset, fill_value, dtype)
-        cls._dtype = np.dtype(dtype)
+        data = np.full_like(dataset, fill_value, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -2627,11 +2663,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -2869,8 +2901,9 @@ class NDMath:
         NDDataset: [float64] J (shape: (y:2, x:3))
 
         """
-        cls._data = np.ones_like(dataset, dtype)
-        cls._dtype = np.dtype(dtype)
+        data = np.ones_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -3121,11 +3154,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -3197,11 +3226,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
 
         if cls._implements("NDDataset"):
             _append_reduction_history(
@@ -3301,11 +3326,7 @@ class NDMath:
         if np.isscalar(m):
             return Quantity(m, cls.units**2) if cls.units is not None else m
 
-        dims, coordset = _reduce_dims(cls, dim, keepdims)
-        cls._data = m.data
-        cls._mask = m.mask
-        cls.dims = dims
-        cls._coordset = coordset
+        _store_reduction(cls, m, dim, keepdims, dtype)
         if cls.units is not None:
             cls._units = cls.units**2
 
@@ -3439,8 +3460,9 @@ class NDMath:
          [       0        0        0]], 'second')>
 
         """
-        cls._data = np.zeros_like(dataset, dtype)
-        cls._dtype = np.dtype(dtype)
+        data = np.zeros_like(dataset, dtype)
+        cls._dtype = None if dtype is None and data.dtype == np.float64 else data.dtype
+        cls._data = data
 
         return cls
 
@@ -3756,7 +3778,7 @@ class NDMath:
 
             magnitude = data
             if hasattr(magnitude, "dtype"):
-                if magnitude.dtype in TYPE_COMPLEX:
+                if magnitude.dtype in TYPE_COMPLEX or magnitude.dtype.kind == "c":
                     magnitude = magnitude.real
                 magnitude = magnitude.max()
             if units is not None:
@@ -4150,6 +4172,7 @@ class NDMath:
         args: list,
         isufunc: bool,
         reflected: bool = False,
+        promote_inplace: bool = True,
     ) -> np.ndarray:
         """
         Execute *f* on data *d* and operand *args*.
@@ -4208,11 +4231,49 @@ class NDMath:
                 warn(ws[-1].message.args[0], category=ws[-1].category, stacklevel=2)
         else:
             branch = _ExecutionPlan.select(fname, d, args)
+            promote = (
+                promote_inplace
+                and branch == _ExecutionPlan.REAL
+                and not reflected
+                and d.dtype.kind in "biufc"
+            )
+            divide_integer_inplace = (
+                promote and fname == "itruediv" and d.dtype.kind in "biu"
+            )
+            if divide_integer_inplace:
+                f = operator.truediv
+            elif promote and fname in {
+                "iadd",
+                "isub",
+                "imul",
+                "itruediv",
+                "ifloordiv",
+                "imod",
+                "ipow",
+            }:
+                with suppress(TypeError, ValueError):
+                    norm_args = [
+                        np.asarray(arg)
+                        if not isinstance(
+                            arg,
+                            (int, float, complex, bool, np.generic, np.ndarray),
+                        )
+                        else arg
+                        for arg in args
+                    ]
+                    target = np.result_type(d, *norm_args)
+                    if target != d.dtype:
+                        d = d.astype(target)
             try:
                 if reflected:
                     data = _ExecutionPlan.execute(branch, f, args[0], [d])
                 else:
                     data = _ExecutionPlan.execute(branch, f, d, args)
+                if divide_integer_inplace and data.shape != d.shape:
+                    raise ValueError(
+                        f"non-broadcastable output operand with shape {d.shape} "
+                        f"doesn't match the broadcast shape {data.shape}"
+                    )
             except Exception as e:
                 raise ArithmeticError(e.args[0]) from e
 
@@ -4411,7 +4472,12 @@ class NDMath:
         )
 
         # perform operation on magnitudes
-        data = self._execute_operation(f, fname, d, args, isufunc, reflected)
+        promote_inplace = not (
+            objtype == "Coord" and getattr(obj, "_keep_integer_storage", False)
+        )
+        data = self._execute_operation(
+            f, fname, d, args, isufunc, reflected, promote_inplace=promote_inplace
+        )
         if widen_integer_coord:
             data = _narrow_integer_coord_result(data, source_dtype)
 
@@ -4643,6 +4709,18 @@ class NDMath:
 
             new = NDDataset(new)
 
+        if isinstance(data, np.ndarray) and data.dtype != new._dtype:
+            if (
+                data.dtype.kind == "c"
+                or data.dtype == np.float64
+                or data.dtype == np.bool_
+            ):
+                new._dtype = None
+            elif new._dtype is not None or (
+                data.dtype.kind in "biufc"
+                and np.result_type(np.float64, data.dtype) != np.float64
+            ):
+                new._dtype = data.dtype
         new._data = cpy.deepcopy(data)
         if returntype == "Coord":
             if new._data.dtype.kind not in "iu":

@@ -913,6 +913,13 @@ def _normalize_ht_parameters(kwargs, *, axis_size):
     return parameters
 
 
+def _power_spectrum(data):
+    if data.dtype.kind in "biufc":
+        dtype = np.result_type(data.real.dtype, np.float64)
+        return np.square(data.real, dtype=dtype) + np.square(data.imag, dtype=dtype)
+    return data.real**2 + data.imag**2
+
+
 # Modulus Calculation
 @_units_agnostic_method(
     structured_history=True,
@@ -924,7 +931,7 @@ def mc(dataset):
 
     Calculates sqrt(real^2 + imag^2)
     """
-    return np.sqrt(dataset.real**2 + dataset.imag**2)
+    return np.sqrt(_power_spectrum(dataset))
 
 
 @_units_agnostic_method(
@@ -937,7 +944,7 @@ def ps(dataset):
 
     Calculated real^2+imag^2
     """
-    return dataset.real**2 + dataset.imag**2
+    return _power_spectrum(dataset)
 
 
 @_units_agnostic_method(
