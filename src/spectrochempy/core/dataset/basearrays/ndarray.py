@@ -5,12 +5,14 @@
 # ======================================================================================
 """Module that implements the `NDArray` base class."""
 
+import contextlib
 import copy as cpy
 import itertools
 import re
 import textwrap
 import uuid
 import warnings
+from collections.abc import Sequence
 from datetime import datetime
 
 import numpy as np
@@ -211,23 +213,28 @@ class NDArray(tr.HasTraits):
     # Other settings
     _text_width = tr.Integer(120)
     _html_output = tr.Bool(False)
+    _initializing = False
 
     def __init__(self, data=None, **kwargs):
         super().__init__()
 
-        # By default, we try to keep a reference to the data, so we do not copy them.
-        self._copy = kwargs.pop("copy", False)  #
+        self._initializing = True
+        try:
+            # By default, we try to keep a reference to the data, so we do not copy them.
+            self._copy = kwargs.pop("copy", False)  #
 
-        dtype = kwargs.pop("dtype", None)
-        if dtype is not None:
-            self._dtype = np.dtype(dtype)
+            dtype = kwargs.pop("dtype", None)
+            if dtype is not None:
+                self._dtype = np.dtype(dtype)
 
-        if data is not None:
-            self.data = data
+            if data is not None:
+                self.data = data
 
-        if data is None or self.data is None:
-            self._data = None
-            self._dtype = None  # default
+            if data is None or self.data is None:
+                self._data = None
+                self._dtype = None  # default
+        finally:
+            self._initializing = False
 
         if self._labels_allowed:
             self.labels = kwargs.pop("labels", None)
@@ -612,9 +619,27 @@ class NDArray(tr.HasTraits):
         # validation of the _data attribute
         data = proposal["value"]
 
+        if data is None:
+            return data
+
         # cast to the desired type
         if self._dtype is not None:
-            data = data.astype(np.dtype(self._dtype, copy=False))
+            if self._dtype == data.dtype:
+                pass
+            elif (
+                not self._initializing
+                and self._dtype.kind in "biufc"
+                and data.dtype.kind in "biufc"
+            ):
+                # Reassigning numeric data onto an already-initialized or copied
+                # array: promote instead of downcasting back to the previous dtype.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(self._dtype, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    self._dtype = None if promoted == np.float64 else promoted
+            else:
+                data = data.astype(np.dtype(self._dtype, copy=False))
 
         # return the validated data
         if self._copy:
@@ -1103,38 +1128,64 @@ class NDArray(tr.HasTraits):
 
         return "".join([prefix, body, units, size])
 
-    def _set_data(self, data):
+    def _set_data(self, data, *, dtype=None):
         if data is None:
             return
+
+        def assign(array, *, sequence=None):
+            if (
+                dtype is not None
+                and array is not None
+                and dtype.kind in "biufc"
+                and array.dtype.kind in "biufc"
+            ):
+                interleaved = dtype.kind == "c" and array.dtype.kind != "c"
+                if sequence is not None and (
+                    array.dtype.kind != "c" or dtype.kind == "c"
+                ):
+                    sequence_dtype = (
+                        np.empty((), dtype=dtype).real.dtype if interleaved else dtype
+                    )
+                    with contextlib.suppress(OverflowError, TypeError, ValueError):
+                        array = np.asarray(sequence, dtype=sequence_dtype)
+                if not interleaved and array.dtype != dtype:
+                    with contextlib.suppress(TypeError, ValueError):
+                        array = array.astype(dtype, copy=False)
+            self._data = array
 
         if isinstance(data, NDArray):
             # init data with data from another NDArray or NDArray's subclass
             # No need to check the validity of the data
             # because the data must have been already
             # successfully initialized for the passed NDArray.data
+            if self._dtype is None and data._dtype is not None:
+                self._dtype = data._dtype
             for attr in self._attributes_():
                 try:
                     val = getattr(data, f"_{attr}")
                     if self._copy:
                         val = cpy.deepcopy(val)
-                    setattr(self, f"_{attr}", val)
+                    if attr == "data":
+                        assign(val)
+                    else:
+                        setattr(self, f"_{attr}", val)
                 except AttributeError:
                     # some attribute of NDDataset are missing in NDArray
                     pass
 
         elif isinstance(data, Quantity):
             if self._copy:
-                self._data = np.asarray(data.magnitude, subok=True, copy=True)
+                assign(np.asarray(data.magnitude, subok=True, copy=True))
             else:
-                self._data = np.asarray(data.magnitude)
+                assign(np.asarray(data.magnitude))
             self._units = data.units
 
         elif hasattr(data, "mask"):
             # an object with data and mask attributes
             if self.copy:
-                self._data = np.array(data.data, subok=True, copy=self._copy)
+                assign(np.array(data.data, subok=True, copy=self._copy))
             else:
-                self._data = np.asarray(data.data)
+                assign(np.asarray(data.data))
             if isinstance(data.mask, np.ndarray) and data.mask.shape == data.data.shape:
                 self.mask = np.asarray(data.mask, dtype=np.bool_)
 
@@ -1146,18 +1197,20 @@ class NDArray(tr.HasTraits):
             # Data doesn't look like a numpy array, try converting it to
             # one.
             try:
-                self._data = np.asarray(data)
+                sequence = data if isinstance(data, Sequence) else None
+                assign(np.asarray(data), sequence=sequence)
             except ValueError:
                 # happens if data is a list of quantities
                 if isinstance(data[0], Quantity):
-                    self._data = np.asarray([d.m for d in data])
+                    values = [d.m for d in data]
+                    assign(np.asarray(values), sequence=values)
                 self._units = data[0].units
 
         else:
             data = np.array(data, subok=True, copy=self._copy)
             if data.dtype == np.object_:  # likely None value
                 data = data.astype(float)
-            self._data = data
+            assign(data)
 
     def _sort(self, by=None, pos=None, descend=False, inplace=False):
         # sort an ndarray using data or label values
@@ -1296,7 +1349,13 @@ class NDArray(tr.HasTraits):
             Typecode or data-type to which the array is cast.
 
         """
-        self._data = self._data.astype(dtype, **kwargs)
+        casted = self._data.astype(dtype, **kwargs)
+        self._dtype = (
+            None
+            if casted.dtype == np.float64 or casted.dtype.kind == "c"
+            else casted.dtype
+        )
+        self._data = casted
         return self
 
     def copy(self, deep=True, keepname=False, **kwargs):
@@ -1331,6 +1390,8 @@ class NDArray(tr.HasTraits):
         do_copy = cpy.deepcopy if deep else cpy.copy
 
         new = make_new_object(self)
+        if self._dtype is not None:
+            new._dtype = self._dtype
         for attr in self._attributes_():
             try:
                 source = getattr(self, f"_{attr}")

@@ -1175,6 +1175,12 @@ def _units_agnostic_method(
             mask = None
             if mask_transform is not None and new.is_masked:
                 mask = mask_transform(new.mask, **kwargs)
+            if (
+                new._dtype is not None
+                and new._dtype.kind == "c"
+                and data.dtype.kind != "c"
+            ):
+                new._dtype = None if data.dtype == "float64" else data.dtype
             new._data = data
             if mask is not None:
                 new._mask = mask
