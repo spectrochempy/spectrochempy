@@ -1,0 +1,102 @@
+:orphan:
+
+What's New in Revision 1.5.1
+---------------------------------------------------------------------------------------
+
+These are the changes in SpectroChemPy-1.5.1.
+See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+New Features
+~~~~~~~~~~~~
+
+- ``scp.cosine_similarity`` and ``scp.vector_angle`` compare vectors taken
+  from datasets (spectra, profiles, or whole cycles with a tuple ``dim``):
+  every item against every item, item by item between two datasets, each item
+  against a single reference spectrum, or each item against the next one.
+  They return the cosine (Tucker's congruence coefficient) or the angle
+  (spectral angle mapper), optionally ignoring the sign (``absolute=True``),
+  as a Pearson correlation (``centered=True``), or summarized as one value
+  (``reduce``). Masked channels are excluded (:pr:`2224`).
+
+- The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
+  block's concentration profile may then differ from the common shape by one
+  additive constant per block and component, for example when an amplitude
+  drift between blocks is referred to a common reference spectrum
+  (:pr:`2220`).
+
+- Native least-squares fitting supports an opt-in bounded restart after an
+  all-zero Jacobian, with one shared evaluation budget for both fits and
+  the restart-selection probes (:pr:`2206`).
+
+Bug Fixes
+~~~~~~~~~
+
+Curve resolution and Fourier transforms
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``MCRALS`` now applies the ``Trilinear`` constraint to every selected block
+  when ``blocks`` is specified without ``ComponentPresence``. In 1.5.0,
+  blocks with zero-based indices at least as large as the number of selected
+  blocks were silently skipped. For example, ``blocks=[2, 3]`` in a
+  four-block fit could leave the constraint entirely unapplied. Refit
+  affected models to obtain concentration profiles with the intended
+  constraint (:pr:`2221`).
+- ``fft`` preserves frequency-bin precision, including after zero filling.
+  After a standard FFT of a time axis, ``ifft`` restores the original unit,
+  origin and title, including after saving and reopening the spectrum.
+  Frequency axes without time-axis metadata retain their zero-origin
+  microsecond convention (:pr:`2232`, :issue:`2222`, :issue:`2223`).
+
+Dataset dtypes and coordinates
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``NDDataset`` preserves an explicit real ``dtype`` when copied, sliced,
+  transposed, wrapped or cast with ``astype()``. Direct data and sequence
+  assignments honor the target precision, while arithmetic and
+  concatenation follow NumPy promotion. In-place integer division uses the
+  same precision as ordinary division. Raising a signed integer dataset
+  to a negative integer power raises ``ValueError`` without changing the
+  array. Use a floating-point exponent for reciprocals. Out-of-range
+  finite constant padding for 64-bit integers also raises ``ValueError``
+  (:pr:`2226`, :issue:`2225`).
+- Complex reductions preserve the dtype and shape of their real results.
+  Modulus, power spectra and explicitly real diagonals preserve their real
+  results and geometry. Modulus, power spectra, and default Savitzky–Golay
+  and median filtering use double precision for calculations on narrow
+  dtypes. Median filtering preserves large signed and unsigned integers
+  (:pr:`2226`).
+- Signed and unsigned integer axes keep their exact values during
+  linearization, rounding, editing and zero filling, including
+  ``uint64`` coordinates beyond ``2**53``. Uniform axes retain their exact
+  spacing, and unequal spacings remain non-linear
+  (:pr:`2208`, :pr:`2214`, :pr:`2211`).
+- Decimal rounding precision handles signed NumPy integers near powers of
+  ten and at their minimum representable value. The next power of two is
+  calculated exactly for positive integer inputs, including large NumPy
+  integers (:pr:`2216`, :pr:`2219`, :pr:`2217`).
+
+Fitting and prediction
+^^^^^^^^^^^^^^^^^^^^^^
+
+- Native least-squares fitting keeps finite-difference probes local and
+  scales its step-size tolerance for bounded parameters with large
+  offsets. It reports success for an exactly zero initial residual,
+  and reports an unsuccessful stop for an all-zero Jacobian with a
+  nonzero residual. It also reports an unsuccessful stop when a local
+  probe finds a lower residual along a flat direction or inward from an
+  initial bound (:pr:`2202`, :pr:`2203`, :pr:`2204`, :pr:`2205`,
+  :pr:`2209`, :pr:`2210`, :pr:`2212`).
+- Native fitting withholds local covariance when representable probes cannot
+  resolve stable first-order parameter sensitivity (:pr:`2213`).
+- One-dimensional PLS predictions keep the target observation dimension
+  for inputs without coordinates, preserving geometry in univariate
+  ``cross_validate`` and ``Pipeline.evaluate`` (:pr:`2207`).
+
+Documentation and plugin reporting
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- The documentation version selector shows the full version next to
+  ``latest``, ``stable`` and ``prerelease``, retains all visible releases
+  and uses numeric labels for legacy versions (:pr:`2201`).
+- ``spectrochempy-iris`` reports the named kernel in
+  ``iris_analysis_report`` when available (:pr:`2200`).
