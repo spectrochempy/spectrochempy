@@ -66,6 +66,36 @@ def test_native_restart_preserves_physical_log_parameter_values():
     )
 
 
+@pytest.mark.parametrize("scale", [1.0, 1e6])
+def test_log_covariance_uses_local_physical_scale(scale):
+    reference = 2e-8 * scale
+
+    def curve(x, p=reference):
+        return np.log(p / reference) * x
+
+    x = np.array([-2.0, -1.0, 1.0, 2.0])
+    data = scp.NDDataset([1.0, -1.0, -1.0, 1.0], coordset=[scp.Coord(x)])
+    model = scp.Model(curve)
+    params = model.make_params(
+        p=scp.Parameter(
+            reference,
+            min=1e-9 * scale,
+            max=scale,
+            scale="log",
+            log_reference=reference,
+        )
+    )
+    result = (
+        scp.Optimize(model=model, params=params, bounds_mode="native").fit(data).result
+    )
+
+    assert result.diagnostics["success"]
+    assert result.diagnostics["covariance_reason"] is None
+    np.testing.assert_allclose(
+        result.covariance, [[result.rss * reference**2 / 30]], rtol=1e-6
+    )
+
+
 def test_native_restart_discards_a_log_trial_outside_physical_range():
     def curve(x, p=0.0, q=1e308):
         return (q / 1e308) * x if p > 0.1 else np.zeros_like(x)

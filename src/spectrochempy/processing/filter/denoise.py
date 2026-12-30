@@ -296,9 +296,7 @@ def despike(dataset, size=9, delta=2, method="katsumoto", *, dim=-1, return_mask
 
     new = dataset.copy()
     axis, name = dataset.get_axis(dim)
-    dtype = new.data.dtype
-    if not np.issubdtype(dtype, np.floating):
-        dtype = np.dtype(float)
+    dtype = np.result_type(dataset.data.dtype, np.float64)
     data = np.moveaxis(dataset.data, axis, -1).astype(dtype, copy=True)
     mask = np.moveaxis(np.broadcast_to(dataset.mask, dataset.shape), axis, -1)
     for index in np.ndindex(data.shape[:-1]):

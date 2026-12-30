@@ -128,6 +128,62 @@ def test_modulus_and_power_spectrum_preserve_inplace_contract(name):
     assert result.history_entries[-1]["parameters"]["inplace"] is True
 
 
+@pytest.mark.parametrize("name", ["mc", "ps"])
+@pytest.mark.parametrize("inplace", [False, True])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_complex64_modulus_and_power_keep_real_geometry(name, inplace, transpose):
+    values = np.array([[3 + 4j, 5 + 12j, 1e20 + 1e20j]], dtype=np.complex64)
+    source = scp.NDDataset(
+        values,
+        dtype=np.complex64,
+        mask=[[False, True, False]],
+        units="m",
+        coordset=[scp.Coord([0]), scp.Coord([1, 2, 3])],
+    )
+    if transpose:
+        source = source.T
+    snapshot = _snapshot(source)
+    magnitudes = np.abs(snapshot["data"].astype(np.complex128))
+    expected = magnitudes if name == "mc" else magnitudes**2
+
+    result = getattr(source, name)(dim="x", inplace=inplace)
+
+    assert (result is source) == inplace
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result.data, expected)
+    _assert_preserved_geometry(result, snapshot)
+    if not inplace:
+        _assert_snapshot(source, snapshot)
+
+
+@pytest.mark.parametrize("name", ["mc", "ps"])
+@pytest.mark.parametrize(("dtype", "value"), [(np.int8, 100), (np.float32, 1e20)])
+def test_modulus_and_power_spectrum_do_not_square_in_a_narrow_real_dtype(
+    name, dtype, value
+):
+    values = np.array([value, -value], dtype=dtype)
+    source = scp.NDDataset(values, dtype=dtype)
+    magnitudes = np.abs(values.astype(np.float64))
+    expected = magnitudes if name == "mc" else magnitudes**2
+
+    with np.errstate(over="raise"):
+        result = getattr(source, name)()
+
+    assert result.dtype == np.float64
+    np.testing.assert_allclose(result.data, expected)
+    np.testing.assert_array_equal(source.data, values)
+
+
+@pytest.mark.parametrize("name", ["mc", "ps"])
+def test_modulus_and_power_spectrum_keep_nan_with_an_infinite_component(name):
+    values = [complex(np.inf, np.nan), complex(np.nan, np.inf), complex(np.inf, 1)]
+    source = scp.NDDataset(values, dtype=np.complex128)
+
+    result = getattr(source, name)()
+
+    np.testing.assert_array_equal(result.data, [np.nan, np.nan, np.inf])
+
+
 @pytest.mark.parametrize("inplace", [False, True])
 def test_hilbert_transform_records_explicit_n_and_matches_scipy(inplace):
     source = _dataset()

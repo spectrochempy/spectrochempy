@@ -152,7 +152,14 @@ def test_private_result_uses_reference_gate_without_changing_raw_fit(
     assert "covariance_near_parameter_bounds" not in diagnostic_only._solver_artifacts
     for key, value in diagnostic_only._solver_artifacts.items():
         np.testing.assert_equal(selected._solver_artifacts[key], value)
-    assert selected._fit_meta == diagnostic_only._fit_meta
+    selected_meta = selected._fit_meta.copy()
+    baseline_meta = diagnostic_only._fit_meta.copy()
+    selected_probes = selected_meta.pop("covariance_probe_evaluations", 0)
+    baseline_probes = baseline_meta.pop("covariance_probe_evaluations", 0)
+    assert selected_meta.pop("ncalls") - selected_probes == (
+        baseline_meta.pop("ncalls") - baseline_probes
+    )
+    assert selected_meta == baseline_meta
     np.testing.assert_array_equal(
         selected.predict().data, diagnostic_only.predict().data
     )
