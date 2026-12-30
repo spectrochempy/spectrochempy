@@ -3142,6 +3142,8 @@ class NDMath:
             return Quantity(m, cls.units) if cls.units is not None else m
 
         dims, coordset = _reduce_dims(cls, dim, keepdims)
+        if cls._dtype is not None and cls._dtype.kind == "c" and m.dtype.kind != "c":
+            cls._dtype = None if m.dtype == np.float64 else m.dtype
         cls._data = m.data
         cls._mask = m.mask
         cls.dims = dims
@@ -3322,6 +3324,8 @@ class NDMath:
             return Quantity(m, cls.units**2) if cls.units is not None else m
 
         dims, coordset = _reduce_dims(cls, dim, keepdims)
+        if cls._dtype is not None and cls._dtype.kind == "c" and m.dtype.kind != "c":
+            cls._dtype = None if m.dtype == np.float64 else m.dtype
         cls._data = m.data
         cls._mask = m.mask
         cls.dims = dims
@@ -4230,22 +4234,26 @@ class NDMath:
                 warn(ws[-1].message.args[0], category=ws[-1].category, stacklevel=2)
         else:
             branch = _ExecutionPlan.select(fname, d, args)
-            if (
+            promote = (
                 promote_inplace
                 and branch == _ExecutionPlan.REAL
                 and not reflected
                 and d.dtype.kind in "biufc"
-                and fname
-                in {
-                    "iadd",
-                    "isub",
-                    "imul",
-                    "itruediv",
-                    "ifloordiv",
-                    "imod",
-                    "ipow",
-                }
-            ):
+            )
+            divide_integer_inplace = (
+                promote and fname == "itruediv" and d.dtype.kind in "biu"
+            )
+            if divide_integer_inplace:
+                f = operator.truediv
+            elif promote and fname in {
+                "iadd",
+                "isub",
+                "imul",
+                "itruediv",
+                "ifloordiv",
+                "imod",
+                "ipow",
+            }:
                 with suppress(TypeError, ValueError):
                     norm_args = [
                         np.asarray(arg)
@@ -4256,11 +4264,7 @@ class NDMath:
                         else arg
                         for arg in args
                     ]
-                    target = (
-                        np.result_type(d, np.float64, *norm_args)
-                        if fname == "itruediv" and d.dtype.kind in "biu"
-                        else np.result_type(d, *norm_args)
-                    )
+                    target = np.result_type(d, *norm_args)
                     if target != d.dtype:
                         d = d.astype(target)
             try:
@@ -4268,6 +4272,11 @@ class NDMath:
                     data = _ExecutionPlan.execute(branch, f, args[0], [d])
                 else:
                     data = _ExecutionPlan.execute(branch, f, d, args)
+                if divide_integer_inplace and data.shape != d.shape:
+                    raise ValueError(
+                        f"non-broadcastable output operand with shape {d.shape} "
+                        f"doesn't match the broadcast shape {data.shape}"
+                    )
             except Exception as e:
                 raise ArithmeticError(e.args[0]) from e
 

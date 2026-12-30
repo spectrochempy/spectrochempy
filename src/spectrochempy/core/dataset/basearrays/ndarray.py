@@ -1132,7 +1132,7 @@ class NDArray(tr.HasTraits):
         if data is None:
             return
 
-        def assign(array):
+        def assign(array, *, sequence=None):
             if (
                 dtype is not None
                 and array is not None
@@ -1140,6 +1140,9 @@ class NDArray(tr.HasTraits):
                 and array.dtype.kind in "biufc"
                 and (dtype not in TYPE_COMPLEX or array.dtype.kind == "c")
             ):
+                if sequence is not None and dtype.kind in "fc":
+                    with contextlib.suppress(TypeError, ValueError):
+                        array = np.asarray(sequence, dtype=dtype)
                 with contextlib.suppress(TypeError, ValueError):
                     array = array.astype(dtype, copy=False)
             self._data = array
@@ -1188,11 +1191,13 @@ class NDArray(tr.HasTraits):
             # Data doesn't look like a numpy array, try converting it to
             # one.
             try:
-                assign(np.asarray(data))
+                sequence = data if isinstance(data, (list, tuple)) else None
+                assign(np.asarray(data), sequence=sequence)
             except ValueError:
                 # happens if data is a list of quantities
                 if isinstance(data[0], Quantity):
-                    assign(np.asarray([d.m for d in data]))
+                    values = [d.m for d in data]
+                    assign(np.asarray(values), sequence=values)
                 self._units = data[0].units
 
         else:

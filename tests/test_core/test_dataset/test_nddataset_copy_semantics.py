@@ -528,6 +528,68 @@ def test_direct_data_assignment_preserves_explicit_float32(defer_validation):
     assert_array_equal(dataset.data, np.array([0.1, 0.2], dtype=np.float32))
 
 
+@pytest.mark.parametrize("sequence", [list, tuple])
+def test_direct_longdouble_assignment_preserves_large_integer(sequence):
+    if np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant:
+        pytest.skip("Platform longdouble has no additional precision")
+
+    dataset = NDDataset([1, 2], dtype=np.longdouble)
+    value = 2**53 + 1
+    dataset.data = sequence([value, 0.5])
+
+    assert dataset.dtype == np.longdouble
+    assert int(dataset.data[0]) == value
+    assert dataset.data[1] == 0.5
+
+
+@pytest.mark.parametrize(
+    "divisor", [2, np.float32(0.3), np.array([0.3, 0.7], np.float32)]
+)
+def test_integer_inplace_true_division_matches_numpy(divisor):
+    values = np.array([1, 2], dtype=np.int16)
+    dataset = NDDataset(values, dtype=values.dtype)
+    expected = np.true_divide(values, divisor)
+    out_of_place = dataset / divisor
+
+    dataset /= divisor
+
+    assert dataset.dtype == out_of_place.dtype == expected.dtype
+    assert_array_equal(dataset.data, expected)
+    assert_array_equal(out_of_place.data, expected)
+    assert_array_equal(values, [1, 2])
+
+
+def test_integer_inplace_true_division_cannot_expand_shape():
+    dataset = NDDataset([1, 2], dtype=np.int16)
+
+    with pytest.raises(ArithmeticError, match="non-broadcastable output operand"):
+        dataset /= np.ones((2, 2), dtype=np.float32)
+
+    assert dataset.dtype == np.int16
+    assert_array_equal(dataset.data, [1, 2])
+
+
+@pytest.mark.parametrize("operation", ["std", "var"])
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize("rows", [2, 3])
+def test_complex_reductions_preserve_real_results_and_geometry(operation, dtype, rows):
+    values = np.array([[1 + 2j, 3 + 6j]] * rows, dtype=dtype)
+    mask = np.zeros(values.shape, dtype=bool)
+    mask[-1] = True
+    dataset = NDDataset(values, dtype=dtype, mask=mask, units="m")
+    dataset.set_coordset(y=Coord(np.arange(rows)), x=Coord([1, 2]))
+    expected = getattr(np.ma, operation)(np.ma.array(values, mask=mask), axis=1)
+
+    result = getattr(dataset, operation)(dim="x")
+
+    assert result.dtype == expected.dtype
+    assert result.dims == ["y"]
+    assert_array_equal(result.y.data, dataset.y.data)
+    assert_array_equal(result.data[:-1], expected.data[:-1])
+    assert_array_equal(result.mask, expected.mask)
+    assert result.units == (dataset.units**2 if operation == "var" else dataset.units)
+
+
 def test_mixed_dtype_derived_results_promote_float32():
     narrow = NDDataset([1, 2], dtype=np.float32)
     wide = NDDataset([0.1, 0.2], dtype=np.float64)
