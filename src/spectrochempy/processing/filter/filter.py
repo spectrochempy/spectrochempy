@@ -13,6 +13,7 @@ import traitlets as tr
 
 import spectrochempy.utils.traits as mtr
 from spectrochempy.core.dataset.coordset import CoordSet
+from spectrochempy.core.dataset.nddataset import NDDataset
 from spectrochempy.extern.whittaker_smooth import whittaker_smooth as ws
 from spectrochempy.processing._base._processingbase import ProcessingConfigurable
 from spectrochempy.utils.decorators import signature_has_configurable_traits
@@ -811,6 +812,39 @@ and ‘nearest’.
             raise ValueError(f"{self.method} input exceeds the double-precision range")
         return converted
 
+    @staticmethod
+    def _median_filter(values, size, *, mode, cval):
+        """Filter integer ranks when SciPy cannot compare the values exactly."""
+        if values.dtype.kind not in "iu" or values.dtype.itemsize < 8:
+            return scipy.ndimage.median_filter(values, size=size, mode=mode, cval=cval)
+
+        if mode == "constant":
+            limits = np.iinfo(values.dtype)
+            if not np.isfinite(cval) or not limits.min <= int(cval) <= limits.max:
+                return scipy.ndimage.median_filter(
+                    values.astype(np.float64), size=size, mode=mode, cval=cval
+                )
+
+        limit = 2**53
+        if (
+            values.max(initial=0) <= limit
+            and (values.dtype.kind == "u" or values.min(initial=0) >= -limit)
+            and (mode != "constant" or abs(cval) <= limit)
+        ):
+            return scipy.ndimage.median_filter(values, size=size, mode=mode, cval=cval)
+
+        flat = values.ravel()
+        if mode == "constant":
+            flat = np.append(flat, values.dtype.type(int(cval)))
+        levels, ranks = np.unique(flat, return_inverse=True)
+        if mode == "constant":
+            cval = int(ranks[-1])
+            ranks = ranks[:-1]
+        filtered = scipy.ndimage.median_filter(
+            ranks.reshape(values.shape), size=size, mode=mode, cval=cval
+        )
+        return levels[filtered]
+
     def _transform(self, X, *, dataset=None, axis=None, spacing_info=None):
         split = dataset is not None
         if not split:
@@ -857,7 +891,9 @@ and ‘nearest’.
                 size = (self.size, 1)
             elif axis in (-1, 1):
                 size = (1, self.size)
-            data = scipy.ndimage.median_filter(values, size=size, **kwargs)
+            data = self._median_filter(values, size, **kwargs)
+            if not split and data.dtype.kind in "iu" and data.dtype.itemsize == 8:
+                return NDDataset(data, dtype=data.dtype)
 
         # Savitzky-Golay filter
         # ---------------------

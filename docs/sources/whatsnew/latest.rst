@@ -47,7 +47,8 @@ Bug Fixes
   arithmetic and concatenation follow NumPy's dtype promotion rules.
   Sequence assignments use the target precision, and in-place division of
   integer data uses the same precision as ordinary division. Complex reductions
-  preserve the dtype and shape of their real results.
+  preserve the dtype and shape of their real results, and median filtering
+  preserves large signed and unsigned integers.
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 

@@ -923,3 +923,32 @@ def test_split_median_filter_preserves_supported_integer_dtype():
 
     assert result.dtype == np.int32
     assert_array_equal(result.data, np.array([0, 3, 3, 1, 0], dtype=np.int32))
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+@pytest.mark.parametrize("mode", ["interp", "constant"])
+@pytest.mark.parametrize("masked", [False, True])
+def test_median_preserves_large_integer_values(dtype, mask_policy, mode, masked):
+    high = np.iinfo(dtype).max
+    values = np.array(
+        [[high, high - 2, high - 1, high - 3, high], [0, high, 1, high - 1, high - 2]],
+        dtype=dtype,
+    )
+    mask = np.zeros(values.shape, dtype=bool)
+    if masked:
+        mask[1] = True
+    dataset = NDDataset(values, dtype=dtype, mask=mask)
+    dataset.set_coordset(y=Coord([1, 2]), x=Coord(np.arange(5)))
+    padding = "symmetric" if mode == "interp" else "constant"
+    padded = np.pad(values, ((0, 0), (1, 1)), mode=padding)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 3, axis=1)
+    expected = np.sort(windows, axis=-1)[..., 1]
+
+    result = scp.Filter(method="median", size=3, mode=mode, mask_policy=mask_policy)(
+        dataset
+    )
+
+    assert result.dtype == dtype
+    assert_array_equal(result.data[~mask], expected[~mask])
+    assert_array_equal(np.broadcast_to(result.mask, result.shape), mask)
