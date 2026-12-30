@@ -14,9 +14,10 @@ New Features
   every item against every item, item by item between two datasets, each item
   against a single reference spectrum, or each item against the next one.
   They return the cosine (Tucker's congruence coefficient) or the angle
-  (spectral angle mapper), optionally ignoring the sign (``absolute=True``),
-  as a Pearson correlation (``centered=True``), or summarized as one value
-  (``reduce``). Masked channels are excluded (:pr:`2224`).
+  (spectral angle mapper). With ``centered=True``, the cosine is the Pearson
+  correlation and the angle is its arccosine. Both functions can ignore the
+  sign (``absolute=True``) or summarize comparisons as one value (``reduce``).
+  Masked channels are excluded (:pr:`2224`).
 
 - The ``Trilinear`` constraint of ``MCRALS`` accepts ``offset=True``: each
   block's concentration profile may then differ from the common shape by one
@@ -24,9 +25,10 @@ New Features
   drift between blocks is referred to a common reference spectrum
   (:pr:`2220`).
 
-- Native least-squares fitting supports an opt-in bounded restart after an
-  all-zero Jacobian, with one shared evaluation budget for both fits and
-  the restart-selection probes (:pr:`2206`).
+- Native least-squares fitting supports one opt-in bounded restart after
+  a zero-Jacobian failure or when local probes find a lower residual after
+  a step-size stop. The initial fit, restart-selection probes, and retry
+  share one evaluation budget (:pr:`2206`, :pr:`2209`, :pr:`2212`).
 
 Bug Fixes
 ~~~~~~~~~
@@ -56,8 +58,9 @@ Dataset dtypes and coordinates
   concatenation follow NumPy promotion. In-place integer division uses the
   same precision as ordinary division. Raising a signed integer dataset
   to a negative integer power raises ``ValueError`` without changing the
-  array. Use a floating-point exponent for reciprocals. Out-of-range
-  finite constant padding for 64-bit integers also raises ``ValueError``
+  array. Use a floating-point exponent for reciprocals. For 64-bit integer
+  data, median filtering raises ``ValueError`` if a finite constant padding
+  value is selected as the median and its integer part is out of range
   (:pr:`2226`, :issue:`2225`).
 - Complex reductions preserve the dtype and shape of their real results.
   Modulus, power spectra and explicitly real diagonals preserve their real
@@ -100,3 +103,12 @@ Documentation and plugin reporting
   and uses numeric labels for legacy versions (:pr:`2201`).
 - ``spectrochempy-iris`` reports the named kernel in
   ``iris_analysis_report`` when available (:pr:`2200`).
+
+Documentation
+~~~~~~~~~~~~~
+
+- The kinetic MCR-ALS guide and API reference explain what the hard-soft
+  model step fits, where the returned kinetic parameters are stored, and
+  why a fit can stop with unchanged parameters. The guide also explains
+  why the model step can give different kinetic constants from a direct
+  least-squares fit to the original data (:pr:`2228`).
