@@ -467,7 +467,10 @@ def test_copy_then_assign_functions_promote_instead_of_downcasting(dtype, via_as
     np.testing.assert_allclose(reassigned.data, np.array([[0.5, 1.5]]))
 
 
-@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+@pytest.mark.parametrize(
+    "dtype",
+    [np.complex64, np.complex128, np.clongdouble, np.dtype("c8").newbyteorder("S")],
+)
 def test_interleaved_real_assignment_on_explicit_complex_dataset(dtype):
     """Repeated real assignments keep interleaved semantics and explicit precision."""
     dataset = NDDataset([1 + 2j, 3 + 4j], dtype=dtype)
@@ -577,11 +580,16 @@ def test_integer_inplace_true_division_cannot_expand_shape():
 @pytest.mark.parametrize("operation", ["std", "var"])
 @pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
 @pytest.mark.parametrize("rows", [2, 3])
-def test_complex_reductions_preserve_real_results_and_geometry(operation, dtype, rows):
+@pytest.mark.parametrize("explicit_dtype", [False, True])
+def test_complex_reductions_preserve_real_results_and_geometry(
+    operation, dtype, rows, explicit_dtype
+):
     values = np.array([[1 + 2j, 3 + 6j]] * rows, dtype=dtype)
     mask = np.zeros(values.shape, dtype=bool)
     mask[-1] = True
-    dataset = NDDataset(values, dtype=dtype, mask=mask, units="m")
+    dataset = NDDataset(
+        values, dtype=dtype if explicit_dtype else None, mask=mask, units="m"
+    )
     dataset.set_coordset(y=Coord(np.arange(rows)), x=Coord([1, 2]))
     expected = getattr(np.ma, operation)(np.ma.array(values, mask=mask), axis=1)
 
@@ -842,7 +850,7 @@ def test_butterworth_filter_preserves_longdouble_range():
     assert np.all(np.isfinite(result.data))
 
 
-@pytest.mark.parametrize("complex_dtype", ["complex64", "complex128"])
+@pytest.mark.parametrize("complex_dtype", ["complex64", "complex128", np.clongdouble])
 def test_real_reassignment_after_astype_complex_preserves_real_values(complex_dtype):
     """Assigning real data after astype(complex) stores real values instead of interleaving."""
     d_even = NDDataset([0, 1, 2, 3]).astype(complex_dtype)

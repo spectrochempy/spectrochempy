@@ -46,8 +46,8 @@ Bug Fixes
   to ``.data`` uses the explicit dtype, while derived operations such as
   arithmetic and concatenation follow NumPy's dtype promotion rules.
   Sequence assignments use the target precision, and in-place division of
-  integer data uses the same precision as ordinary division. Reductions of
-  explicitly complex data preserve the dtype and shape of their real results.
+  integer data uses the same precision as ordinary division. Complex reductions
+  preserve the dtype and shape of their real results.
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 

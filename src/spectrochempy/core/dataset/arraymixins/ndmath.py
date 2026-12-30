@@ -377,7 +377,7 @@ def _store_reduction(dataset, result, dim, keepdims, dtype):
     dims, coordset = _reduce_dims(dataset, dim, keepdims)
     source_dtype = dataset._dtype
     if result.dtype != source_dtype and (
-        dtype is not None or (source_dtype is not None and source_dtype.kind == "c")
+        dtype is not None or dataset.dtype.kind == "c"
     ):
         dataset._dtype = None if result.dtype == np.float64 else result.dtype
     dataset._data = result.data
@@ -1826,7 +1826,7 @@ class NDMath:
         if cls._dtype is not None and data.data.dtype != cls._dtype:
             cls._dtype = (
                 None
-                if data.data.dtype == np.float64 or data.data.dtype in TYPE_COMPLEX
+                if data.data.dtype == np.float64 or data.data.dtype.kind == "c"
                 else data.data.dtype
             )
         cls._data = data.data
@@ -4707,7 +4707,7 @@ class NDMath:
 
         if isinstance(data, np.ndarray) and data.dtype != new._dtype:
             if (
-                data.dtype in TYPE_COMPLEX
+                data.dtype.kind == "c"
                 or data.dtype == np.float64
                 or data.dtype == np.bool_
             ):

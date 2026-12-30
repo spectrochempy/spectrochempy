@@ -147,7 +147,7 @@ class NDComplexArray(NDArray):
                 not self._initializing
                 and self._dtype.kind in "biufc"
                 and data.dtype.kind in "biufc"
-                and (self._dtype not in TYPE_COMPLEX or data.dtype.kind == "c")
+                and (self._dtype.kind != "c" or data.dtype.kind == "c")
             ):
                 # Reassigning numeric data onto an already-initialized or copied
                 # dataset (e.g., copy-then-assign functions, concatenation, or
@@ -159,20 +159,20 @@ class NDComplexArray(NDArray):
                         data = data.astype(promoted, copy=False)
                     self._dtype = (
                         None
-                        if promoted == np.float64 or promoted in TYPE_COMPLEX
+                        if promoted == np.float64 or promoted.kind == "c"
                         else promoted
                     )
 
-            elif self._dtype in TYPE_COMPLEX:
+            elif self._dtype.kind == "c":
                 data = self._make_complex(data)
 
-            elif self._dtype not in TYPE_COMPLEX:
+            else:
                 # Standard numpy dtype (float, int, etc.) — cast to it.
                 # Plugin-provided dtypes fall through silently.
                 with contextlib.suppress(TypeError, ValueError):
                     data = data.astype(np.dtype(self._dtype), copy=False)
 
-        elif data.dtype not in TYPE_COMPLEX and data.dtype.kind != "c":
+        elif data.dtype.kind != "c":
             if (
                 not self._initializing
                 and self._data is not None
@@ -186,7 +186,7 @@ class NDComplexArray(NDArray):
                     if promoted != data.dtype:
                         data = data.astype(promoted, copy=False)
                     if promoted != np.float64:
-                        self._dtype = None if promoted in TYPE_COMPLEX else promoted
+                        self._dtype = None if promoted.kind == "c" else promoted
             else:
                 # By default data are float64 if the dtype is not fixed.
                 # Plugin-provided dtypes fall through silently.
