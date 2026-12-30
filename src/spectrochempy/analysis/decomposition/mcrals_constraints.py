@@ -1697,8 +1697,11 @@ class ModelProfile(Constraint):
 
     The model is fitted to the current profile of its side, not to ``X``.
     Besides ``model_args`` and ``model_kwargs``, it receives only this
-    profile: the least-squares profile after the constraints listed before
-    this one. Parameters adjusted by the model, for instance by
+    profile: the least-squares profile after the constraints already applied
+    on that side. These are usually the ones listed before it, but with
+    augmented data MCR-ALS moves ``ComponentPresence`` ahead of
+    ``Trilinear``, which changes the order for a model listed between them.
+    Parameters adjusted by the model, for instance by
     :meth:`~spectrochempy.ActionMassKinetics.fit_to_concentrations`,
     therefore do not in general minimize the lack of fit of ``X``. They can
     differ from a direct least-squares fit of the model to ``X``, as the
@@ -1726,8 +1729,8 @@ class ModelProfile(Constraint):
     for the returned iteration when the model returns a fresh value at each
     call, without reusing any object it contains. Objects that the model
     updates in place, such as the parameter dictionary in ``model_args`` and
-    the :class:`~spectrochempy.ActionMassKinetics` object, hold the last iteration
-    performed instead. The two can differ when MCR-ALS stops without
+    the :class:`~spectrochempy.ActionMassKinetics` object, hold the last
+    iteration performed instead. The two can differ when MCR-ALS stops without
     converging and returns an earlier iteration.
     New arguments returned as a second value are used for the next iteration,
     but are not written back to ``model_args``.

@@ -833,10 +833,12 @@ class ActionMassKinetics(tr.HasTraits):
             ``options``. ``left_op`` is a (n_reactions x n_reactions) matrix
             applied to the rate parameters after each update, e.g. to impose
             equal parameters for several reactions. ``options["disp"]``
-            defaults to `True`. With the default ``tol=None``, Nelder-Mead
-            stops at an absolute tolerance of 1e-4, which can be loose for
-            small rate constants. In MCR-ALS, pass a tighter ``tol`` to check
-            the parameters.
+            defaults to `True`. Nelder-Mead converges only when both its
+            absolute tolerances are met: ``xatol`` on the parameters and
+            ``fatol`` on the objective. Both default to 1e-4, which can be
+            loose for small rate constants. ``tol`` sets those that
+            ``options`` does not already give, since explicit values there
+            take precedence. In MCR-ALS, tighten them to check the parameters.
 
         Returns
         -------
