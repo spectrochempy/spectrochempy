@@ -983,3 +983,38 @@ def test_median_preserves_large_integer_values(dtype, mask_policy, mode, masked)
     assert result.dtype == dtype
     assert_array_equal(result.data[~mask], expected[~mask])
     assert_array_equal(np.broadcast_to(result.mask, result.shape), mask)
+
+
+@pytest.mark.parametrize(("dtype", "cval"), [(np.int64, 1e20), (np.uint64, -1.0)])
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_median_preserves_integer_ranks_with_out_of_range_padding(
+    dtype, cval, mask_policy
+):
+    high = np.iinfo(dtype).max
+    values = np.array([high, high - 2, high - 1, high - 3, high], dtype=dtype)
+    dataset = NDDataset(values, dtype=dtype)
+    padded = [int(cval), *(int(value) for value in values), int(cval)]
+    expected = np.array(
+        [sorted(padded[i : i + 3])[1] for i in range(len(values))], dtype=dtype
+    )
+
+    result = scp.Filter(
+        method="median", size=3, mode="constant", cval=cval, mask_policy=mask_policy
+    )(dataset)
+
+    assert result.dtype == dtype
+    assert_array_equal(result.data, expected)
+
+
+@pytest.mark.parametrize("mask_policy", ["default", "split"])
+def test_median_rejects_selected_padding_outside_integer_dtype(mask_policy):
+    dataset = NDDataset([1, 2], dtype=np.uint64)
+    median = scp.Filter(
+        method="median", size=5, mode="constant", cval=-1, mask_policy=mask_policy
+    )
+
+    with pytest.raises(ValueError, match="uint64 cannot represent median padding"):
+        median(dataset)
+
+    assert dataset.dtype == np.uint64
+    assert_array_equal(dataset.data, [1, 2])

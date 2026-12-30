@@ -48,7 +48,9 @@ Bug Fixes
   Sequence assignments use the target precision, and in-place division of
   integer data uses the same precision as ordinary division. Complex reductions
   preserve the dtype and shape of their real results, and median filtering
-  preserves large signed and unsigned integers.
+  preserves large signed and unsigned integers. For 64-bit integer data,
+  selecting a finite constant padding value whose integer part is out of
+  range raises ``ValueError``.
   For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
   (:issue:`2225`, :pr:`2226`).
 

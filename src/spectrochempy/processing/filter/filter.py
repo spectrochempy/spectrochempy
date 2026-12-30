@@ -818,32 +818,46 @@ and ‘nearest’.
         if values.dtype.kind not in "iu" or values.dtype.itemsize < 8:
             return scipy.ndimage.median_filter(values, size=size, mode=mode, cval=cval)
 
+        padding = None
+        outside = False
+        offset = 0
         if mode == "constant":
-            limits = np.iinfo(values.dtype)
-            if not np.isfinite(cval) or not limits.min <= int(cval) <= limits.max:
+            if not np.isfinite(cval):
                 return scipy.ndimage.median_filter(
                     values.astype(np.float64), size=size, mode=mode, cval=cval
                 )
+            padding = int(cval)
+            limits = np.iinfo(values.dtype)
+            outside = not limits.min <= padding <= limits.max
+            offset = int(padding < limits.min)
 
         limit = 2**53
         if (
-            values.max(initial=0) <= limit
+            not outside
+            and values.max(initial=0) <= limit
             and (values.dtype.kind == "u" or values.min(initial=0) >= -limit)
             and (mode != "constant" or abs(cval) <= limit)
         ):
             return scipy.ndimage.median_filter(values, size=size, mode=mode, cval=cval)
 
         flat = values.ravel()
-        if mode == "constant":
-            flat = np.append(flat, values.dtype.type(int(cval)))
+        if padding is not None and not outside:
+            flat = np.append(flat, values.dtype.type(padding))
         levels, ranks = np.unique(flat, return_inverse=True)
-        if mode == "constant":
-            cval = int(ranks[-1])
+        if outside:
+            padding_rank = 0 if offset else levels.size
+            ranks += offset
+        elif padding is not None:
+            padding_rank = int(ranks[-1])
             ranks = ranks[:-1]
+        else:
+            padding_rank = 0
         filtered = scipy.ndimage.median_filter(
-            ranks.reshape(values.shape), size=size, mode=mode, cval=cval
+            ranks.reshape(values.shape), size=size, mode=mode, cval=padding_rank
         )
-        return levels[filtered]
+        if outside and np.any(filtered == padding_rank):
+            raise ValueError(f"{values.dtype} cannot represent median padding {cval}")
+        return levels[filtered - offset]
 
     def _transform(self, X, *, dataset=None, axis=None, spacing_info=None):
         split = dataset is not None
