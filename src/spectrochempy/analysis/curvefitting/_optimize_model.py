@@ -199,7 +199,7 @@ def fit_callable_model(
     observed = data[valid]
     intensity_scale = float(np.max(np.abs(observed))) or 1.0
     template = dataset.copy()
-    template.data = np.zeros(dataset.shape)
+    template._set_data(np.zeros(dataset.shape))
     template._mask = ~valid
     for dim in dataset.dims:
         coord = template.coord(dim)

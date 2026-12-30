@@ -1128,9 +1128,21 @@ class NDArray(tr.HasTraits):
 
         return "".join([prefix, body, units, size])
 
-    def _set_data(self, data):
+    def _set_data(self, data, *, dtype=None):
         if data is None:
             return
+
+        def assign(array):
+            if (
+                dtype is not None
+                and array is not None
+                and dtype.kind in "biufc"
+                and array.dtype.kind in "biufc"
+                and (dtype not in TYPE_COMPLEX or array.dtype.kind == "c")
+            ):
+                with contextlib.suppress(TypeError, ValueError):
+                    array = array.astype(dtype, copy=False)
+            self._data = array
 
         if isinstance(data, NDArray):
             # init data with data from another NDArray or NDArray's subclass
@@ -1144,24 +1156,27 @@ class NDArray(tr.HasTraits):
                     val = getattr(data, f"_{attr}")
                     if self._copy:
                         val = cpy.deepcopy(val)
-                    setattr(self, f"_{attr}", val)
+                    if attr == "data":
+                        assign(val)
+                    else:
+                        setattr(self, f"_{attr}", val)
                 except AttributeError:
                     # some attribute of NDDataset are missing in NDArray
                     pass
 
         elif isinstance(data, Quantity):
             if self._copy:
-                self._data = np.asarray(data.magnitude, subok=True, copy=True)
+                assign(np.asarray(data.magnitude, subok=True, copy=True))
             else:
-                self._data = np.asarray(data.magnitude)
+                assign(np.asarray(data.magnitude))
             self._units = data.units
 
         elif hasattr(data, "mask"):
             # an object with data and mask attributes
             if self.copy:
-                self._data = np.array(data.data, subok=True, copy=self._copy)
+                assign(np.array(data.data, subok=True, copy=self._copy))
             else:
-                self._data = np.asarray(data.data)
+                assign(np.asarray(data.data))
             if isinstance(data.mask, np.ndarray) and data.mask.shape == data.data.shape:
                 self.mask = np.asarray(data.mask, dtype=np.bool_)
 
@@ -1173,18 +1188,18 @@ class NDArray(tr.HasTraits):
             # Data doesn't look like a numpy array, try converting it to
             # one.
             try:
-                self._data = np.asarray(data)
+                assign(np.asarray(data))
             except ValueError:
                 # happens if data is a list of quantities
                 if isinstance(data[0], Quantity):
-                    self._data = np.asarray([d.m for d in data])
+                    assign(np.asarray([d.m for d in data]))
                 self._units = data[0].units
 
         else:
             data = np.array(data, subok=True, copy=self._copy)
             if data.dtype == np.object_:  # likely None value
                 data = data.astype(float)
-            self._data = data
+            assign(data)
 
     def _sort(self, by=None, pos=None, descend=False, inplace=False):
         # sort an ndarray using data or label values

@@ -42,12 +42,16 @@ Bug Fixes
 
 - Copying, slicing, transposing, wrapping, or casting with ``astype()`` an
   ``NDDataset`` with an explicit real ``dtype`` (such as ``np.float32``,
-  ``np.int32``, or ``np.longdouble``) now preserves that ``dtype`` instead of
-  recasting to ``float64``, while subsequent assignments with a wider dtype
-  promote rather than downcasting. As a user-visible consequence matching
-  NumPy, same-dtype arithmetic (such as ``X * 2`` on a ``float32`` or
-  ``int32`` dataset) now keeps that ``dtype`` instead of promoting to
-  ``float64`` (:issue:`2225`).
+  ``np.int32``, or ``np.longdouble``) preserves that ``dtype``. Direct assignment
+  to ``.data`` uses the explicit dtype, while derived operations such as
+  arithmetic and concatenation follow NumPy's dtype promotion rules.
+  For example, ``X * 2`` on a ``float32`` or ``int32`` dataset keeps that dtype
+  (:issue:`2225`, :pr:`2226`).
+
+- Raising an integer dataset to a negative integer power in place
+  (``X **= -1``) now raises ``ValueError``, consistent with NumPy and ``X ** -1``.
+  The input values and dtype are preserved. Use ``X ** -1.0`` for
+  floating-point reciprocals (:pr:`2226`).
 
 - Integer coordinate axes keep exact values through rounding, unsigned
   dtypes and zero filling: ``uint64`` values beyond 2**53 are preserved and

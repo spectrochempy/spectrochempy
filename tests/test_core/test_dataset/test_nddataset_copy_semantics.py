@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -514,6 +515,39 @@ def test_mixed_dtype_inplace_arithmetic_on_original_and_copy():
     list_inpl += [0.5, 0.5, 0.5]
     assert list_inpl.dtype == np.float64
     np.testing.assert_allclose(list_inpl.data, np.array([1.5, 2.5, 3.5]))
+
+
+@pytest.mark.parametrize("defer_validation", [False, True])
+def test_direct_data_assignment_preserves_explicit_float32(defer_validation):
+    dataset = NDDataset([1, 2], dtype=np.float32)
+
+    with dataset.hold_trait_notifications() if defer_validation else nullcontext():
+        dataset.data = [0.1, 0.2]
+
+    assert dataset.dtype == np.float32
+    assert_array_equal(dataset.data, np.array([0.1, 0.2], dtype=np.float32))
+
+
+def test_mixed_dtype_derived_results_promote_float32():
+    narrow = NDDataset([1, 2], dtype=np.float32)
+    wide = NDDataset([0.1, 0.2], dtype=np.float64)
+
+    added = narrow + wide
+    concatenated = scp.concatenate(narrow, wide)
+
+    assert added.dtype == concatenated.dtype == np.float64
+    assert_array_equal(added.data, [1.1, 2.2])
+    assert_array_equal(concatenated.data, [1.0, 2.0, 0.1, 0.2])
+
+
+def test_negative_integer_power_inplace_leaves_dataset_unchanged():
+    dataset = NDDataset([2, 4], dtype=np.int32)
+
+    with pytest.raises(ValueError, match="negative integer powers"):
+        dataset **= -1
+
+    assert dataset.dtype == np.int32
+    assert_array_equal(dataset.data, [2, 4])
 
 
 @pytest.mark.parametrize("dtype", [None, np.float64, np.float32])
