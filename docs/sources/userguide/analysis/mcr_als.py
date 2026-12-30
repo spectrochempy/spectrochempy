@@ -499,7 +499,9 @@ _ = ct.Monotonic("C", "decreasing", components=[1])
 #
 # When a profile shape is known from a physical model (kinetic rate law,
 # peak-shape function), the ALS estimate is replaced by the model output
-# at each iteration.
+# at each iteration. The model is fitted to the current ALS profile, not to
+# the data. The [kinetic MCR guide](mcr_kinetics.ipynb) shows how its
+# parameters can then differ from a direct fit to the data.
 
 # %%
 # def kinetic_model(C_current):
