@@ -17,7 +17,7 @@ New Features
 
 - ``scp.__citation__`` gives the BibTeX entry to cite SpectroChemPy, as in
   astropy. ``scp.cite`` now gives the full version number (for example 1.5.1
-  rather than 1.5).
+  rather than 1.5) (:pr:`2234`).
 
 Bug Fixes
 ~~~~~~~~~
