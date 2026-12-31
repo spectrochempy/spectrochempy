@@ -11,3 +11,12 @@ What's New in Revision 1.5.2.dev
 
 These are the changes in SpectroChemPy-1.5.2.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
+
+Bug Fixes
+~~~~~~~~~
+
+- Creating a ``CoordSet`` no longer recurses through the coordinate lookup
+  until a silently caught ``RecursionError``, and coordinate lookups and
+  slicing no longer copy every stored coordinate. Creating, copying, slicing
+  and doing arithmetic on datasets with coordinates is 2 to 3 times faster
+  (:pr:`2231`).
