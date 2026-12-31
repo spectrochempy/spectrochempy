@@ -45,6 +45,9 @@ SpectroChemPy API Module.
 SpectroChemPy is a framework for processing, analyzing and modeling Spectroscopic data
 for Chemistry with Python. It is a cross-platform software, running on Linux, Windows or OS X.
 
+If you use SpectroChemPy in your work, please cite it: see ``spectrochempy.cite``
+(text) or ``spectrochempy.__citation__`` (BibTeX).
+
 This module serves as the main entry point for the SpectroChemPy package, providing:
 - Configuration of warning filters
 - Import of the public API

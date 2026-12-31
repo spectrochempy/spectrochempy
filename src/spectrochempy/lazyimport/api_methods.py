@@ -116,6 +116,7 @@ _LAZY_IMPORTS = {
     "contributors": "spectrochempy.application.info",
     "license": "spectrochempy.application.info",
     "cite": "spectrochempy.application.info",
+    "__citation__": "spectrochempy.application.info",
     "long_description": "spectrochempy.application.info",
     "preferences": "spectrochempy.application.preferences",
     "load": "spectrochempy.core.dataset.arraymixins.ndio",

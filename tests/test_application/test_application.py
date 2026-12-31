@@ -32,6 +32,15 @@ def test_version_info():
     assert "LCS" in scp.copyright
 
 
+def test_citation_uses_full_release_and_doi():
+    assert f"(version {scp.release})" in scp.cite
+    assert "https://doi.org/10.5281/zenodo.3823841" in scp.cite
+    assert scp.__citation__.startswith("@software{SpectroChemPy_")
+    assert f"version = {{{scp.release}}}" in scp.__citation__
+    assert "doi = {10.5281/zenodo.3823841}" in scp.__citation__
+    assert scp.__citation__.count("{") == scp.__citation__.count("}")
+
+
 def test_package_status_is_stable_by_default():
     """The package description must not label the whole API experimental."""
     assert "feature-frozen during the release-candidate period" in scp.long_description
