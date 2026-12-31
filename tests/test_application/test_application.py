@@ -33,6 +33,8 @@ def test_version_info():
 
 
 def test_citation_uses_full_release_and_doi():
+    assert "(2027)" in scp.cite
+    assert "year = {2027}" in scp.__citation__
     assert f"(version {scp.release})" in scp.cite
     assert "https://doi.org/10.5281/zenodo.3823841" in scp.cite
     assert scp.__citation__.startswith("@software{SpectroChemPy_")
