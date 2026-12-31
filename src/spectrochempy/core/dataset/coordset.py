@@ -742,7 +742,9 @@ class CoordSet(HasTraits):
             # Fancy indexing from NDDataset can be returned as a single array.
             items = (items,)
 
-        groups = self._lookup_groups()
+        # slicing builds new coordinates and the reconstruction copies them,
+        # so the projected groups can reference the stored coordinates
+        groups = self._lookup_groups(copy=False)
         groups = self._slice_lifecycle_groups(groups, dims, items)
         return self._legacy_coordset_from_lifecycle_groups(groups)
 
@@ -1441,13 +1443,13 @@ class CoordSet(HasTraits):
     # Private resolver helpers (read-lookup only)
     # ------------------------------------------------------------------
 
-    def _lookup_groups(self):
+    def _lookup_groups(self, *, copy=True):
         """Project current storage to private lookup groups."""
-        return _coordset_to_groups(self)
+        return _coordset_to_groups(self, copy=copy)
 
-    def _coordinate_lookup_groups(self):
+    def _coordinate_lookup_groups(self, *, copy=True):
         """Coordinate lookup groups for the current CoordSet."""
-        return self._filter_coordinate_lookup_groups(self._lookup_groups())
+        return self._filter_coordinate_lookup_groups(self._lookup_groups(copy=copy))
 
     @staticmethod
     def _filter_coordinate_lookup_groups(groups):
@@ -1726,7 +1728,9 @@ class CoordSet(HasTraits):
         5. nested child name
         6. canonical synthetic alias (e.g. ``x_1``)
         """
-        groups = self._lookup_groups()
+        # read-only lookup: the groups only carry metadata, the result comes
+        # from ``_storage``, so the coordinates need not be copied
+        groups = self._lookup_groups(copy=False)
         coord_groups = self._filter_coordinate_lookup_groups(groups)
 
         for resolver, args in (
@@ -1751,7 +1755,7 @@ class CoordSet(HasTraits):
         For same-dimension multi-coordinate groups this slices every child.
         """
         multi = bool(self.is_same_dim)
-        coord_groups = self._coordinate_lookup_groups()
+        coord_groups = self._coordinate_lookup_groups(copy=False)
 
         if not multi:
             coord = self._storage.__getitem__(index)
@@ -2400,6 +2404,11 @@ class CoordSet(HasTraits):
         self._resolve_delete(index)
 
     def __setattr__(self, key, value):
+        if key == "_storage":
+            # never resolve the storage itself as a coordinate: the lookup
+            # needs the storage and would recurse
+            super().__setattr__(key, value)
+            return
         keyb = key[1:] if key.startswith("_") else key
         if keyb in [
             "parent",
