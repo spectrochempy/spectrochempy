@@ -64,9 +64,8 @@ time = ds.select_by_name("RelTime")
 signal = ds.select_by_name("x9b")
 D = scp.NDDataset(signal[:, 1:].T, dims=["y", "x"])
 # The time values stored in the file are in seconds since the start of the
-# reaction; converting them to minutes gives the ``y`` coordinate below.
-D.y = scp.Coord(time.squeeze(), title="time") / 60
-D.y.units = "min"
+# reaction; the ``y`` coordinate converts them to minutes.
+D.y = scp.Coord(time.squeeze(), title="time", units="s").to("min")
 # The first column of ``signal`` holds the wavelength axis of the UV-Vis spectra
 # (in nm):
 D.x = scp.Coord(signal[:, 0].squeeze(), title="wavelength")
@@ -211,11 +210,72 @@ _ = mcr_2.plot_merit(nb_traces=10, offset=5)
 # %% [markdown]
 # ## Inspect the fitted rate constants
 #
-# The callback's retained optimizer output is available through the public
-# `extraOutputGetConc` property. The constants use the same minute convention
-# as the integration coordinate. The kinetic model was imposed; the fit alone
-# does not establish a reaction mechanism.
+# `extraOutputGetConc` holds the optimizer result of the returned iteration.
+# The constants are in min⁻¹ because the time coordinate is in minutes. The
+# kinetic model was imposed; the fit alone does not establish a reaction
+# mechanism.
 
 # %%
 rates = mcr_2.extraOutputGetConc[-1]["x"]
 scp.Meta(k1_per_minute=float(rates[0]), k2_per_minute=float(rates[1]))
+
+# %% [markdown]
+# Read the constants from `extraOutputGetConc`, not from `param_to_optimize` or
+# `kin`. The model updated both in place, so they hold the last iteration
+# performed. That iteration can differ from the returned one when MCR-ALS stops
+# without converging.
+
+# %%
+scp.Meta(**{key: float(value) for key, value in param_to_optimize.items()})
+
+# %% [markdown]
+# Check the constants of `mcr_2` before quoting them: its convergence is not
+# reliable. It stops with a residual change of exactly zero, because at its last
+# iteration the Nelder-Mead search of the model step returned its starting
+# values. Refit with a tighter inner tolerance
+# (`"optimizer_kwargs": {"tol": 1e-10}` in `model_kwargs`), a smaller
+# `tol_residual_change` and a larger `max_iter`, and check that the constants
+# stop changing. Here they approach their limit slowly, over many more
+# iterations than `mcr_2` performed.
+
+# %% [markdown]
+# ## What the hard-soft fit minimizes
+#
+# Even fully converged, the hard-soft constants are in general not the
+# least-squares fit of the data: the model step fits the model to
+# concentrations, not to $X$.
+#
+# At each iteration, MCR-ALS first computes the least-squares concentrations
+# $C_{ls}$ from the current pure spectra $S^T$ (`St`). With no other
+# concentration constraint, the model step then fits the rate constants to
+# $C_{ls}$. It minimizes the squared difference between the model
+# concentrations $C$ and $C_{ls}$. It sees neither $X$ nor the spectra.
+#
+# The lack of fit of $X$ weights these differences by the spectra. For the
+# spectra $S^T$ of this iteration, $C_{ls}$ is the least-squares solution
+# (default `solver_C="lstsq"`): no other concentrations give a smaller
+# residual. The lack of fit of any concentrations $C$ therefore splits into two
+# terms, where $\lVert A \rVert^2$ is the sum of the squared entries of $A$:
+#
+# $$
+# \lVert X - C S^T \rVert^2
+# = \lVert X - C_{ls} S^T \rVert^2
+# + \lVert (C_{ls} - C) S^T \rVert^2 .
+# $$
+#
+# Only the second term depends on $C$. It counts each concentration error
+# through the spectrum it multiplies: an error on a strongly absorbing species
+# costs more than the same error on a weakly absorbing one. The model step
+# ignores the spectra and counts all errors alike, so its constants do not in
+# general minimize the lack of fit of $X$.
+#
+# On these data, a direct least-squares fit of the same model to $X$ adjusts
+# the rate constants and the spectra together. It leaves a clearly lower lack
+# of fit and gives a different $k_2$. The difference remains when the
+# hard-soft iterations are run to convergence. Started from the direct-fit
+# constants, the hard-soft iterations move away from them.
+#
+# Use the hard-soft constants to check that a kinetic model is consistent with
+# the data. When you need the rate constants that best fit the measured
+# spectra, fit the model directly to $X$. The spectra are then computed by
+# least squares at each step (variable projection).
