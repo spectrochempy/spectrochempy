@@ -1,5 +1,7 @@
 """Qualify the private separable least-squares backend against independent fits."""
 
+import warnings
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -619,7 +621,11 @@ def test_sparse_channels_count_only_determined_coefficients(
         (1e160, "numeric_range", ()),
         (1e-161, "numeric_range", ()),
         (1e-300, "numeric_range", ()),
-        (1e-306, "numeric_range", ("spectra", "residual")),
+        (
+            1e-306,
+            "numeric_range",
+            ("profiled_jacobian", "kaufman_jacobian", "spectra", "residual"),
+        ),
     ],
 )
 def test_extreme_intensities_report_the_rss_range(spectra, factor, rss_status, outside):
@@ -856,3 +862,58 @@ def test_rank_gained_during_the_fit_is_reported_as_underdetermined():
     assert fit.diagnostics["linear_rank"] == 2
     assert fit.diagnostics["degrees_of_freedom"] == -1
     assert fit.diagnostics["underdetermined"] is True
+
+
+@pytest.mark.parametrize("intensity", [1.0, 1e7, 1e14])
+def test_channels_fitted_exactly_do_not_move_the_optimum(intensity):
+    # The first channel has two retained rows and two components: every t
+    # fits it exactly, so only the second channel, optimal at t = 0.5,
+    # informs t, whatever the intensity of the first.
+    fit = _fit_separable(
+        lambda t: [[1.0, t], [t, 1.0], [1.0, 1.0]],
+        [[intensity, 1.0], [0.3 * intensity, 0.5], [np.nan, 1.0]],
+        {"t": {"value": 0.2, "bounds": (0.0, 0.9)}},
+    )
+    assert fit.parameters["t"] == pytest.approx(0.5, abs=1e-8)
+    assert np.all(fit.residual[:2, 0] == 0)
+
+
+def test_a_start_on_a_bound_keeps_the_solver_residual_finite():
+    # TRF moves the start t = 0 into the interior, where the residual is far
+    # larger than the 1e-200 constant residual at the requested start.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        fit = _fit_separable(
+            lambda t: [[1.0], [t], [0.0]],
+            [[1.0], [0.0], [1e-200]],
+            {"t": {"value": 0.0, "bounds": (0.0, 1.0)}},
+            max_calls=20,
+        )
+    assert fit.parameters["t"] == pytest.approx(0.0, abs=1e-8)
+    assert np.all(np.isfinite(fit.solution.fun))
+
+
+def test_each_channel_keeps_its_scale_in_the_linear_solve():
+    fit = _fit_separable(
+        lambda: [[1e200], [1e-100], [1e-300]],
+        [[1e300, np.nan], [np.nan, 0.0], [np.nan, 1e100]],
+        {},
+    )
+    assert_allclose(fit.spectra, [[1e100, 1.0]], rtol=1e-15)
+    alone = _fit_separable(lambda: [[1e-100], [1e-300]], [[0.0], [1e100]], {})
+    assert fit.spectra[0, 1] == alone.spectra[0, 0]
+    assert fit.diagnostics["outputs_outside_range"] == ()
+
+
+def test_subnormal_jacobian_entries_are_outside_the_range():
+    fit = _fit_separable(
+        lambda t: [[1.0], [1e-10 * t]],
+        [[1e-300], [0.0]],
+        {"t": 0.0},
+    )
+    assert fit.profiled_jacobian is None
+    assert fit.kaufman_jacobian is None
+    assert fit.diagnostics["outputs_outside_range"] == (
+        "profiled_jacobian",
+        "kaufman_jacobian",
+    )
