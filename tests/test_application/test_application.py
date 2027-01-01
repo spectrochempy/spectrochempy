@@ -35,12 +35,20 @@ def test_version_info():
 def test_citation_uses_full_release_and_doi():
     assert "(2027)" in scp.cite
     assert "year = {2027}" in scp.__citation__
-    assert f"(version {scp.release})" in scp.cite
+    assert f"(version {scp.version})" in scp.cite
     assert "https://doi.org/10.5281/zenodo.3823841" in scp.cite
     assert scp.__citation__.startswith("@software{SpectroChemPy_")
-    assert f"version = {{{scp.release}}}" in scp.__citation__
+    assert f"version = {{{scp.version}}}" in scp.__citation__
     assert "doi = {10.5281/zenodo.3823841}" in scp.__citation__
     assert scp.__citation__.count("{") == scp.__citation__.count("}")
+
+
+def test_citation_keeps_local_version_suffix():
+    from spectrochempy.application.info import SCPInfo
+
+    info = SCPInfo(version="1.5.1+local.1")
+    assert "(version 1.5.1+local.1)" in info.cite
+    assert "version = {1.5.1+local.1}" in info.citation
 
 
 def test_package_status_is_stable_by_default():

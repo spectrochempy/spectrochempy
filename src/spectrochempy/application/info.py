@@ -154,7 +154,7 @@ class SCPInfo(tr.HasTraits):
     def _cite_default(self):
         return (
             f"Arnaud Travert & Christian Fernandez ({_CITATION_YEAR}) SpectroChemPy"
-            f" (version {self.release}). "
+            f" (version {self.version}). "
             f"Zenodo. https://doi.org/{_CITATION_DOI}"
         )
 
@@ -165,7 +165,7 @@ class SCPInfo(tr.HasTraits):
             "  author = {Travert, Arnaud and Fernandez, Christian},\n"
             "  title = {SpectroChemPy, a framework for processing, analyzing and"
             " modeling spectroscopic data for chemistry with Python},\n"
-            f"  version = {{{self.release}}},\n"
+            f"  version = {{{self.version}}},\n"
             "  publisher = {Zenodo},\n"
             f"  year = {{{_CITATION_YEAR}}},\n"
             f"  doi = {{{_CITATION_DOI}}},\n"

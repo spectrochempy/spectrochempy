@@ -15,7 +15,6 @@ BibTeX entry::
   @software{SpectroChemPy_{{ year }},
         author = {Travert, Arnaud and Fernandez, Christian},
         license = {CECILL-B},
-        month = {{ bibmonth }},
         publisher = {Zenodo},
         title = {SpectroChemPy, a framework for processing, analyzing and modeling
                 spectroscopic data for chemistry with Python},
