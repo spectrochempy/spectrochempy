@@ -577,8 +577,8 @@ html_context = {
     "stable_release_version": last_release,
     "previous_versions": os.environ.get("PREVIOUS_VERSIONS", "").split(","),
     # This is for the citing page
-    "version": release,
-    "bibversion": "{" + release + "}",
+    "version": version,
+    "bibversion": "{" + version + "}",
     "year": f"{_CITATION_YEAR}",
     "bibyear": "{" + f"{_CITATION_YEAR}" + "}",
     "on_github_actions": on_github_actions,
