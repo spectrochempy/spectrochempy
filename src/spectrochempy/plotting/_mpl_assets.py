@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright © 2014–2026
+# Copyright © 2014–2027
 # Laboratoire Catalyse et Spectrochimie (LCS),
 # Université de Caen Normandie
 # SPDX-License-Identifier: CECILL-B

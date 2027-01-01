@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -140,6 +140,7 @@ from .application.application import info_ as info_
 from .application.application import set_loglevel as set_loglevel
 from .application.application import warning_ as warning_
 from .application.check_update import check_update as check_update
+from .application.info import __citation__ as __citation__
 from .application.info import __version__ as __version__
 from .application.info import authors as authors
 from .application.info import cite as cite

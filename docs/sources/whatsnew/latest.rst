@@ -12,6 +12,13 @@ What's New in Revision 1.5.2.dev
 These are the changes in SpectroChemPy-1.5.2.dev.
 See :ref:`release` for a full changelog, including other versions of SpectroChemPy.
 
+New Features
+~~~~~~~~~~~~
+
+- ``scp.__citation__`` gives the BibTeX entry to cite SpectroChemPy, as in
+  astropy. ``scp.cite`` now gives the full version number (for example 1.5.1
+  rather than 1.5) (:pr:`2234`).
+
 Bug Fixes
 ~~~~~~~~~
 

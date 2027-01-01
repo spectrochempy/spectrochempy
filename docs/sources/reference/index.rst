@@ -1223,6 +1223,13 @@ Misc
     show_versions
 
 
+Citation
+========
+
+``cite`` gives a short text citation of SpectroChemPy and ``__citation__`` gives the
+BibTeX entry, both for the installed version. See :ref:`citing`.
+
+
 Multi-object files
 ==================
 
