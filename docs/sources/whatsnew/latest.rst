@@ -19,6 +19,17 @@ New Features
   astropy. ``scp.cite`` now gives the full version number (for example 1.5.1
   rather than 1.5) (:pr:`2234`).
 
+- ``scp.VarPro`` fits a hard model of the profiles with signed spectra,
+  ``X ≈ C St``, by variable projection. A user function gives the profiles
+  (for example concentrations from ``ActionMassKinetics``) from a few
+  parameters. For each trial set of parameters, the spectra are the
+  least-squares solution. The fit thus minimizes the residuals of ``X``
+  itself, unlike the model step of hard-soft ``MCRALS``. Parameters follow
+  the ``Optimize(model=callable)`` declarations, with optional logarithmic
+  coordinates. Masked entries are left out. ``result`` reports the fitted
+  parameters, ``C``, ``St``, the residuals and diagnostics; the parameter
+  covariance is not computed yet.
+
 Bug Fixes
 ~~~~~~~~~
 

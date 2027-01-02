@@ -9,10 +9,11 @@ Resolve spectra with a sequential kinetic model
 ================================================
 
 Fit the original ``A -> B -> C`` concentration model to the UV-visible data
-from :cite:t:`bijlsma:2001`. See the
-:doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>` for preparation,
-EFA and the soft-model comparison. It also explains why the fitted rates can
-differ from a direct least-squares fit of the model to the spectra. The rate
+from :cite:t:`bijlsma:2001`. The
+:doc:`hard-soft MCR-ALS guide </userguide/analysis/mcr_kinetics>` adds the
+convergence checks and a comparison with a soft resolution. The explanation
+:doc:`/userguide/analysis/hard_models` says why the fitted rates can differ
+from a direct least-squares fit of the model to the spectra. The rate
 constants are in min⁻¹ because the time coordinate is in minutes. Inspect
 convergence and the result diagnostics before interpreting them.
 """

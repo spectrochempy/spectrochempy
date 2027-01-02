@@ -1012,6 +1012,16 @@ constraint list contains one of them, ``MCRALS.fit`` raises
     analysis.constraints.ZeroRegion
 
 
+Hard models fitted by variable projection
+=========================================
+
+.. autosummary::
+    :nosignatures:
+    :toctree: generated/
+
+    VarPro
+
+
 Independent Component Analysis
 ==============================
 

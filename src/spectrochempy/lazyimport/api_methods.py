@@ -68,6 +68,7 @@ _LAZY_IMPORTS = {
     "PCA": "spectrochempy.analysis.decomposition.pca",
     "SIMPLISMA": "spectrochempy.analysis.decomposition.simplisma",
     "SVD": "spectrochempy.analysis.decomposition.svd",
+    "VarPro": "spectrochempy.analysis.decomposition.varpro",
     "PSD": "spectrochempy.processing.psd.psd",
     "PSDResult": "spectrochempy.processing.psd.psd",
     "simpson": "spectrochempy.analysis.integration.integrate",
