@@ -35,6 +35,7 @@ class GalleryExampleSortKey(FileNameSortKey):
             "plot_simplisma.py",
             "plot_mcrals_chrom1.py",
             "plot_mcrals_kinetics.py",
+            "plot_varpro_kinetics.py",
             "plot_mcrals_fixed_references.py",
             "plot_fast_ica.py",
             "plot_nmf.py",

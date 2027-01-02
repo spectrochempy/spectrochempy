@@ -90,6 +90,7 @@ from .analysis.decomposition.nmf import NMF as NMF
 from .analysis.decomposition.pca import PCA as PCA
 from .analysis.decomposition.simplisma import SIMPLISMA as SIMPLISMA
 from .analysis.decomposition.svd import SVD as SVD
+from .analysis.decomposition.varpro import VarPro as VarPro
 from .analysis.evaluation import (
     RegressionEvaluationResult as RegressionEvaluationResult,
 )

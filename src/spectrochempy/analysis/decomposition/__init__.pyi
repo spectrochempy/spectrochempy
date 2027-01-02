@@ -16,6 +16,7 @@ __all__ = [
     "pca",
     "simplisma",
     "svd",
+    "varpro",
 ]
 
 from . import _legacy_constraint_converter
@@ -27,3 +28,4 @@ from . import nmf
 from . import pca
 from . import simplisma
 from . import svd
+from . import varpro

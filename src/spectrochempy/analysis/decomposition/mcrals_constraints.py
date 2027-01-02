@@ -1705,13 +1705,13 @@ class ModelProfile(Constraint):
     :meth:`~spectrochempy.ActionMassKinetics.fit_to_concentrations`,
     therefore do not in general minimize the lack of fit of ``X``. They can
     differ from a direct least-squares fit of the model to ``X``, as the
-    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>` shows.
+    explanation :doc:`/userguide/analysis/hard_models` shows.
 
     Check the parameters of an iterative model with a tighter inner tolerance
     before interpreting them. With a loose tolerance, an inner search can
     return its starting parameters. A model whose output depends only on its
     fitted parameters, such as the kinetic model of the METING9 example in the
-    :doc:`kinetic MCR guide </userguide/analysis/mcr_kinetics>`, then returns
+    :doc:`hard-soft MCR-ALS guide </userguide/analysis/mcr_kinetics>`, then returns
     the same profiles; a model whose output also depends on the current
     profile, for instance by adding a fixed offset to it, can still change
     them. When such an unchanged output sets all profiles of its side,

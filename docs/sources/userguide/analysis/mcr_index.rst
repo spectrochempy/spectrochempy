@@ -11,8 +11,10 @@ before interpreting the resolved factors.
    :maxdepth: 1
 
    Classical resolution, constraints and augmentation <mcr_als>
-   Concentration profiles from a kinetic model <mcr_kinetics>
+   Fit a hard kinetic model to spectra with MCR-ALS <mcr_kinetics>
    Augmentation with fixed reference concentrations <mcr_fixed_references>
+   Fit a hard kinetic model to spectra with VarPro <varpro>
+   Fitting spectra with hard physicochemical models <hard_models>
 
 The :doc:`initial-profile guide <initialization>` covers EFA and SIMPLISMA.
 For short executable workflows, see the
