@@ -166,6 +166,8 @@ def _pivoted_qr(matrix, rtol=None):
     of the scaled problem into a solution of the original one.
     """
     unit, norms, exponents = _unit_columns(matrix)
+    if np.any((matrix != 0) & (unit == 0)):
+        raise ValueError("Profile scaling lost nonzero entries in float64")
     q, r, pivots = linalg.qr(unit, mode="economic", pivoting=True)
     scales = (norms, exponents)
     diagonal = np.abs(np.diag(r))
@@ -183,6 +185,24 @@ def _orthonormal_range(matrix, rtol=None):
     return q[:, :rank], rank
 
 
+def _projected_target(basis, target):
+    """Reject underflow in dot products whose small result may be affected."""
+    projected = basis.T @ target
+    tiny = np.finfo(float).tiny
+    basis_abs = np.abs(basis)
+    target_abs = np.abs(target)
+    basis_min = np.min(basis_abs, where=basis_abs != 0, initial=np.inf)
+    target_min = np.min(target_abs, where=target_abs != 0, initial=np.inf)
+    with np.errstate(under="ignore"):
+        if basis_min * target_min < tiny:
+            for component, channel in np.argwhere(np.abs(projected) < tiny):
+                left = basis_abs[:, component]
+                right = target_abs[:, channel]
+                if np.any((left != 0) & (right != 0) & (left * right < tiny)):
+                    raise ValueError("Spectral projection exceeds the float64 range")
+    return projected
+
+
 def _project_signed(
     concentrations, data, valid=None, rtol=None, groups=None, channel_exponents=None
 ):
@@ -198,9 +218,9 @@ def _project_signed(
     Column j of ``data`` holds the observations of channel j divided by
     ``2**channel_exponents[j]`` (zero by default), so each channel is solved
     at its own scale. The spectra are returned in physical units: the column
-    scaling and this factor are applied together, so a spectrum is lost to
-    the float64 range only when its own value lies outside it.
-    ``spectra_outside_range`` is then true. ``residual`` keeps the common
+    scaling and this factor are applied together. A range loss that can
+    affect the projected target is refused. ``spectra_outside_range`` flags
+    coefficients restored outside the normal range. ``residual`` keeps the common
     weighting of the observations divided by ``2**max(channel_exponents)``;
     ``channel_residual`` keeps each channel at its own scale. The residual of
     a block whose retained profiles have full row rank is exactly zero.
@@ -227,7 +247,7 @@ def _project_signed(
         target = data[np.ix_(rows, channels)]
         q, r, pivots, block_rank, (norms, exponents) = _pivoted_qr(block, rtol)
         basis = q[:, :block_rank]
-        projected = basis.T @ target
+        projected = _projected_target(basis, target)
         solution = np.zeros((k, channels.size))
         kept = pivots[:block_rank]
         scaled = linalg.solve_triangular(r[:block_rank, :block_rank], projected)
@@ -252,7 +272,8 @@ def _project_signed(
         bases.append(basis)
     rank = min(full_ranks or limited_ranks or [0])
     with np.errstate(under="ignore"):
-        residual = np.ldexp(channel_residual, channel_exponents - common_exponent)
+        weight_exponents = channel_exponents - common_exponent
+        residual = np.ldexp(channel_residual, weight_exponents)
     return _Projection(
         spectra,
         residual,
@@ -427,23 +448,24 @@ def _fit_separable(
 
         Each channel is divided by the power of two that brings its largest
         retained magnitude into ``[1, 2)`` for the linear solve, so a spectral
-        coefficient is lost only when its own value lies outside the float64
-        range. The residual and both Jacobians keep a common weighting: every
+        coefficient can be restored using the channel scale. The residual
+        and both Jacobians keep a common weighting: every
         channel is divided by the power of two of the largest observation.
         Observations in the normal float64 range that this common division
-        would bring below it are refused. A block whose retained profiles have
-        full row rank has an exactly zero residual. Ranks of the profiles are
-        decided on profiles scaled to unit column norm. The solver sees the
+        would bring below it are refused, as are range losses in the profile
+        scaling, spectral projection or common residual weighting for the
+        solver. The RSS uses residuals restored at each channel's scale. A
+        block whose retained profiles have full row rank has an exactly zero
+        residual. Ranks are decided on profiles scaled to unit column norm.
+        The solver sees the
         residual divided by a power of two close to its norm at the point
         where the solver starts, which TRF moves off a bound, so ``gtol``
         applies to a gradient relative to the squared starting norm, and
         ``ftol`` and ``xtol`` stay relative: an observation that every
         parameter value fits exactly cannot make the gradient look small. The
-        divisor is not taken below 2**-256 times the norm of the weighted
-        observations, which bounds the solver's residual by about 2**256 and
-        keeps its products finite; the relative ``gtol`` holds while the
-        starting residual is above about 1e-77 times that norm. ``solution``
-        is SciPy's result for this normalised residual.
+        starting scale is kept throughout. If a later evaluation exceeds the
+        range reserved for solver products, fitting raises ValueError.
+        ``solution`` is SciPy's result for this normalised residual.
         ``outputs_outside_range`` names
         the outputs that cannot be restored to physical units within the
         normal float64 range. Such a Jacobian is returned as None; spectra and
@@ -501,15 +523,17 @@ def _fit_separable(
     common_exponent = int(channel_exponents[nonzero].max()) if nonzero.any() else 0
     channel_exponents = np.where(nonzero, channel_exponents, common_exponent)
     intensity_scale = float(np.ldexp(1.0, common_exponent))
-    scaled_data = np.ldexp(data, -channel_exponents)
     tiny = np.finfo(float).tiny
     with np.errstate(under="ignore"):
+        scaled_data = np.ldexp(data, -channel_exponents)
         weighted_data = np.ldexp(data, -common_exponent)
     if np.any(valid & (np.abs(data) >= tiny) & (np.abs(weighted_data) < tiny)):
         raise ValueError(
             "Retained observations span a range that float64 cannot hold once "
             "divided by their largest magnitude"
         )
+    if np.any((data != 0) & (scaled_data == 0)):
+        raise ValueError("Channel scaling lost nonzero observations in float64")
     scales = np.asarray(layout.free_scales, dtype=float)
     values = {record.name: float(record.value) for record in layout.parameters}
     n_components = None
@@ -551,13 +575,23 @@ def _fit_separable(
         )
         trace.append(_rank_signature(projection))
         residual = projection.residual[valid]
+        if np.any((projection.channel_residual[valid] != 0) & (residual == 0)):
+            raise ValueError(
+                "Common residual weighting lost nonzero entries in float64"
+            )
         if residual_exponent is None:
             # The first evaluation is at the solver's actual start.
             norm = _stable_norms(residual)
-            residual_exponent = (
-                max(int(np.frexp(norm)[1]), residual_floor) if norm else 0
-            )
-        return np.ldexp(residual, -residual_exponent)
+            residual_exponent = int(np.frexp(norm)[1]) if norm else 0
+        if residual_exponent < residual_floor:
+            norm = _stable_norms(residual)
+            if norm and int(np.frexp(norm)[1]) - residual_exponent > 256:
+                raise ValueError("Trial residual exceeds the solver's float64 range")
+        with np.errstate(under="ignore"):
+            normalized = np.ldexp(residual, -residual_exponent)
+        if np.any((residual != 0) & (normalized == 0)):
+            raise ValueError("Solver residual scaling lost nonzero entries in float64")
+        return normalized
 
     initial = np.asarray(layout.free_values, dtype=float)
     limits = np.asarray(layout.free_bounds, dtype=float).reshape(-1, 2)
@@ -666,8 +700,11 @@ def _fit_separable(
     n_observations = int(valid.sum())
     residual_norm = _stable_norms(projection.residual[valid])
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        rss = float((residual_norm * intensity_scale) ** 2)
         residual = np.ldexp(projection.channel_residual, channel_exponents)
+        physical_norm = (
+            _stable_norms(residual[valid]) if np.isfinite(residual).all() else np.inf
+        )
+        rss = float(np.square(physical_norm))
     if projection.spectra_outside_range:
         outside_range.append("spectra")
     lost = (projection.channel_residual != 0) & (
@@ -677,7 +714,8 @@ def _fit_separable(
         outside_range.append("residual")
     rss_status = (
         "numeric_range"
-        if residual_norm and (rss < np.finfo(float).tiny or not np.isfinite(rss))
+        if np.any(projection.channel_residual)
+        and (rss < np.finfo(float).tiny or not np.isfinite(rss))
         else "available"
     )
     lack_of_fit = float(residual_norm / data_norm) if data_norm else 0.0

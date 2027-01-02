@@ -864,7 +864,7 @@ def test_rank_gained_during_the_fit_is_reported_as_underdetermined():
     assert fit.diagnostics["underdetermined"] is True
 
 
-@pytest.mark.parametrize("intensity", [1.0, 1e7, 1e14])
+@pytest.mark.parametrize("intensity", [1.0, 1e7, 1e14, 1e100])
 def test_channels_fitted_exactly_do_not_move_the_optimum(intensity):
     # The first channel has two retained rows and two components: every t
     # fits it exactly, so only the second channel, optimal at t = 0.5,
@@ -917,3 +917,51 @@ def test_subnormal_jacobian_entries_are_outside_the_range():
         "profiled_jacobian",
         "kaufman_jacobian",
     )
+
+
+def test_spectral_projection_underflow_is_refused_before_restoration():
+    with pytest.raises(ValueError, match="Spectral projection exceeds"):
+        _fit_separable(
+            constant_profiles([[1e-100], [1e-300], [0.0]]),
+            [[0.0], [1.0], [1e200]],
+            FIXED,
+        )
+
+
+def test_nonzero_profile_entries_lost_by_scaling_are_refused():
+    with pytest.raises(ValueError, match="Profile scaling lost"):
+        _fit_separable(
+            constant_profiles([[1e100], [1e-300]]),
+            [[0.0], [1e300]],
+            FIXED,
+        )
+
+
+def test_residual_underflow_is_refused_in_solver_objective():
+    with pytest.raises(ValueError, match="Common residual weighting lost"):
+        _fit_separable(
+            lambda t: [[1.0], [1e-100 * t]],
+            [[1e300, 1.0], [np.nan, 0.0]],
+            {"t": 1.0},
+            max_calls=1,
+        )
+
+
+def test_fixed_fit_rss_uses_physical_residuals():
+    fit = _fit_separable(
+        constant_profiles([[1.0], [1e-100]]),
+        [[1e300, 1.0], [np.nan, 0.0]],
+        FIXED,
+    )
+    assert fit.residual[1, 1] == pytest.approx(-1e-100, abs=0)
+    assert fit.diagnostics["rss"] == pytest.approx(1e-200, abs=0)
+    assert fit.diagnostics["rss_status"] == "available"
+
+
+def test_trial_residual_outside_the_starting_solver_scale_is_refused():
+    with pytest.raises(ValueError, match="Trial residual exceeds"):
+        _fit_separable(
+            lambda t: [[1.0], [t], [0.0]],
+            [[1.0], [0.0], [1e-200]],
+            {"t": 0.0},
+        )
