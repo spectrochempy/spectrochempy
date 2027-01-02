@@ -28,7 +28,7 @@ New Features
   the ``Optimize(model=callable)`` declarations, with optional logarithmic
   coordinates. Masked entries are left out. ``result`` reports the fitted
   parameters, ``C``, ``St``, the residuals and diagnostics; the parameter
-  covariance is not computed yet.
+  covariance is not computed yet (:pr:`2238`).
 
 Bug Fixes
 ~~~~~~~~~
