@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -752,13 +752,27 @@ baseline/trends for different segments of the data.
         if self.multivariate:
             self.n_components = self.n_components  # fire the validation
 
+    @staticmethod
+    def _coerce_fit_float64(values, label):
+        """Convert fitting inputs to float64 and reject finite overflow."""
+        arr = np.asarray(values)
+        if arr.dtype.type is np.float64:
+            return arr
+        with np.errstate(over="ignore", under="ignore"):
+            converted = arr.astype(np.float64, copy=True)
+        if np.any(np.isfinite(arr) & ~np.isfinite(converted)):
+            raise ValueError(f"Baseline {label} exceeds the double-precision range")
+        return converted
+
     def _fit(self, xbase, ybase, Xpart):
         # core _fit method:
         # calculate the baseline according to the current approach and model
 
         # get the last coordinate of the dataset
         lastcoord = Xpart.coordset[Xpart.dims[-1]]
-        x = lastcoord.data
+        x = self._coerce_fit_float64(lastcoord.data, "coordinate")
+        xbase = self._coerce_fit_float64(xbase, "coordinate")
+        ybase = self._coerce_fit_float64(ybase, "input")
 
         # get the number of observations and features
         M, N = Xpart.shape if Xpart.ndim == 2 else (1, Xpart.shape[0])
@@ -1056,7 +1070,10 @@ baseline/trends for different segments of the data.
             bplist = [bplist[0], bplist[0]]
 
         # loop on breakpoints pairs
-        baseline = np.zeros_like(self._X.data)
+        baseline = np.zeros(
+            self._X.shape,
+            dtype=np.result_type(self._X.data.dtype, np.float64),
+        )
         istart = lastcoord.loc2index(bplist[0])
         ixstart = Xx.loc2index(bplist[0])
         for end in bplist[1:]:

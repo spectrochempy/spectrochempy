@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -181,3 +181,20 @@ def test_split_derivative_resolves_coordinate_reference():
 
     np.testing.assert_allclose(result.data[~source.mask], 3.0)
     assert result.units == source.units / coord.units
+
+
+@pytest.mark.parametrize(
+    ("dtype", "padding"),
+    [(np.int8, 200), (np.uint16, -1), (np.int32, 1e10), (np.float32, 1e40)],
+)
+def test_default_median_does_not_narrow_constant_padding(dtype, padding):
+    source = scp.NDDataset([1, 2], dtype=dtype, units="m")
+
+    result = scp.Filter(method="median", size=5, mode="constant", cval=padding)(source)
+
+    assert result.dtype == np.float64
+    assert result.shape == source.shape
+    assert result.units == source.units
+    np.testing.assert_array_equal(result.data, [padding, padding])
+    assert source.dtype == dtype
+    np.testing.assert_array_equal(source.data, [1, 2])

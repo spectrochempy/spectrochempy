@@ -1006,3 +1006,24 @@ class TestUnitPropagation:
         f.deriv = 0
         r3 = f.transform(ds_smooth)
         assert r3.units == ds_smooth.units
+
+
+def test_default_float32_derivative_calculates_in_double_precision():
+    values = (np.arange(5) * 1e30).astype(np.float32)
+    source = scp.NDDataset(
+        values,
+        dtype=np.float32,
+        units="m",
+        coordset=[scp.Coord(np.arange(5) * 1e-10, units="s")],
+    )
+
+    with np.errstate(over="raise"):
+        result = scp.Filter(method="savgol", size=3, deriv=1, delta=1e-10)(source)
+
+    assert result.dtype == np.float64
+    assert result.shape == source.shape
+    assert result.units == source.units / source.x.units
+    np.testing.assert_array_equal(result.x.data, source.x.data)
+    np.testing.assert_allclose(result.data, 1e40, rtol=1e-6)
+    assert source.dtype == np.float32
+    np.testing.assert_array_equal(source.data, values)

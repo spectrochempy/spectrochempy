@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -1357,6 +1357,35 @@ def test_diagonal():
     assert ndd.units == Unit("s")
     assert ndd.title == "diag4"
     assert_array_equal(nd.y.data[: ndd.y.size], ndd.y.data)
+
+
+@pytest.mark.parametrize("length", [2, 3])
+@pytest.mark.parametrize("output_dtype", [np.float32, np.float64])
+def test_complex_diagonal_accepts_real_dtype(length, output_dtype):
+    values = np.arange(1, length + 1)
+    matrix = np.diag(values * (1 + 1j)).astype(np.complex64)
+    mask = np.zeros(matrix.shape, dtype=bool)
+    mask[0, 0] = True
+    source = NDDataset(
+        matrix,
+        dtype=np.complex64,
+        mask=mask,
+        units="m",
+        coordset=CoordSet(y=Coord(values + 5), x=Coord(values)),
+    )
+
+    with pytest.warns(np.exceptions.ComplexWarning):
+        result = source.diagonal(dim="x", dtype=output_dtype)
+
+    assert result.dtype == output_dtype
+    assert result.dims == ["x"]
+    assert result.shape == (length,)
+    assert result.units == source.units
+    assert_array_equal(result.x.data, source.x.data)
+    assert_array_equal(result.mask, np.diagonal(mask))
+    assert_array_equal(result.data, values)
+    assert source.dtype == np.complex64
+    assert_array_equal(source.data, matrix)
 
 
 def test_diag():

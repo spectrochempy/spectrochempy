@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -135,25 +135,63 @@ class NDComplexArray(NDArray):
 
         data = proposal["value"]
 
+        if data is None:
+            return data
+
         # cast to the desired type
         if self._dtype is not None:
             if self._dtype == data.dtype:
                 pass  # nothing more to do
 
-            elif self._dtype in TYPE_COMPLEX:
+            elif (
+                not self._initializing
+                and self._dtype.kind in "biufc"
+                and data.dtype.kind in "biufc"
+                and (self._dtype.kind != "c" or data.dtype.kind == "c")
+            ):
+                # Reassigning numeric data onto an already-initialized or copied
+                # dataset (e.g., copy-then-assign functions, concatenation, or
+                # in-place arithmetic): promote instead of downcasting back to
+                # the source dtype or reinterpreting complex data as interleaved.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(self._dtype, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    self._dtype = (
+                        None
+                        if promoted == np.float64 or promoted.kind == "c"
+                        else promoted
+                    )
+
+            elif self._dtype.kind == "c":
                 data = self._make_complex(data)
 
-            elif self._dtype not in TYPE_COMPLEX:
+            else:
                 # Standard numpy dtype (float, int, etc.) — cast to it.
                 # Plugin-provided dtypes fall through silently.
                 with contextlib.suppress(TypeError, ValueError):
                     data = data.astype(np.dtype(self._dtype), copy=False)
 
-        elif data.dtype not in TYPE_COMPLEX:
-            # By default data are float64 if the dtype is not fixed.
-            # Plugin-provided dtypes fall through silently.
-            with contextlib.suppress(TypeError, ValueError):
-                data = data.astype(np.float64, copy=False)
+        elif data.dtype.kind != "c":
+            if (
+                not self._initializing
+                and self._data is not None
+                and data.dtype.kind in "biufc"
+            ):
+                # Reassigning wider numeric data (e.g., longdouble) onto an
+                # already-populated default-float64 dataset or its copy:
+                # promote rather than narrowing back to float64.
+                with contextlib.suppress(TypeError, ValueError):
+                    promoted = np.result_type(np.float64, data.dtype)
+                    if promoted != data.dtype:
+                        data = data.astype(promoted, copy=False)
+                    if promoted != np.float64:
+                        self._dtype = None if promoted.kind == "c" else promoted
+            else:
+                # By default data are float64 if the dtype is not fixed.
+                # Plugin-provided dtypes fall through silently.
+                with contextlib.suppress(TypeError, ValueError):
+                    data = data.astype(np.float64, copy=False)
 
         # return the validated data
         if self._copy:
@@ -173,14 +211,14 @@ class NDComplexArray(NDArray):
         if self._data is None:
             return False
 
-        return self._data.dtype in TYPE_COMPLEX
+        return self._data.dtype in TYPE_COMPLEX or self._data.dtype.kind == "c"
 
     @property
     def is_complex(self):
         """True if the 'data' are complex (Readonly property)."""
         if self._data is None:
             return False
-        return self._data.dtype in TYPE_COMPLEX
+        return self._data.dtype in TYPE_COMPLEX or self._data.dtype.kind == "c"
 
     @property
     def is_interleaved(self):
@@ -216,7 +254,8 @@ class NDComplexArray(NDArray):
 
         if ma.dtype in TYPE_FLOAT:
             new._data = ma
-        elif ma.dtype in TYPE_COMPLEX:
+        elif ma.dtype in TYPE_COMPLEX or ma.dtype.kind == "c":
+            new._dtype = None if ma.real.dtype == np.float64 else ma.real.dtype
             new._data = ma.real
         else:
             raise TypeError(f"dtype {ma.dtype!s} not recognized")
@@ -239,7 +278,8 @@ class NDComplexArray(NDArray):
 
         if ma.dtype in TYPE_FLOAT:
             new._data = np.zeros_like(ma.data)
-        elif ma.dtype in TYPE_COMPLEX:
+        elif ma.dtype in TYPE_COMPLEX or ma.dtype.kind == "c":
+            new._dtype = None if ma.imag.dtype == np.float64 else ma.imag.dtype
             new._data = ma.imag.data
         else:
             raise TypeError(f"dtype {ma.dtype!s} not recognized")
@@ -254,7 +294,7 @@ class NDComplexArray(NDArray):
         if self.data is None:
             return None
 
-        if self.data.dtype in TYPE_COMPLEX:
+        if self.data.dtype in TYPE_COMPLEX or self.data.dtype.kind == "c":
             return [self.data.real.min(), self.data.imag.max()]
         return [self.data.min(), self.data.max()]
 
@@ -452,10 +492,13 @@ class NDComplexArray(NDArray):
         for pref in ("R", "I"):
             if self._data is not None:
                 component = self.copy()
-                if pref == "R":
-                    component._data = component._data.real
-                else:
-                    component._data = component._data.imag
+                comp_data = (
+                    component._data.real if pref == "R" else component._data.imag
+                )
+                component._dtype = (
+                    None if comp_data.dtype == np.float64 else comp_data.dtype
+                )
+                component._data = comp_data
                 data = component.umasked_data
                 if isinstance(data, Quantity):
                     data = data.magnitude
@@ -482,8 +525,14 @@ class NDComplexArray(NDArray):
         return out.rstrip()  # remove the trailings '\n'
 
     def _make_complex(self, data):
-        if data.dtype in TYPE_COMPLEX:
-            return data.astype(np.complex128)
+        dtype = self._dtype
+        target = (
+            dtype
+            if dtype is not None and dtype.kind == "c"
+            else np.dtype(np.complex128)
+        )
+        if data.dtype in TYPE_COMPLEX or data.dtype.kind == "c":
+            return data.astype(target, copy=False)
 
         if data.shape[-1] % 2 != 0:
             raise ValueError(
@@ -491,19 +540,20 @@ class NDComplexArray(NDArray):
                 "number of columns!.",
             )
 
-        data = data.astype(np.float64)
+        data = data.astype(np.empty((), dtype=target).real.dtype)
 
         # to work the data must be in C order
         fortran = np.isfortran(data)
         if fortran:
             data = np.ascontiguousarray(data)
 
-        data = data.view(np.complex128)
+        data = data.view(target)
 
         # restore the previous order
         data = np.asfortranarray(data) if fortran else np.ascontiguousarray(data)
 
-        self._dtype = None  # reset dtype
+        if dtype != target:
+            self._dtype = None
         return data
 
     # ----------------------------------------------------------------------------------

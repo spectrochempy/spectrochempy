@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -17,7 +17,6 @@ import sys
 import tempfile
 import tomllib
 import warnings
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
@@ -66,6 +65,7 @@ from data_setup import verify_data
 from gallery_catalog import write_catalog
 
 import spectrochempy
+from spectrochempy.application.info import _CITATION_YEAR
 
 require_real_data()
 verify_data()
@@ -577,11 +577,10 @@ html_context = {
     "stable_release_version": last_release,
     "previous_versions": os.environ.get("PREVIOUS_VERSIONS", "").split(","),
     # This is for the citing page
-    "version": release,
-    "bibversion": "{" + release + "}",
-    "bibmonth": "{" + f"{datetime.today().month}" + "}",
-    "year": f"{datetime.today().year}",
-    "bibyear": "{" + f"{datetime.today().year}" + "}",
+    "version": version,
+    "bibversion": "{" + version + "}",
+    "year": f"{_CITATION_YEAR}",
+    "bibyear": "{" + f"{_CITATION_YEAR}" + "}",
     "on_github_actions": on_github_actions,
     "github_repository": github_repository,
     # Required by pydata-sphinx-theme's "Edit this page" button.

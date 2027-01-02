@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2015-2023 LCS - Laboratoire Catalyse et Spectrochimie, Caen, France.
+# Copyright (©) 2015-2027 LCS - Laboratoire Catalyse et Spectrochimie, Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -24,8 +24,12 @@ __all__ = [
     "contributors",
     "license",
     "cite",
+    "__citation__",
     "long_description",
 ]
+
+_CITATION_YEAR = 2027
+_CITATION_DOI = "10.5281/zenodo.3823841"
 
 
 def _get_version():
@@ -100,6 +104,7 @@ class SCPInfo(tr.HasTraits):
 
     license = tr.Unicode("CeCILL-B license", help="License of this package")
     cite = tr.Unicode(help="How to cite this package")
+    citation = tr.Unicode(help="BibTeX entry to cite this package")
     description = tr.Unicode(
         "SpectroChemPy is a framework for processing, analysing and modelling "
         "Spectroscopic data for Chemistry with Python."
@@ -147,11 +152,26 @@ class SCPInfo(tr.HasTraits):
 
     @tr.default("cite")
     def _cite_default(self):
-        # TODO: automatic update
         return (
-            f"Arnaud Travert & Christian Fernandez (2025) SpectroChemPy (version"
-            f" {'.'.join(self.version.split('.')[0:2])}). "
-            f"Zenodo. https://doi.org/10.5281/zenodo.3823841"
+            f"Arnaud Travert & Christian Fernandez ({_CITATION_YEAR}) SpectroChemPy"
+            f" (version {self.version}). "
+            f"Zenodo. https://doi.org/{_CITATION_DOI}"
+        )
+
+    @tr.default("citation")
+    def _citation_default(self):
+        return (
+            f"@software{{SpectroChemPy_{_CITATION_YEAR},\n"
+            "  author = {Travert, Arnaud and Fernandez, Christian},\n"
+            "  title = {SpectroChemPy, a framework for processing, analyzing and"
+            " modeling spectroscopic data for chemistry with Python},\n"
+            f"  version = {{{self.version}}},\n"
+            "  publisher = {Zenodo},\n"
+            f"  year = {{{_CITATION_YEAR}}},\n"
+            f"  doi = {{{_CITATION_DOI}}},\n"
+            "  url = {https://www.spectrochempy.fr},\n"
+            "  license = {CECILL-B}\n"
+            "}"
         )
 
     @tr.default("long_description")
@@ -272,5 +292,6 @@ authors = info.authors
 contributors = info.contributors
 license = info.license
 cite = info.cite
+__citation__ = info.citation
 long_description = info.long_description
 display_info_string = info.display_info_string

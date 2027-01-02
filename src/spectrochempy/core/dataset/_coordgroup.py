@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2014-2026 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
+# Copyright (©) 2014-2027 Laboratoire Catalyse et Spectrochimie (LCS), Caen, France.
 # CeCILL-B FREE SOFTWARE LICENSE AGREEMENT
 # See full LICENSE agreement in the root directory.
 # ======================================================================================
@@ -62,7 +62,9 @@ def _make_entry_id(coord: Coord, fallback: str, used_ids: set[str]) -> str:
     return entry_id
 
 
-def _coordset_group_to_dimension(coordset: CoordSet) -> _DimensionCoordinates:
+def _coordset_group_to_dimension(
+    coordset: CoordSet, *, copy: bool = True
+) -> _DimensionCoordinates:
     """Convert a same-dimension CoordSet compatibility group to one private group."""
     used_ids: set[str] = set()
     aliases: dict[str, str] = {}
@@ -78,7 +80,7 @@ def _coordset_group_to_dimension(coordset: CoordSet) -> _DimensionCoordinates:
         entries.append(
             _CoordinateEntry(
                 id=entry_id,
-                coord=coord.copy(keepname=True),
+                coord=coord.copy(keepname=True) if copy else coord,
                 aliases=(alias,),
             )
         )
@@ -103,10 +105,20 @@ def _coordset_group_to_dimension(coordset: CoordSet) -> _DimensionCoordinates:
     )
 
 
-def _coordset_to_groups(coordset: CoordSet) -> tuple[_DimensionCoordinates, ...]:
-    """Convert a legacy CoordSet into private dimension-coordinate groups."""
+def _coordset_to_groups(
+    coordset: CoordSet, *, copy: bool = True
+) -> tuple[_DimensionCoordinates, ...]:
+    """
+    Convert a legacy CoordSet into private dimension-coordinate groups.
+
+    With ``copy=False`` the entries hold the stored coordinates themselves:
+    use it only for read-only lookups that never return or store them, or
+    when every entry is rebuilt or copied before being stored (for example
+    ``CoordSet._slice_dims``, whose result goes through
+    ``_groups_to_coordset``).
+    """
     if coordset.is_same_dim:
-        return (_coordset_group_to_dimension(coordset),)
+        return (_coordset_group_to_dimension(coordset, copy=copy),)
 
     groups: list[_DimensionCoordinates] = []
 
@@ -115,12 +127,12 @@ def _coordset_to_groups(coordset: CoordSet) -> tuple[_DimensionCoordinates, ...]
             continue
 
         if coord._implements("CoordSet"):
-            groups.append(_coordset_group_to_dimension(coord))
+            groups.append(_coordset_group_to_dimension(coord, copy=copy))
             continue
 
         entry = _CoordinateEntry(
             id=_make_entry_id(coord, coord.name, set()),
-            coord=coord.copy(keepname=True),
+            coord=coord.copy(keepname=True) if copy else coord,
         )
         groups.append(
             _DimensionCoordinates(

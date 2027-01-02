@@ -1,5 +1,5 @@
 # ======================================================================================
-# Copyright (©) 2015-2026 LCS
+# Copyright (©) 2015-2027 LCS
 # Laboratoire Catalyse et Spectrochimie, Caen, France.
 #
 # This software is a computer program whose purpose is to provide a framework
