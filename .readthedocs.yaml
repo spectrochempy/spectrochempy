@@ -108,6 +108,9 @@ build:
           python -u -m docs.preexecute_notebooks execute userguide/analysis/pls.ipynb; fi
         - >-
           if [ "${READTHEDOCS_VERSION_TYPE:-}" != external ] && [ "${READTHEDOCS_VERSION:-}" != latest ] && ! python -m docs.rtd_transfer selected; then
+          python -u -m docs.preexecute_notebooks execute userguide/analysis/varpro.ipynb; fi
+        - >-
+          if [ "${READTHEDOCS_VERSION_TYPE:-}" != external ] && [ "${READTHEDOCS_VERSION:-}" != latest ] && ! python -m docs.rtd_transfer selected; then
           python -u -m docs.preexecute_notebooks execute userguide/api/api.ipynb; fi
         - >-
           if [ "${READTHEDOCS_VERSION_TYPE:-}" != external ] && [ "${READTHEDOCS_VERSION:-}" != latest ] && ! python -m docs.rtd_transfer selected; then
